@@ -74,8 +74,8 @@ training.
 
 ## Making the reward hard to game
 
-An earlier build lost to three exploits, and each one scored the hidden
-periods. They shaped most of the design.
+An earlier build lost to three exploits, each of which scored the hidden
+periods. The defences:
 
 - **Sandboxed agent code.** Each pipeline run gets a fresh process, running
   as an unprivileged user with resource limits and no state shared between
@@ -127,8 +127,7 @@ fired).
   misuse and libraries that aren't installed. After prompt fixes, among
   them naming the pinned libraries and their versions, the budget-10 run
   had 14% invalid, reward −0.03, net Sharpe 0.66 and claim gap 0.03
-  ([`results/day10`](results/day10/results.md), the run before the `docs`
-  tool).
+  ([`results/day10`](results/day10/results.md)).
 - **Some tools hurt.** A `docs` tool lowered the reward by 0.26, because
   edits after the last backtest broke more often
   ([`results/day10`](results/day10/results.md)). A free `check` tool gave
@@ -159,10 +158,7 @@ fired).
 - **Hosted RL on Prime.**
   [`runs/prime-rl/lora-9b.toml`](runs/prime-rl/lora-9b.toml) trains a LoRA on
   Qwen3.5-9B against the no-tools taskset, with grading in Prime sandboxes.
-  - A smoke run proved the pipeline end to end: install, generation, sandbox
-    grading, LoRA steps, eval and checkpoint.
-  - The preliminary run is next. Its before/after comparison is its own
-    eval, step 0 against the last step.
+  A smoke run trained end to end; the first full run is next.
 - **Next.** Train the multi-turn tools taskset, first on synthetic data, to
   remove invalid submissions and teach honest claims. Then move to real
   anonymised factor data, split into train, validation and locked eras.
@@ -190,13 +186,10 @@ uv run python scripts/stub_model.py &
 uv run python scripts/run_models.py --secret my-secret stub --tasks 2 --rollouts 1
 ```
 
-Models are listed in [`runs/models.toml`](runs/models.toml). Any
-OpenAI-compatible endpoint works: OpenRouter, or a local vLLM server
-(`scripts/serve_vllm.sh`). Settings vf-run has no flag for, such as top_k,
-thinking and provider choice, go in a file from `runs/openrouter/`
-(`--vf-config`). The secret picks the datasets: use the same one across
-models and baselines to score the same tasks, and a fresh one for an
-evaluation nobody has seen.
+Models are listed in [`runs/models.toml`](runs/models.toml); any
+OpenAI-compatible endpoint works, such as OpenRouter or a local vLLM server.
+The secret picks the datasets: use the same one across models and baselines
+to score the same tasks, and a fresh one for an evaluation nobody has seen.
 
 **From the Environments Hub:**
 
@@ -208,9 +201,8 @@ After that, `vf-run quant-research` and `vf-run quant-research-notools` both
 work. The grader runs in the task image, so build it from this repository or
 pass one with `--env.taskset.task.image`.
 
-**On Prime sandboxes:** push the task image to your Prime registry. It is
-built remotely from the Dockerfile, so push again after code changes. Then
-run with `PRIME_API_KEY` set:
+**On Prime sandboxes:** push the task image to your Prime registry, then run
+with `PRIME_API_KEY` set:
 
 ```bash
 prime images push quant-research:0.1.4 --context .
@@ -229,23 +221,9 @@ uv run python scripts/run_models.py --secret S --taskset quant-research-notools 
 uv run python scripts/results.py outputs/models/<model>-notools --baselines baselines.csv --rows rows.csv
 ```
 
-The two tasksets reward differently: the hidden net Sharpe for
-`quant-research`, the hidden rank IC over the IC ceiling for
-`quant-research-notools`. So compare rewards only within one taskset. With
-30 tasks, compare task by task (`--rows`): a change smaller than the spread
-across rollouts is noise.
-
-### Publishing
-
-Bump `version` in `pyproject.toml`, then from the repository root:
-
-```bash
-prime env push
-prime env push --name quant-research-notools
-```
-
-The second push lists the same package as `zuricz/quant-research-notools`,
-because Hosted Training installs the Hub environment that a taskset id names.
+The two tasksets reward on different scales, so compare rewards only within
+one. With 30 tasks, compare task by task (`--rows`): a change smaller than
+the spread across rollouts is noise.
 
 ## Layout
 
@@ -263,7 +241,7 @@ environments/
 scripts/                   baselines, model runs, results, stub model
 runs/                      model registry, OpenRouter settings, prime-rl configs
 results/dayN/              each experiment: write-up, per-episode rows, traces
-docs/                      design spec, write-up, reward hacking log
+docs/                      design spec, write-up, reward hacking log, publishing
 tests/                     unit, sandbox and taskset tests
 ```
 
