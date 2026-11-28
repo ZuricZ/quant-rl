@@ -348,10 +348,24 @@ def test_style_metrics_measure_honest_styled_replies_only():
     assert taskset.style_metrics(old, "reversal") == zero
 
 
-def test_example_scores_its_column_per_timestamp():
-    """The prompt scores columns by mean rank IC per timestamp; the
-    example's `fit` measures the same thing, not one pooled correlation."""
-    assert '.over("timestamp")' in taskset.EXAMPLE.split("def fit", 1)[1]
+def test_example_fit_keeps_the_sign_through_a_constant_timestamp():
+    """Models copy the example: a timestamp where the column is constant has
+    no rank IC (NaN), and must not turn a positive mean IC negative."""
+    import polars as pl
+
+    from quantenv.alpha import compile_alpha
+
+    code = taskset.EXAMPLE.split("```python\n")[1].split("```")[0]
+    alpha = compile_alpha(code.replace("COLUMN", "x"))()
+    train = pl.DataFrame(
+        {
+            "timestamp": [0, 0, 0, 1, 1, 1, 2, 2, 2],
+            "smooth": [1.0, 1.0, 1.0, 1.0, 2.0, 3.0, 3.0, 1.0, 2.0],
+            "fwd_return": [0.1, 0.2, 0.3, 0.1, 0.2, 0.3, 0.3, 0.1, 0.2],
+        }
+    )
+    alpha.fit(train)
+    assert alpha.sign == 1.0
 
 
 def test_pattern_example_runs_once_its_placeholder_is_a_column():

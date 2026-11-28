@@ -55,7 +55,7 @@ env.taskset.id = "zuricz/quant-research-notools"
 env.taskset.split = "train"
 env.agent.harness.id = "null"
 env.agent.runtime.type = "prime"
-env.taskset.task.image = "prime/zuricz/quant-research:0.1.4"
+env.taskset.task.image = "prime/zuricz/quant-research:0.1.5"
 
 [orchestrator.eval]
 interval = 3
@@ -71,7 +71,7 @@ env.taskset.id = "zuricz/quant-research-notools"
 env.taskset.split = "eval"
 env.agent.harness.id = "null"
 env.agent.runtime.type = "prime"
-env.taskset.task.image = "prime/zuricz/quant-research:0.1.4"
+env.taskset.task.image = "prime/zuricz/quant-research:0.1.5"
 
 [ckpt] # Checkpoint at the end of training
 

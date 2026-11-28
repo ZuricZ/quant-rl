@@ -162,9 +162,13 @@ class MyAlpha(Alpha):
 
     def fit(self, train):
         # The sign of its mean rank IC: per timestamp, the Spearman
-        # correlation across assets with `fwd_return`, averaged.
+        # correlation across assets with `fwd_return`, averaged. A timestamp
+        # where the column is constant has no IC (NaN), so it is skipped.
         ic = train.drop_nulls("smooth").select(
-            pl.corr("smooth", "fwd_return", method="spearman").over("timestamp").mean()
+            pl.corr("smooth", "fwd_return", method="spearman")
+            .over("timestamp")
+            .fill_nan(None)
+            .mean()
         )
         self.sign = 1.0 if ic.item() >= 0 else -1.0
 
@@ -208,9 +212,10 @@ PROMPT = (
 - `describe()`: the data description above.
 {optional_tools}- `backtest(code)`: runs the alpha on the visible timestamps \
 and reports net Sharpe and rank IC with their standard errors, gross Sharpe, \
-turnover and net Sharpe by calendar year. It hands {backtest_rows:.2f}M rows \
-to your code, so it may take {backtest_limit:.1f} seconds. You have {budget} \
-backtests, failed ones included.
+turnover, and the lowest, median and highest net Sharpe over consecutive \
+one-year blocks. It hands {backtest_rows:.2f}M rows to your code, so it may \
+take {backtest_limit:.1f} seconds. You have {budget} backtests, failed ones \
+included.
 - `submit(code, claimed_sharpe)`: your final alpha and the net Sharpe you \
 expect. Ends the episode.
 

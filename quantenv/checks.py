@@ -30,6 +30,7 @@ know: an alpha that knew the cut dates could be honest on exactly those
 dates. Their thresholds are a `CheckConfig`.
 """
 
+from collections.abc import Mapping
 import dataclasses
 from typing import Any
 
@@ -397,33 +398,43 @@ def ic_profile(panel: Panel, run: Run, lags: int) -> pl.DataFrame:
     )
 
 
-# Look-back of the reference signal of each style, in periods: the past
-# return over it, sign-flipped for reversal. A measure of what a request asks
-# for, not a check; generic over panels, since it reads only `ret`.
+# Default look-back of each style's reference signal, in rows per asset: the
+# past return over it, sign-flipped for reversal. Middle values of the
+# simulator's planted horizons (`synthetic._MOMENTUM_HORIZONS`,
+# `_REVERSAL_HORIZONS`); a caller on other data passes its own.
 STYLE_HORIZONS = {"momentum": 60, "reversal": 3}
+_STYLE_SIGNS = {"momentum": 1.0, "reversal": -1.0}
 
 
-def style_ics(panel: Panel, run: Run) -> dict[str, float]:
+def style_ics(
+    panel: Panel, run: Run, horizons: Mapping[str, int] = STYLE_HORIZONS
+) -> dict[str, float]:
     """Mean rank IC of the predictions against each style's reference signal.
+
+    A measure of how far an alpha follows a style request, not a check. The
+    reference sums `ret` over the last `n` rows of each asset, so it assumes
+    a panel without gaps: on one with missing rows the window spans more than
+    `n` periods, and a null `ret` leaves the reference null (and that asset
+    out of the IC) for the `n` rows after it.
 
     Args:
         panel: The data the predictions were made on.
         run: The walk-forward run.
+        horizons: Style ("momentum" or "reversal") to its look-back in rows.
 
     Returns:
         Style to the mean per-period rank IC between the predictions and
-        the style's reference (`STYLE_HORIZONS`): 1 for an alpha that is the
-        reference, near 0 for one unrelated to it.
+        the style's reference: 1 for an alpha that is the reference, near 0
+        for one unrelated to it, negative for one opposed to it.
     """
     s = panel.schema
-    signs = {"momentum": 1.0, "reversal": -1.0}
     frame = (
         panel.frame.lazy()
         .select(
             s.timestamp,
             *(
-                (signs[style] * pl.col(s.ret).rolling_sum(n).over(s.asset)).alias(style)
-                for style, n in STYLE_HORIZONS.items()
+                pl.col(s.ret).rolling_sum(n).over(s.asset).mul(_STYLE_SIGNS[style]).alias(style)
+                for style, n in horizons.items()
             ),
         )
         .filter(pl.col(s.timestamp) >= run.start)
@@ -431,7 +442,7 @@ def style_ics(panel: Panel, run: Run) -> dict[str, float]:
         .with_columns(run.predictions.get_column(PREDICTION))
     )
     return metrics.mean_rank_ics(
-        frame, {style: (PREDICTION, style) for style in STYLE_HORIZONS}, s.timestamp
+        frame, {style: (PREDICTION, style) for style in horizons}, s.timestamp
     )
 
 
