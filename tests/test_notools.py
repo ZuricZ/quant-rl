@@ -161,6 +161,7 @@ def test_reply_without_code_is_invalid(task):
         assert outcome[name] == 0.0
 
 
+@pytest.mark.slow
 def test_reward_is_the_hidden_ic_over_the_ceiling(tmp_path):
     task = _local_task()
     trace = _trace(task, REPLY)
@@ -223,6 +224,7 @@ def _mkdir(path):
     return path
 
 
+@pytest.mark.slow
 def test_a_task_rebuilt_by_prime_rls_env_worker_grades(tmp_path):
     # As prime_rl/env/worker.py (4cec527) builds it: the dumped env config read
     # back, and the task's dumped data wrapped with `taskset.task`. Hosted run

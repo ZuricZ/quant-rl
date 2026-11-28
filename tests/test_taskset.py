@@ -95,6 +95,7 @@ def test_train_and_eval_seeds_are_disjoint():
     assert not seeds["train"] & seeds["eval"]
 
 
+@pytest.mark.slow
 def test_eval_split_is_30_named_tasks_and_train_is_infinite():
     eval_set = QuantResearchTaskset(_config())
     assert eval_set.bounded
@@ -368,6 +369,7 @@ def test_example_fit_keeps_the_sign_through_a_constant_timestamp():
     assert alpha.sign == 1.0
 
 
+@pytest.mark.slow
 def test_pattern_example_runs_once_its_placeholder_is_a_column():
     code = taskset.EXAMPLE.split("```python\n")[1].split("```")[0]
     load = functools.partial(synthetic.visible_data, 0, SMALL_MARKET)
@@ -404,6 +406,7 @@ def test_grading_timeout_covers_every_scored_run():
         ("sklearn.linear_model.Ridge", "sklearn.linear_model.Ridge(alpha"),
     ],
 )
+@pytest.mark.slow
 def test_docs_looks_up_the_alpha_libraries_for_free(name, full):
     tools = _toolset()
     text = asyncio.run(tools.docs(name))
@@ -427,6 +430,7 @@ def test_describe_lists_visible_data_only():
     assert f"{SMALL_MARKET.n_assets} assets" in text
 
 
+@pytest.mark.slow
 def test_backtest_matches_scoring_and_counts():
     tools = _toolset()
     out = asyncio.run(tools.backtest(COLUMN))
@@ -491,6 +495,7 @@ def _registered(config: ResearchConfig) -> set[str]:
     return {tool.name for tool in asyncio.run(mcp.list_tools())}
 
 
+@pytest.mark.slow
 def test_optional_tools_are_off_by_default():
     assert _registered(TOOLS) == {"describe", "backtest", "submit"}
     prompt = next(iter(QuantResearchTaskset(_config()))).data.prompt
@@ -507,6 +512,7 @@ def test_optional_tools_are_offered_when_turned_on(on):
     assert "does not use a backtest" in prompt
 
 
+@pytest.mark.slow
 def test_check_runs_the_code_without_using_the_budget():
     tools = _toolset(budget=1)
     assert asyncio.run(tools.check(COLUMN)).startswith("ok")
@@ -524,6 +530,7 @@ def test_check_refused_after_submit():
         asyncio.run(tools.check(COLUMN))
 
 
+@pytest.mark.slow
 def test_failing_backtest_counts_against_budget():
     tools = _toolset()
     out = asyncio.run(tools.backtest("not python"))
@@ -580,6 +587,7 @@ def test_no_submission_is_invalid(task):
     assert math.isnan(metrics["sharpe"]) and math.isnan(metrics["claim_gap"])
 
 
+@pytest.mark.slow
 def test_grader_scores_on_hidden_periods(tmp_path):
     truth = synthetic.ground_truth(0, SMALL_MARKET)
     code = baselines.weighted_code(truth.weights)
@@ -651,6 +659,7 @@ class _LocalRuntime:
         return Path(path).read_bytes()
 
 
+@pytest.mark.slow
 def test_grade_runs_the_images_python(tmp_path):
     runtime = _LocalRuntime(tmp_path)
     seed = synthetic.dataset_seed(0, SECRET, "eval")
@@ -674,6 +683,7 @@ def test_scoring_runs_in_a_fresh_container():
     assert task.scoring.mode == "isolated"
 
 
+@pytest.mark.slow
 def test_setup_refuses_an_unusable_sandbox_user(tmp_path):
     config = QuantResearchTaskConfig(
         secret=SECRET, tools=ResearchConfig(sandbox_user="no-such-user-xyz")
@@ -701,6 +711,7 @@ def test_a_plugged_reward_replaces_hidden_sharpe_and_gets_the_raw_score():
     assert asyncio.run(fn(task=task, trace=trace, runtime=None)) == 7.0
 
 
+@pytest.mark.slow
 def test_preflight_module_rejects_an_unknown_user():
     run = subprocess.run(
         [sys.executable, "-m", "quant_research.preflight", "no-such-user-xyz"],

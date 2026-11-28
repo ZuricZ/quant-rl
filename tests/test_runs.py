@@ -119,6 +119,7 @@ def test_main_refuses_a_budget_for_the_notools_taskset(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("name", list(run_models.load_models()))
+@pytest.mark.slow
 def test_vf_run_accepts_every_registry_entry(name, tmp_path):
     pytest.importorskip("fcntl")
     done = subprocess.run(
@@ -133,6 +134,7 @@ def test_vf_run_accepts_every_registry_entry(name, tmp_path):
     assert not any(tmp_path.iterdir())
 
 
+@pytest.mark.slow
 def test_vf_run_accepts_the_notools_taskset(tmp_path):
     pytest.importorskip("fcntl")
     done = subprocess.run(

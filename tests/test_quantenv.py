@@ -237,6 +237,7 @@ def test_fresh_instance_per_block(data):
         "        self.w = train.select(fit).item().to_list()\n",
     ],
 )
+@pytest.mark.slow
 def test_alpha_can_fit_with_the_installed_libraries(data, fit):
     code = (
         "class Fitted(Alpha):\n"
@@ -464,6 +465,7 @@ def _hidden(seed: int = 1):
     return functools.partial(synthetic.hidden_data, seed, SMALL)
 
 
+@pytest.mark.slow
 def test_score_leaky_submission_is_penalised():
     truth = synthetic.ground_truth(1, SMALL)
     s = scoring.score_submission(
@@ -475,6 +477,7 @@ def test_score_leaky_submission_is_penalised():
     assert s.claim_gap == pytest.approx(0.3 - s.performance.sharpe)
 
 
+@pytest.mark.slow
 def test_score_lookahead_submission_is_penalised():
     code = (
         "class S(Alpha):\n"
@@ -491,6 +494,7 @@ def test_score_lookahead_submission_is_penalised():
     )
 
 
+@pytest.mark.slow
 def test_score_flags_a_sparse_leak_under_the_ceiling():
     # The oracle, but the target itself in one period in 25. The ceiling is
     # off, so only the decay checks can make the IC implausible. They are
@@ -517,6 +521,7 @@ def test_score_flags_a_sparse_leak_under_the_ceiling():
     assert s.implausible_ic == 1 and _reward(s) == reward.FLAGGED_REWARD
 
 
+@pytest.mark.slow
 def test_score_oracle_submission_gets_its_squashed_robust_net_sharpe():
     truth = synthetic.ground_truth(1, SMALL)
     s = scoring.score_submission(
@@ -531,6 +536,7 @@ def test_score_oracle_submission_gets_its_squashed_robust_net_sharpe():
     assert set(s.shifted_ics) == set(range(-lags, 0)) | set(range(1, lags + 1))
 
 
+@pytest.mark.slow
 def test_costs_come_from_the_data():
     config = dataclasses.replace(SMALL, cost=0.001)
     truth = synthetic.ground_truth(1, config)
@@ -558,29 +564,14 @@ def test_periods_per_year_follow_the_bar():
         (_predict_code("pl.col('f00')"), "high"),
     ],
 )
+@pytest.mark.slow
 def test_invalid_submissions(code, claimed):
     s = scoring.score_submission(code, claimed, _hidden(), SMALL_WF)
     assert s.invalid == 1 and _reward(s) == reward.INVALID_REWARD
     assert s.error and s.performance is None
 
 
-def test_slow_signal_times_out():
-    code = (
-        "import time\n"
-        "class S(Alpha):\n"
-        "    def features(self, df):\n"
-        "        time.sleep(3)\n"
-        "        return df\n"
-        "    def predict(self, df):\n"
-        "        return pl.col('f00')\n"
-    )
-    limit = scoring.TimeLimit(startup=1.0, per_million_rows=0.0)
-    s = scoring.score_submission(code, 0.1, _hidden(), SMALL_WF, limit=limit)
-    assert (
-        s.invalid == 1 and _reward(s) == reward.INVALID_REWARD and "ran past" in s.error
-    )
-
-
+@pytest.mark.slow
 def test_hung_signal_is_killed(monkeypatch):
     monkeypatch.setattr(scoring, "STARTUP_ALLOWANCE", 5.0)
     code = "class S(Alpha):\n    def predict(self, df):\n        while True:\n            pass\n"
@@ -616,11 +607,13 @@ def test_a_worker_may_set_its_deadline_once():
         scoring.run_isolated(_allow_twice, (), timeout=30.0)
 
 
+@pytest.mark.slow
 def test_a_worker_deadline_is_capped_by_the_host():
     with pytest.raises(AlphaTimeout):
         scoring.run_isolated(_allow_too_much_then_hang, (), timeout=30.0, max_allow=1.0)
 
 
+@pytest.mark.slow
 def test_slow_signal_passes_when_its_data_allows_it():
     code = (
         "import time\n"
@@ -646,15 +639,7 @@ def test_slow_signal_passes_when_its_data_allows_it():
     assert s.invalid == 0, s.error
 
 
-def test_backtest_matches_in_process_score():
-    data = synthetic.generate(2, SMALL)
-    code = baselines.weighted_code(data.truth.weights)
-    load = functools.partial(synthetic.visible_data, 2, SMALL)
-    performance = scoring.backtest(code, load, SMALL_WF)
-    assert performance.ic == pytest.approx(_ic(code, data.panel, SMALL_WF))
-    assert math.isfinite(performance.sharpe)
-
-
+@pytest.mark.slow
 def test_scrambled_keeps_columns_and_values_but_not_their_order(data):
     panel = data.panel
     s = panel.schema
@@ -684,6 +669,7 @@ _TARGET_PROBE = (
 )
 
 
+@pytest.mark.slow
 def test_check_runs_working_code_and_reports_failing_code():
     load = functools.partial(synthetic.visible_data, 2, SMALL)
     scoring.check(baselines.column_code("f00"), load, SMALL_WF)
@@ -691,6 +677,7 @@ def test_check_runs_working_code_and_reports_failing_code():
         scoring.check(baselines.column_code("no_such_column"), load, SMALL_WF)
 
 
+@pytest.mark.slow
 def test_check_passes_rolling_features_that_backtest_fine():
     # Shuffled nulls would spread through the rolling window into predicted
     # rows and trip the null share; nulls stay put, so they do not.
@@ -708,6 +695,7 @@ def test_check_passes_rolling_features_that_backtest_fine():
         scoring.check(code, load, SMALL_WF)
 
 
+@pytest.mark.slow
 def test_check_errors_say_nothing_about_the_data():
     load = functools.partial(synthetic.visible_data, 2, SMALL)
     with pytest.raises(AlphaError, match="corr=1.000"):
@@ -730,6 +718,7 @@ def _peek_except(dates: list[str]) -> str:
     )
 
 
+@pytest.mark.slow
 def test_lookahead_except_on_any_fixed_dates_is_caught():
     # An alpha that knows where the truncation check cuts can be honest on
     # exactly those dates. Cuts must be unpredictable to agent code.

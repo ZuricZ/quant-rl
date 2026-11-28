@@ -24,7 +24,7 @@ jobs:
         run: uv sync --locked
 
       - name: Tests
-        run: uv run pytest -q -p no:cacheprovider
+        run: uv run pytest -q -p no:cacheprovider -m ""
 
       - name: Build the task image
         run: docker build -t quant-research:0.1.5 .
