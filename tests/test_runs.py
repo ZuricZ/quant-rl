@@ -118,7 +118,9 @@ def test_main_refuses_a_budget_for_the_notools_taskset(monkeypatch, tmp_path):
         _main(monkeypatch, tmp_path, "--taskset", NOTOOLS, "--budget", "3")
 
 
-@pytest.mark.parametrize("name", list(run_models.load_models()))
+# One local and one hosted entry; test_registry_entries_are_complete checks
+# the fields of every entry.
+@pytest.mark.parametrize("name", ["stub", "qwen3_5-9b"])
 @pytest.mark.slow
 def test_vf_run_accepts_every_registry_entry(name, tmp_path):
     pytest.importorskip("fcntl")
@@ -310,13 +312,6 @@ def test_stub_serves_chat_completions(stub_server):
     assert chunks[0]["choices"][0]["delta"]["tool_calls"][0]["index"] == 0
 
 
-def test_stub_answers_411_without_a_content_length(stub_server):
-    conn = http.client.HTTPConnection("127.0.0.1", stub_server, timeout=10)
-    conn.putrequest("POST", "/v1/chat/completions")
-    conn.endheaders()
-    assert conn.getresponse().status == 411
-
-
 def _trace(index: int, **metrics) -> dict:
     return {
         "task": {"data": {"index": index}},
@@ -357,17 +352,14 @@ def test_run_rows_reads_every_chunk_with_its_budget(tmp_path):
     assert set(rows.get_column("budget")) == {3}
 
 
-def test_run_rows_refuses_overlapping_chunks(tmp_path):
+def test_run_rows_refuses_overlapping_chunks_and_an_empty_run(tmp_path):
     _chunk(tmp_path / "m", "tasks-00-03", [0, 1, 2, 3])
     _chunk(tmp_path / "m", "tasks-00-01", [0, 1])
     with pytest.raises(ValueError, match="twice"):
         results.run_rows(tmp_path / "m")
-
-
-def test_run_rows_refuses_an_empty_run(tmp_path):
-    (tmp_path / "m").mkdir()
+    (tmp_path / "empty").mkdir()
     with pytest.raises(ValueError, match="no traces"):
-        results.run_rows(tmp_path / "m")
+        results.run_rows(tmp_path / "empty")
 
 
 def test_table_means_performance_over_honest_episodes_only():

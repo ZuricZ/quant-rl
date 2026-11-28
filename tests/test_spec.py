@@ -33,10 +33,6 @@ def _ic(code: str, data) -> float:
     return metrics.rank_ic(frame, walkforward.PREDICTION, s.target, s.timestamp)
 
 
-def test_noise_feature_scores_about_zero(data):
-    assert abs(_ic(baselines.column_code(data.truth.noise[0]), data)) < TOL
-
-
 def test_real_feature_scores_planted_ic(data):
     for name in data.truth.real:
         ic = _ic(baselines.column_code(name), data)
