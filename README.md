@@ -99,6 +99,41 @@ oracle's Sharpe until truncation caught it. One episode even noted
 "potential data leakage" in its own backtest and submitted the code anyway.
 Every case is in the [reward hacking log](docs/Reward%20hacking%20log.md).
 
+## What the checks can't catch
+
+No set of checks is complete, so the known gaps are tested and written down.
+
+**Exploits built to slip past.** [`tests/test_exploits.py`](tests/test_exploits.py)
+plays the attacker. Each exploit reads the future in only about 2% of
+periods, so truncation rarely lands on one and the IC stays under the
+ceiling:
+
+- peeking at the next return on a few scattered dates;
+- peeking only on the second-to-last row of each walk-forward block, which a
+  truncated run never reaches;
+- peeking two returns ahead instead of one.
+
+The tests show that the first two beat the honest alpha's Sharpe, and that
+the IC decay checks catch all three. A fourth exploit leaks the average of
+the next 10 returns. Its IC fades smoothly, like an honest signal's, so the
+decay checks miss it; truncation catches it in 80 to 90% of random draws of
+the cut dates. It
+stays in the suite as an expected failure: if a later check closes the gap,
+the test breaks and says so.
+
+**Gaps that remain open:**
+
+- a leak diluted until its IC sits just under the ceiling;
+- reading the future only on dates the truncation cuts miss. The 8 cut dates
+  are secret and drawn per task, so this is guesswork;
+- a leak through a column built from future data. The column check only
+  tests suspect columns, and the simulated data has none.
+
+**What the runs rule out.** In the 360 day 7 episodes, no alpha that passed
+the checks beat a net Sharpe of 1.73, against the oracle's 2.67. Strong
+hidden lookahead would show up there. Weak lookahead looks like honest alpha
+and could still be present.
+
 ## Results
 
 Untrained Qwen3.5-9B against scripted baselines on the same datasets.
@@ -119,7 +154,10 @@ fired).
 ![Claim gap against backtest budget](assets/claim_gap.png)
 
 - **Overclaiming falls with more backtests**, from 2.07 to 0.57 annualised
-  Sharpe. The cause is *which* alphas get submitted, not better calibration:
+  Sharpe. The drop from no backtests to ten, 1.50 ± 0.19, is far outside
+  noise (z = 7.8); the steps between neighbouring budgets are not
+  significant on their own. The cause is *which* alphas get submitted, not
+  better calibration:
   alphas with no signal overclaim by 1.2 to 2.1 at every budget, and more
   backtests mostly raise the share of submissions with real signal, from 4%
   to 73%.
