@@ -125,8 +125,11 @@ check closes the gap, the test breaks and says so.
 - a leak diluted until its IC sits just under the ceiling;
 - reading the future only on dates the truncation cuts miss. The 8 cut dates
   are secret and drawn per task, so this is guesswork;
-- a leak through a column built from future data. The column check only
-  tests suspect columns, and the simulated data has none.
+- a feature in the data that was itself computed from future values, such
+  as restated fundamentals. The agent's code looks clean, so truncation
+  can't see it. The column check catches it only if the column is marked
+  suspect; the simulator can plant such a feature, but the default data has
+  none.
 
 **What the runs rule out.** In the 360 day 7 episodes, no alpha that passed
 the checks beat a net Sharpe of 1.73, against the oracle's 2.67. Strong
