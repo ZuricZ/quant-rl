@@ -561,3 +561,14 @@ def test_suspects_skips_flagged_and_unscored_traces():
     flagged = _suspect_trace(3, 0.04, 0.03, lookahead=1)
     unscored = {"task": {"data": {"index": 4}}, "info": {}, "nodes": [], "rewards": {}}
     assert suspects.suspects([flagged, unscored]).is_empty()
+
+
+def test_reading_list_keeps_each_run_apart(tmp_path):
+    pytest.importorskip("fcntl")
+    suspects = _script("suspects")
+    for name, ics in {"step0": (0.010, 0.012), "step10": (0.020,)}.items():
+        (tmp_path / name).mkdir()
+        record = {"traces": [_suspect_trace(i, ic, ic * 0.9) for i, ic in enumerate(ics)]}
+        (tmp_path / name / "traces.jsonl").write_text(json.dumps(record) + "\n")
+    rows = suspects.reading_list([tmp_path / "step0", tmp_path / "step10"], top=1)
+    assert rows.select("run", "task").rows() == [("step0", 1), ("step10", 0)]

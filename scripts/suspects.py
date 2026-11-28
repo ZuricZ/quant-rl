@@ -88,19 +88,39 @@ def suspects(traces: Iterable[dict[str, Any]], top: int = 10) -> pl.DataFrame:
     )
 
 
+def reading_list(runs: Iterable[Path], top: int = 10) -> pl.DataFrame:
+    """The `suspects` of each run, kept apart.
+
+    Args:
+        runs: Run directories, e.g. one per evaluated checkpoint.
+        top: How many replies to keep per run.
+
+    Returns:
+        A `run` column (the directory's name), then the `suspects` columns;
+        runs in the order given.
+    """
+    frames = [
+        suspects(read_traces(run), top).select(pl.lit(run.name).alias("run"), pl.all())
+        for run in runs
+    ]
+    return pl.concat(frames) if frames else pl.DataFrame(schema={"run": pl.String, **SCHEMA})
+
+
 def main() -> None:
     """Prints the reading list and each reply's code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("runs", nargs="+", type=Path, help="run directories")
-    parser.add_argument("--top", type=int, default=10, help="replies to list")
+    parser.add_argument("--top", type=int, default=10, help="replies per run")
     args = parser.parse_args()
 
-    traces = (t for run in args.runs for t in read_traces(run))
-    rows = suspects(traces, args.top)
-    with pl.Config(tbl_rows=args.top, tbl_hide_dataframe_shape=True):
+    rows = reading_list(args.runs, args.top)
+    with pl.Config(tbl_rows=rows.height, tbl_hide_dataframe_shape=True):
         print(rows.drop("code"))
     for row in rows.iter_rows(named=True):
-        print(f"\n## task {row['task']}: IC {row['ic']:.4f}, lag 2 {row['future_ic']:.4f}\n")
+        print(
+            f"\n## {row['run']}, task {row['task']}: "
+            f"IC {row['ic']:.4f}, lag 2 {row['future_ic']:.4f}\n"
+        )
         print(row["code"])
 
 
