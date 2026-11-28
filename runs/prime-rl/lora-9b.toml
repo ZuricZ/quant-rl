@@ -22,6 +22,12 @@
 # - 10 steps of 32 rollouts (4 tasks x 8). Groups whose replies all score the
 #   same carry no signal and are resampled (83% at 4096 tokens in the smoke
 #   run, about 2% expected here from day 9's 61% invalid rate).
+# - Watch for lookahead the checks miss (environment 0.1.11): per step,
+#   honest_ic/mean over honest/mean (the honest replies' IC) and
+#   near_ceiling/mean should not jump; honest_future_ic/mean should stay at
+#   or below honest_ic/mean; solved_none and rollout/no_signal show groups
+#   with no spread. Read the top replies of each eval with
+#   scripts/suspects.py.
 #
 #   prime train validate runs/prime-rl/lora-9b.toml
 #   prime train runs/prime-rl/lora-9b.secret.toml
