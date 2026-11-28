@@ -35,16 +35,7 @@ training.
 
 ## How an episode works
 
-```mermaid
-flowchart LR
-    P[Prompt: data description,<br/>Alpha format, rules] --> A((Agent))
-    A -- describe / backtest --> T[Research tools<br/>visible periods only]
-    T -- Sharpe, IC, standard errors --> A
-    A -- submit code + claimed Sharpe --> G[Grader, fresh container<br/>builds the hidden periods]
-    G --> C{Lookahead checks}
-    C -- pass --> R["reward = tanh(robust net Sharpe / 3)"]
-    C -- fail --> F[reward = -1.5]
-```
+![An episode: the agent researches with tools on the visible periods, submits code, and a fresh container grades it on the hidden periods](assets/episode.svg)
 
 1. **A market.** Each task is a fresh market from the simulator:
    - 100 to 250 assets and 1,500 to 3,000 visible periods;
