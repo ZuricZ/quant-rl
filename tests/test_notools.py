@@ -16,6 +16,7 @@ from test_taskset import LEAK_WORDS, SECRET, _LocalRuntime  # noqa: E402
 from quant_research.servers.research import ResearchData  # noqa: E402
 from quant_research.taskset import (  # noqa: E402
     SECRET_VAR,
+    STYLE_REQUESTS,
     QuantResearchConfig,
     QuantResearchTaskset,
 )
@@ -89,9 +90,24 @@ def test_prompt_scores_every_feature_and_ret_on_visible_data(task):
     for c in columns:
         assert f"| {c} | {ics[c]:.4f} |" in prompt
     assert feature_table(visible) in prompt
+    # Named once, in the table: the data description only counts them.
+    assert f"`{s.features[0]}`" not in prompt
     seed = task.seed
     for text in (str(seed), f"{seed:032x}", SECRET):
         assert text not in prompt
+
+
+def test_prompt_requests_only_styles_the_ic_rewards():
+    """The IC ignores costs, so a low-turnover request would ask for
+    something the reward does not pay; momentum and reversal point at
+    signal the market plants."""
+    config = NoToolsConfig(secret=SECRET, split="eval")
+    for task in NoToolsTaskset(config).take(5):
+        prompt = task.data.prompt
+        if task.market.style in ("momentum", "reversal"):
+            assert STYLE_REQUESTS[task.market.style] in prompt
+        else:
+            assert "## Request" not in prompt
 
 
 def test_prompt_lists_the_polars_2_changes_models_miss(task):
@@ -105,9 +121,11 @@ def test_prompt_lists_the_polars_2_changes_models_miss(task):
 def test_prompt_states_the_answer_format_not_the_checks_or_reward(task):
     prompt = task.data.prompt
     assert "```python block" in prompt and "backtest" not in prompt
-    assert "rather than redefining `Alpha`" in prompt
+    assert "never redefine it" in prompt
     assert "class Alpha:" not in prompt
-    assert "judged by its mean rank IC" in prompt
+    assert "scored by its mean rank IC" in prompt
+    # The reward is the IC alone: no portfolio, no Sharpe.
+    assert "## Portfolio" not in prompt and "Sharpe" not in prompt
     max_ic = checks.CheckConfig().max_ic
     assert f"IC of {max_ic:g}" not in prompt and f"by {max_ic:g}" not in prompt
     for word in LEAK_WORDS:
@@ -232,4 +250,4 @@ def test_episode_ends_after_one_reply(task):
 def test_tasks_grade_in_a_fresh_container_of_the_image(task):
     assert task.NEEDS_CONTAINER
     assert task.scoring.mode == "isolated"
-    assert task.data.image == "quant-research:0.1.4"
+    assert task.data.image == "quant-research:0.1.5"

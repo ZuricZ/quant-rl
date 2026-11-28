@@ -225,9 +225,9 @@ def test_prompt_states_columns_budget_and_contract():
     assert task.market.feature_names[0] in prompt and "ret" in prompt
     assert "You have 7 backtests" in prompt
     for name in (
-        "features(df)",
-        "fit(train)",
-        "predict(df)",
+        "def features(self, df",
+        "def fit(self, train",
+        "def predict(self, df",
         "submit(code, claimed_sharpe)",
     ):
         assert name in prompt
@@ -287,19 +287,19 @@ def test_prompt_states_no_checks_or_reward():
 def test_prompt_states_the_hidden_run_and_its_time_limit():
     task = next(iter(QuantResearchTaskset(_config())))
     prompt = task.data.prompt
-    assert f"{task.market.n_hidden:,} unseen periods" in prompt
+    assert f"{task.market.n_hidden:,} timestamps that follow" in prompt
     limit = scoring.TimeLimit()
     seconds = limit.seconds(taskset.run_rows(hidden=True, config=task.market))
-    assert f"so it may take {seconds:.1f} seconds: an alpha" in prompt
+    assert f"may take {seconds:.1f} seconds. You have" in prompt
     seconds = limit.seconds(taskset.run_rows(hidden=False, config=task.market))
-    assert f"so it may take {seconds:.1f} seconds." in prompt
+    assert f"may take {seconds:.1f} seconds. You have" in prompt
 
 
 def test_prompt_states_the_markets_limits():
     prompt = next(iter(QuantResearchTaskset(_config(vary=False)))).data.prompt
-    assert f"{SMALL_MARKET.n_hidden:,} unseen periods" in prompt
+    assert f"{SMALL_MARKET.n_hidden:,} timestamps that follow" in prompt
     seconds = scoring.TimeLimit().seconds(taskset.run_rows(False, SMALL_MARKET))
-    assert f"so it may take {seconds:.1f} seconds." in prompt
+    assert f"may take {seconds:.1f} seconds." in prompt
 
 
 @pytest.mark.parametrize("hidden", [False, True])
@@ -314,33 +314,62 @@ def test_prompt_rows_match_the_data(hidden, variation):
     )
 
 
-def test_unvaried_prompt_keeps_the_fixed_opening_and_example():
-    task = next(iter(QuantResearchTaskset(_config(vary=False))))
-    prompt = task.data.prompt
-    assert task.variation is None and task.market == SMALL_MARKET
-    assert prompt.startswith(taskset.FIXED_OPENING)
-    assert taskset.EXAMPLE in prompt and "## Request" not in prompt
-
-
 def test_varied_prompts_state_the_requested_style():
+    """Each request points at what the market plants or costs; "any" and
+    "combination" ask for nothing. Every task shows the same example."""
     tasks = list(QuantResearchTaskset(_config()).take(5))
-    # Eval task i asks for the i-th style.
+    # Eval task i is drawn with the i-th style.
     assert [t.market.style for t in tasks] == list(synthetic.STYLES)
     for task in tasks:
         prompt = task.data.prompt
-        request = taskset.STYLE_REQUESTS[task.market.style]
+        request = taskset.STYLE_REQUESTS.get(task.market.style)
         if request:
             assert f"## Request\n\n{request}" in prompt
         else:
             assert "## Request" not in prompt
-        assert prompt.split("\n\n")[0] in taskset.OPENINGS
-        assert taskset.WORKFLOW.rstrip() in prompt
-        assert taskset.PATTERN_EXAMPLE in prompt
-        assert taskset.EXAMPLE not in prompt  # Never the ready-made example.
+        assert taskset.EXAMPLE in prompt
+    unvaried = next(iter(QuantResearchTaskset(_config(vary=False)))).data.prompt
+    assert taskset.EXAMPLE in unvaried and "## Request" not in unvaried
+
+
+def test_style_metrics_measure_honest_styled_replies_only():
+    score = {
+        "invalid": 0, "used_leak": 0, "lookahead": 0, "implausible_ic": 0,
+        "style_ics": {"momentum": -0.2, "reversal": 0.6},
+    }
+    assert taskset.style_metrics(score, "reversal") == {
+        "styled_honest": 1.0, "honest_style_ic": 0.6,
+    }
+    zero = {"styled_honest": 0.0, "honest_style_ic": 0.0}
+    assert taskset.style_metrics(score, "any") == zero
+    assert taskset.style_metrics({**score, "lookahead": 1}, "reversal") == zero
+    # An image from before style_ics: nothing to measure, still no NaN.
+    old = {k: v for k, v in score.items() if k != "style_ics"}
+    assert taskset.style_metrics(old, "reversal") == zero
+
+
+def test_example_fit_keeps_the_sign_through_a_constant_timestamp():
+    """Models copy the example: a timestamp where the column is constant has
+    no rank IC (NaN), and must not turn a positive mean IC negative."""
+    import polars as pl
+
+    from quantenv.alpha import compile_alpha
+
+    code = taskset.EXAMPLE.split("```python\n")[1].split("```")[0]
+    alpha = compile_alpha(code.replace("COLUMN", "x"))()
+    train = pl.DataFrame(
+        {
+            "timestamp": [0, 0, 0, 1, 1, 1, 2, 2, 2],
+            "smooth": [1.0, 1.0, 1.0, 1.0, 2.0, 3.0, 3.0, 1.0, 2.0],
+            "fwd_return": [0.1, 0.2, 0.3, 0.1, 0.2, 0.3, 0.3, 0.1, 0.2],
+        }
+    )
+    alpha.fit(train)
+    assert alpha.sign == 1.0
 
 
 def test_pattern_example_runs_once_its_placeholder_is_a_column():
-    code = taskset.PATTERN_EXAMPLE.split("```python\n")[1].split("```")[0]
+    code = taskset.EXAMPLE.split("```python\n")[1].split("```")[0]
     load = functools.partial(synthetic.visible_data, 0, SMALL_MARKET)
     # As it stands it cannot be submitted: "COLUMN" is not a column.
     assert "COLUMN" not in load().panel.frame.columns
@@ -358,7 +387,7 @@ def test_toolset_backtests_the_varied_market():
     market = synthetic.task_config(variation)
     text = asyncio.run(tools.describe())
     assert market.feature_names[0] in text
-    assert f"assets: {market.n_assets}" in text
+    assert f"{market.n_assets} assets" in text
 
 
 def test_grading_timeout_covers_every_scored_run():
@@ -394,8 +423,8 @@ def test_docs_refuses_anything_but_the_alpha_libraries(name):
 def test_describe_lists_visible_data_only():
     text = asyncio.run(_toolset().describe())
     assert "fwd_return" not in text
-    assert f"timestamps: {SMALL_MARKET.n_visible}" in text
-    assert f"assets: {SMALL_MARKET.n_assets}" in text
+    assert f"over {SMALL_MARKET.n_visible:,} timestamps" in text
+    assert f"{SMALL_MARKET.n_assets} assets" in text
 
 
 def test_backtest_matches_scoring_and_counts():
@@ -632,7 +661,7 @@ def test_grade_runs_the_images_python(tmp_path):
 
 def test_tasks_use_the_configured_image():
     task = next(iter(QuantResearchTaskset(_config())))
-    assert task.data.image == taskset.IMAGE == "quant-research:0.1.4"
+    assert task.data.image == taskset.IMAGE == "quant-research:0.1.5"
     other = QuantResearchConfig(
         secret=SECRET, task=QuantResearchTaskConfig(image="registry.example/qr:1")
     )
