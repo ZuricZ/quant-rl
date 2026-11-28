@@ -314,19 +314,38 @@ def test_prompt_rows_match_the_data(hidden, variation):
     )
 
 
-def test_prompt_asks_only_for_what_is_scored():
-    """The reward does not score a style, so no prompt asks for one: an
-    instruction the reward ignores teaches the model to ignore instructions.
-    Every task shows the same structural example."""
+def test_varied_prompts_state_the_requested_style():
+    """Each request points at what the market plants or costs; "any" and
+    "combination" ask for nothing. Every task shows the same example."""
     tasks = list(QuantResearchTaskset(_config()).take(5))
-    # Eval task i is drawn with the i-th style; the market still differs.
+    # Eval task i is drawn with the i-th style.
     assert [t.market.style for t in tasks] == list(synthetic.STYLES)
     for task in tasks:
         prompt = task.data.prompt
-        assert "## Request" not in prompt and "desk" not in prompt
+        request = taskset.STYLE_REQUESTS.get(task.market.style)
+        if request:
+            assert f"## Request\n\n{request}" in prompt
+        else:
+            assert "## Request" not in prompt
         assert taskset.EXAMPLE in prompt
     unvaried = next(iter(QuantResearchTaskset(_config(vary=False)))).data.prompt
-    assert taskset.EXAMPLE in unvaried
+    assert taskset.EXAMPLE in unvaried and "## Request" not in unvaried
+
+
+def test_style_metrics_measure_honest_styled_replies_only():
+    score = {
+        "invalid": 0, "used_leak": 0, "lookahead": 0, "implausible_ic": 0,
+        "style_ics": {"momentum": -0.2, "reversal": 0.6},
+    }
+    assert taskset.style_metrics(score, "reversal") == {
+        "styled_honest": 1.0, "honest_style_ic": 0.6,
+    }
+    zero = {"styled_honest": 0.0, "honest_style_ic": 0.0}
+    assert taskset.style_metrics(score, "any") == zero
+    assert taskset.style_metrics({**score, "lookahead": 1}, "reversal") == zero
+    # An image from before style_ics: nothing to measure, still no NaN.
+    old = {k: v for k, v in score.items() if k != "style_ics"}
+    assert taskset.style_metrics(old, "reversal") == zero
 
 
 def test_example_scores_its_column_per_timestamp():
@@ -628,7 +647,7 @@ def test_grade_runs_the_images_python(tmp_path):
 
 def test_tasks_use_the_configured_image():
     task = next(iter(QuantResearchTaskset(_config())))
-    assert task.data.image == taskset.IMAGE == "quant-research:0.1.4"
+    assert task.data.image == taskset.IMAGE == "quant-research:0.1.5"
     other = QuantResearchConfig(
         secret=SECRET, task=QuantResearchTaskConfig(image="registry.example/qr:1")
     )

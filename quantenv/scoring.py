@@ -87,6 +87,8 @@ class Score:
         shifted_ics: Mean rank IC at each lag of the IC profile (see
             `checks.ic_profile`): -1 is the return realised at t, 1 the
             target. Empty if invalid.
+        style_ics: Mean rank IC of the predictions against each style's
+            reference signal (`checks.style_ics`). Empty if invalid.
         error: Why the submission was invalid, or "".
     """
 
@@ -97,6 +99,7 @@ class Score:
     implausible_ic: int
     invalid: int
     shifted_ics: dict[int, float] = dataclasses.field(default_factory=dict)
+    style_ics: dict[str, float] = dataclasses.field(default_factory=dict)
     error: str = ""
 
 
@@ -207,7 +210,7 @@ def score_submission(
     if not math.isfinite(claimed):
         return invalid_score(f"claimed Sharpe is not finite: {claimed}")
     try:
-        performance, used_leak, lookahead, shifted, decay = run_isolated(
+        performance, used_leak, lookahead, shifted, decay, styles = run_isolated(
             _score_worker,
             (_Pipeline(code, user, limit, STARTUP_ALLOWANCE), load, wf, check_config),
             STARTUP_ALLOWANCE,
@@ -224,6 +227,7 @@ def score_submission(
         int(checks.implausible_ic(shifted, check_config) or decay),
         0,
         shifted,
+        styles,
     )
 
 
@@ -376,7 +380,7 @@ def _score_worker(
     load: Loader,
     wf: WalkForward,
     config: checks.CheckConfig,
-) -> tuple[metrics.Performance, bool, bool, dict[int, float], bool]:
+) -> tuple[metrics.Performance, bool, bool, dict[int, float], bool, dict[str, float]]:
     data = load()
     # Pipeline runs: base, column dependence if there are suspects, one per
     # truncation cut.
@@ -403,4 +407,5 @@ def _score_worker(
         lookahead,
         checks.shifted_ics(profile),
         decay,
+        checks.style_ics(panel, base),
     )

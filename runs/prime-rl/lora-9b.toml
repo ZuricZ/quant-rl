@@ -18,7 +18,7 @@
 #   o8y6fkud's step-0 eval had 8 valid of 66 replies with code (day 9: about
 #   half), and 48% cut off at 8192.
 # - Rollouts are graded in Prime sandboxes with the pushed task image
-#   (`prime images push quant-research:0.1.4 --context .`), not local Docker.
+#   (`prime images push quant-research:0.1.5 --context .`), not local Docker.
 # - 10 steps of 32 rollouts (4 tasks x 8). Groups whose replies all score the
 #   same carry no signal and are resampled (83% at 4096 tokens in the smoke
 #   run, about 2% expected here from day 9's 61% invalid rate).
@@ -101,7 +101,7 @@ env.taskset.id = "zuricz/quant-research-notools"
 env.taskset.split = "train"
 env.agent.harness.id = "null"
 env.agent.runtime.type = "prime"
-env.taskset.task.image = "prime/zuricz/quant-research:0.1.4"
+env.taskset.task.image = "prime/zuricz/quant-research:0.1.5"
 
 # Two evals: the base model at startup and the trained one after the last
 # step. 30 tasks x 2 rollouts = 60 episodes each, about two train steps.
@@ -121,7 +121,7 @@ env.taskset.id = "zuricz/quant-research-notools"
 env.taskset.split = "eval"
 env.agent.harness.id = "null"
 env.agent.runtime.type = "prime"
-env.taskset.task.image = "prime/zuricz/quant-research:0.1.4"
+env.taskset.task.image = "prime/zuricz/quant-research:0.1.5"
 
 [ckpt] # Checkpoint at the end of training
 

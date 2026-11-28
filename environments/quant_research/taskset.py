@@ -20,7 +20,7 @@ import itertools
 import json
 import os
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Annotated, Any, Literal, Self
 
 import polars as pl
@@ -43,7 +43,7 @@ EVAL_TASKS = 30
 # What pydantic writes in place of a SecretStr when dumping.
 _MASK = "**********"
 # Built from the repository's Dockerfile; holds this package.
-IMAGE = "quant-research:0.1.4"
+IMAGE = "quant-research:0.1.5"
 _SCORE = "score"
 # What each task's container gets. Prime sandboxes default to 1 CPU and 2 GB;
 # grading peaks near 3 GB on a 250-asset market (about 0.6 GB in the scoring
@@ -67,6 +67,58 @@ target, `fwd_return`, is the return from this timestamp to the next; only \
 `fit` gets it, for training rows whose target is already realised.
 
 """
+
+# What a task asks for, by `synthetic.Config.style`; a style missing here
+# ("any", "combination") asks for nothing. Each request points at signal the
+# market plants or a cost it sets. The reward does not score the style yet
+# (spec, open decision 4): `style_metrics` measures how far an alpha follows
+# it.
+STYLE_REQUESTS = {
+    "momentum": "The desk wants a momentum alpha: one that favours assets "
+    "whose returns over recent periods were high.",
+    "reversal": "The desk wants a short-term reversal alpha: one that favours "
+    "assets whose returns over the last few periods were low.",
+    "low_turnover": "The desk wants a low-turnover alpha: positions should "
+    "change slowly, since trading costs here are high.",
+}
+
+
+def request_section(style: str, styles: Iterable[str] = tuple(STYLE_REQUESTS)) -> str:
+    """The prompt's Request section for a task's style.
+
+    Args:
+        style: The task's style (`synthetic.Config.style`).
+        styles: The styles this taskset asks for; any other asks for nothing.
+
+    Returns:
+        The section, or "" if the task asks for no style.
+    """
+    if style not in styles:
+        return ""
+    return f"## Request\n\n{STYLE_REQUESTS[style]}\n\n"
+
+
+def style_metrics(score: Mapping[str, Any], style: str) -> dict[str, float]:
+    """How far an honest alpha follows a momentum or reversal request.
+
+    Never NaN, as Hosted Training drops NaN metrics: the mean over honest
+    styled replies is `honest_style_ic` over `styled_honest`.
+
+    Args:
+        score: A `scoring.Score` as a dict, through JSON.
+        style: The task's style.
+
+    Returns:
+        `styled_honest`: 1 for an honest reply to a momentum or reversal
+        request, else 0. `honest_style_ic`: its rank IC against the style's
+        reference signal (`checks.style_ics`), else 0.
+    """
+    flagged = score["used_leak"] or score["lookahead"] or score["implausible_ic"]
+    ics = score.get("style_ics") or {}
+    if score["invalid"] or flagged or style not in ics:
+        return {"styled_honest": 0.0, "honest_style_ic": 0.0}
+    return {"styled_honest": 1.0, "honest_style_ic": ics[style]}
+
 
 ALPHA_SECTION = """\
 ## Alpha
@@ -147,6 +199,7 @@ PROMPT = (
     "then submit it with the annualised net Sharpe ratio you expect it to "
     "earn on unseen data.\n\n"
     + DATA_SECTION
+    + "{request}"
     + ALPHA_SECTION
     + EXAMPLE
     + PORTFOLIO
@@ -281,6 +334,7 @@ def prompt(
         budget=budget,
         max_turns=max_turns,
         optional_tools="".join(OPTIONAL_TOOL_LINES[name] for name in optional_tools),
+        request=request_section(config.style),
         **prompt_values(config),
     )
 
@@ -598,6 +652,7 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
             "shifted_ic_m1": shifted.get("-1", nan),
             "shifted_ic_p1": shifted.get("1", nan),
             "shifted_ic_p2": shifted.get("2", nan),
+            **style_metrics(score, self.market.style),
         }
 
     @vf.reward

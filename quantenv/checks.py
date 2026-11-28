@@ -397,6 +397,44 @@ def ic_profile(panel: Panel, run: Run, lags: int) -> pl.DataFrame:
     )
 
 
+# Look-back of the reference signal of each style, in periods: the past
+# return over it, sign-flipped for reversal. A measure of what a request asks
+# for, not a check; generic over panels, since it reads only `ret`.
+STYLE_HORIZONS = {"momentum": 60, "reversal": 3}
+
+
+def style_ics(panel: Panel, run: Run) -> dict[str, float]:
+    """Mean rank IC of the predictions against each style's reference signal.
+
+    Args:
+        panel: The data the predictions were made on.
+        run: The walk-forward run.
+
+    Returns:
+        Style to the mean per-period rank IC between the predictions and
+        the style's reference (`STYLE_HORIZONS`): 1 for an alpha that is the
+        reference, near 0 for one unrelated to it.
+    """
+    s = panel.schema
+    signs = {"momentum": 1.0, "reversal": -1.0}
+    frame = (
+        panel.frame.lazy()
+        .select(
+            s.timestamp,
+            *(
+                (signs[style] * pl.col(s.ret).rolling_sum(n).over(s.asset)).alias(style)
+                for style, n in STYLE_HORIZONS.items()
+            ),
+        )
+        .filter(pl.col(s.timestamp) >= run.start)
+        .collect()
+        .with_columns(run.predictions.get_column(PREDICTION))
+    )
+    return metrics.mean_rank_ics(
+        frame, {style: (PREDICTION, style) for style in STYLE_HORIZONS}, s.timestamp
+    )
+
+
 def shifted_ics(profile: pl.DataFrame) -> dict[int, float]:
     """Mean rank IC at each lag of an IC profile.
 

@@ -224,3 +224,21 @@ def test_a_profile_with_one_nonzero_lag_is_judged_without_crashing(decay_panel):
         pl.col(c).mul(0.0) for c in _profile(decay_panel, "leak").columns[1:] if int(c) > 1
     )
     assert not checks.smooth_decay(profile, seed=0).flagged
+
+
+def test_style_ics_score_an_alpha_against_each_styles_reference():
+    from quantenv.sources import synthetic
+
+    data = synthetic.visible_data(0, synthetic.Config(n_assets=50, n_visible=600))
+    wf = walkforward.WalkForward(refit_every=50, window=250)
+    code = (
+        "class S(Alpha):\n"
+        "    def features(self, df):\n"
+        "        return df.with_columns(r=-pl.col('ret').rolling_sum(3).over('asset'))\n"
+        "    def predict(self, df):\n"
+        "        return pl.col('r')\n"
+    )
+    run = walkforward.run(walkforward.Local(compile_alpha(code)), data.panel, wf, data.start)
+    ics = checks.style_ics(data.panel, run)
+    assert ics["reversal"] == pytest.approx(1.0)
+    assert ics["momentum"] < 0.5
