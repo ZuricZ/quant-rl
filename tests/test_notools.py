@@ -89,6 +89,8 @@ def test_prompt_scores_every_feature_and_ret_on_visible_data(task):
     for c in columns:
         assert f"| {c} | {ics[c]:.4f} |" in prompt
     assert feature_table(visible) in prompt
+    # Named once, in the table: the data description only counts them.
+    assert f"`{s.features[0]}`" not in prompt
     seed = task.seed
     for text in (str(seed), f"{seed:032x}", SECRET):
         assert text not in prompt
@@ -105,9 +107,11 @@ def test_prompt_lists_the_polars_2_changes_models_miss(task):
 def test_prompt_states_the_answer_format_not_the_checks_or_reward(task):
     prompt = task.data.prompt
     assert "```python block" in prompt and "backtest" not in prompt
-    assert "rather than redefining `Alpha`" in prompt
+    assert "never redefine it" in prompt
     assert "class Alpha:" not in prompt
-    assert "judged by its mean rank IC" in prompt
+    assert "scored by its mean rank IC" in prompt
+    # The reward is the IC alone: no portfolio, no Sharpe.
+    assert "## Portfolio" not in prompt and "Sharpe" not in prompt
     max_ic = checks.CheckConfig().max_ic
     assert f"IC of {max_ic:g}" not in prompt and f"by {max_ic:g}" not in prompt
     for word in LEAK_WORDS:

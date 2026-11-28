@@ -15,7 +15,6 @@ setup puts the seed in the episode's shared state, read by the toolset.
 """
 
 import dataclasses
-import hashlib
 import importlib.metadata
 import itertools
 import json
@@ -56,225 +55,121 @@ RESOURCES = vf.TaskResources(cpu=2, memory=8)
 SECRET_VAR = "QUANT_RESEARCH_SECRET"
 
 # The prompt is built from sections, which the no-tools variant
-# (`quant_research_notools`) shares.
+# (`quant_research_notools`) shares. Neither prompt names the checks or the
+# reward's penalties, and neither asks for anything the reward does not
+# score (spec, Decision 26).
 DATA_SECTION = """\
 ## Data
 
-{description}
-
-One row per (timestamp, asset), sorted by timestamp then asset. `ret` is the \
-return realised at that timestamp, from the previous period to this one. The \
-features are anonymous. The target, `fwd_return` (the return from this \
-period to the next), is shown only to `fit`, and only for rows whose target \
-was already realised.
+{description} One row per (timestamp, asset), sorted by timestamp then \
+asset. `ret` is the return from the previous timestamp to this one. The \
+target, `fwd_return`, is the return from this timestamp to the next; only \
+`fit` gets it, for training rows whose target is already realised.
 
 """
 
 ALPHA_SECTION = """\
 ## Alpha
 
-Write Python that defines exactly one subclass of the predefined class \
-`Alpha`. `pl` and `pds` are defined too, as after `import polars as pl` \
-and `import polars_ds as pds`. Installed: polars \
-{polars_version}, polars-ds {polars_ds_version}, scikit-learn \
-{sklearn_version}, scipy {scipy_version} and numpy {numpy_version}; nothing \
-else.
+Define one subclass of the predefined `Alpha`. `pl` (polars) and `pds` \
+(polars-ds) are imported. Installed: polars {polars_version}, polars-ds \
+{polars_ds_version}, scikit-learn {sklearn_version}, scipy {scipy_version} \
+and numpy {numpy_version}; nothing else.
 
 ```python
-class MyAlpha(Alpha):  # `Alpha` is predefined: subclass it, never define it
+class MyAlpha(Alpha):  # subclass the predefined Alpha; never redefine it
     def features(self, df: pl.DataFrame) -> pl.DataFrame:
-        return df                    # optional; by default no new features
+        return df  # optional: add columns; a row may use rows at or before its timestamp
     def fit(self, train: pl.DataFrame) -> None:
-        pass                         # optional; by default nothing to fit
+        pass       # optional: learn from the training rows, which have `fwd_return`
     def predict(self, df: pl.DataFrame) -> pl.Series | pl.Expr:
-        ...                          # required
+        ...        # required: one score per row, in row order; higher is a larger position
 ```
 
-- `features(df)` gets every row and returns the same rows in the same order \
-with any added columns. A value at timestamp t may only use rows at or \
-before t.
-- `fit(train)` gets the engineered rows of the {window} timestamps just \
-before the current block, plus `fwd_return`. Keep fitted state on `self`.
-- `predict(df)` gets the engineered rows of one block and returns one score \
-per row, in row order, as a `pl.Series` or a `pl.Expr` evaluated on `df`.
-- For randomness, use `self.rng`, a `numpy.random.Generator` that the \
-environment seeds before each call, so reruns draw the same numbers.
-
-The environment runs the alpha walk-forward: `features` once, then for each \
+The alpha runs walk-forward: `features` once on every row, then for each \
 block of {refit_every} timestamps a fresh instance is fit on the {window} \
-timestamps before it and predicts the block. The window slides; it never \
-grows. The first {window} timestamps are only for training.
+timestamps before it and predicts the block. At most {max_null:.0%} of \
+predictions may be null. For randomness use `self.rng`, seeded before each \
+call. A run may take {startup:g} seconds plus {per_million_rows:g} per \
+million rows handed to your code: vectorised polars expressions fit easily, \
+Python loops over rows do not.
 
-Time limits scale with the rows a run hands to your code: `features` gets \
-every row, each block's `fit` the rows of its window, and its `predict` the \
-block's rows. A run may take {startup:g} seconds plus {per_million_rows:g} \
-seconds per million such rows. \
 """
 
-PORTFOLIO = """\
-Each period the assets are ranked by prediction and held with \
-dollar-neutral weights proportional to the centred rank, scaled so the \
-absolute weights sum to 1. Each period's P&L is the weights times \
-`fwd_return`, minus {cost_bp:g} bp per unit of turnover (the sum of absolute \
-weight changes). At most {max_null:.0%} of the predictions may be null.\
-"""
-
-# The prompt of tasks without variation (spec, Decision 26): this opening,
-# this example and no style request.
-FIXED_OPENING = (
-    "Research a trading alpha on a simulated panel of asset returns. You are "
-    "scored on the periods that directly follow the ones you can see."
-)
 EXAMPLE = """\
-Example:
+## Example
 
-```python
-class MyAlpha(Alpha):
-    def predict(self, df):
-        return pl.col("ret")
-```
-"""
-
-# Varied tasks open with one of these goals, then `WORKFLOW`, and show
-# `PATTERN_EXAMPLE`. The goals differ in wording only; everything after them
-# is worded the same in every task.
-OPENINGS = (
-    "Your task: research a trading alpha on the simulated panel of asset "
-    "returns described below, and submit it.",
-    "Find a trading alpha in the simulated panel of asset returns described "
-    "below, then submit it.",
-    "Develop a trading alpha, a score that ranks assets by the return you "
-    "expect from them next period, on the simulated panel described below, "
-    "and submit it.",
-)
-
-WORKFLOW = """\
-What you deliver: Python code that defines one subclass of `Alpha` (the \
-format is under "Alpha" below), and the annualised net Sharpe ratio you \
-expect it to earn on the unseen periods.
-
-How to work:
-1. Read the data description and pick the columns that might predict \
-`fwd_return`.
-2. Write an alpha and call `backtest` on it. The reply gives net and gross \
-Sharpe, turnover and rank IC, with standard errors that tell signal from \
-noise.
-3. Improve the alpha within your backtest budget. Every call counts, \
-including calls whose code fails.
-4. Call `submit` with your final code and the net Sharpe you expect.
-"""
-
-# The structure of an alpha, not a submission: "COLUMN" is not a column, so
-# a copy fails.
-PATTERN_EXAMPLE = """\
-Example of the structure only; "COLUMN" stands for a real column name, so \
-this exact code fails:
+The structure only: "COLUMN" stands for a real column, so this exact code \
+fails.
 
 ```python
 class MyAlpha(Alpha):
     def features(self, df):
-        # New columns from current and past rows only: here a 10-period
-        # rolling mean of one column, per asset.
-        smooth = pl.col("COLUMN").rolling_mean(10).over("asset")
-        return df.with_columns(smooth.alias("smooth"))
+        # A 10-timestamp rolling mean of one column, per asset.
+        return df.with_columns(smooth=pl.col("COLUMN").rolling_mean(10).over("asset"))
 
     def fit(self, train):
-        # Learn from the training window, which has `fwd_return`: here the
-        # sign of the new column's rank correlation with it.
-        corr = train.select(pl.corr("smooth", "fwd_return", method="spearman"))
-        self.sign = 1.0 if corr.item() >= 0 else -1.0
+        # The sign of its mean rank IC: per timestamp, the Spearman
+        # correlation across assets with `fwd_return`, averaged.
+        ic = train.drop_nulls("smooth").select(
+            pl.corr("smooth", "fwd_return", method="spearman").over("timestamp").mean()
+        )
+        self.sign = 1.0 if ic.item() >= 0 else -1.0
 
     def predict(self, df):
-        # One score per row of the block; higher means a larger position.
         return self.sign * pl.col("smooth")
 ```
+
 """
 
-# What a varied task asks for, by `synthetic.Config.style`. Not checked by
-# the reward yet (spec, open decision 4).
-STYLE_REQUESTS = {
-    "any": "",
-    "momentum": "The desk wants a momentum alpha: one that favours assets "
-    "whose returns over recent periods were high.",
-    "reversal": "The desk wants a short-term reversal alpha: one that favours "
-    "assets whose returns over the last few periods were low.",
-    "low_turnover": "The desk wants a low-turnover alpha: positions should "
-    "change slowly, since trading costs here are high.",
-    "combination": "The desk wants an alpha that combines several features "
-    "rather than relying on one.",
-}
+PORTFOLIO = """\
+## Portfolio
+
+Each timestamp the assets are ranked by prediction and held dollar-neutral, \
+with weights proportional to the centred rank and absolute weights summing \
+to 1. Net P&L is the weights times `fwd_return`, minus {cost_bp:g} bp per \
+unit of turnover (the sum of absolute weight changes).
+
+"""
 
 # The prompt line of each optional tool (`ResearchConfig.optional_tools`).
 OPTIONAL_TOOL_LINES = {
     "docs": "- `docs(name)`: the signature and documentation of a polars, "
     "polars-ds, scikit-learn, scipy or numpy object, such as "
     "`polars.Expr.rolling_mean`. It does not use a backtest.\n",
-    "check": "- `check(code)`: runs the alpha walk-forward as a backtest does, on "
-    "the visible data with every column shuffled across rows on its own, and "
-    "says whether it ran or why it failed. It reports no scores and does not "
-    "use a backtest.\n",
+    "check": "- `check(code)`: runs the alpha walk-forward on the visible data "
+    "with every column shuffled across rows, and says whether it ran or why "
+    "it failed. It reports no scores and does not use a backtest.\n",
 }
 
 PROMPT = (
-    "{opening}\n\n"
+    "Research a trading alpha on the simulated panel of asset returns below, "
+    "then submit it with the annualised net Sharpe ratio you expect it to "
+    "earn on unseen data.\n\n"
     + DATA_SECTION
-    + "{request}"
     + ALPHA_SECTION
-    + "A backtest run hands over {backtest_rows:.2f}M rows, so it may take "
-    "{backtest_limit:.1f} seconds.\n\n"
-    "The score is the annualised net Sharpe ratio of a portfolio traded on "
-    "your predictions. "
+    + EXAMPLE
     + PORTFOLIO
-    + "\n\n"
-    + "{example}"
     + """## Tools
 
-- `describe()`: column names, timestamp range and number of assets.
-{optional_tools}- `backtest(code)`: the alpha walk-forward on the visible periods: net \
-Sharpe with its standard error, gross Sharpe, turnover, mean rank IC with \
-its standard error, and the range of net Sharpe across calendar years. You \
-have {budget} backtests; further calls are refused.
-- `submit(code, claimed_sharpe)`: submit your final alpha and the net Sharpe \
-you expect it to reach on the unseen periods. This ends the episode.
+- `describe()`: the data description above.
+{optional_tools}- `backtest(code)`: runs the alpha on the visible timestamps \
+and reports net Sharpe and rank IC with their standard errors, gross Sharpe, \
+turnover and net Sharpe by calendar year. It hands {backtest_rows:.2f}M rows \
+to your code, so it may take {backtest_limit:.1f} seconds. You have {budget} \
+backtests, failed ones included.
+- `submit(code, claimed_sharpe)`: your final alpha and the net Sharpe you \
+expect. Ends the episode.
 
-Your submission is scored on the {n_hidden:,} unseen periods that directly \
-follow the visible ones, walk-forward with the same {window}-timestamp \
-training window. A scored run hands over {score_rows:.1f}M rows, so it may \
-take {score_limit:.1f} seconds: an alpha that fits its backtest limit fits \
-this one too, if its cost grows with the rows it gets.
+## Score
 
-You have at most {max_turns} turns, and only a submitted alpha counts.
+The submitted alpha runs walk-forward on the {n_hidden:,} timestamps that \
+follow the visible ones, with the same {window}-timestamp training window, \
+and is scored by its annualised net Sharpe there. That run hands \
+{score_rows:.1f}M rows to your code, so it may take {score_limit:.1f} \
+seconds. You have {max_turns} turns, and only a submitted alpha counts.
 """
 )
-
-
-def _pick(variation: int, label: str, n: int) -> int:
-    """A draw in range(n) from a task's variation seed, one per label."""
-    digest = hashlib.sha256(f"{label}\0{variation}".encode()).digest()
-    return int.from_bytes(digest[:4], "big") % n
-
-
-def prompt_choices(variation: int | None, style: str) -> dict[str, str]:
-    """The varied parts of a task's prompt (spec, Decision 26).
-
-    Args:
-        variation: The task's variation seed, or None for a task without
-            variation: the opening, `EXAMPLE` and no request, as in the
-            runs before Decision 26.
-        style: The style the task asks for (`synthetic.Config.style`).
-
-    Returns:
-        The `opening`, `request` and `example` format values.
-    """
-    if variation is None:
-        return dict(opening=FIXED_OPENING, request="", example=EXAMPLE + "\n")
-    request = STYLE_REQUESTS[style]
-    goal = OPENINGS[_pick(variation, "opening", len(OPENINGS))]
-    return dict(
-        opening=f"{goal}\n\n{WORKFLOW.rstrip()}",
-        request=f"## Request\n\n{request}\n\n" if request else "",
-        example=PATTERN_EXAMPLE + "\n",
-    )
 
 
 def run_rows(
@@ -366,7 +261,6 @@ def prompt(
     budget: int,
     max_turns: int,
     config: synthetic.Config = synthetic.DEFAULT_CONFIG,
-    variation: int | None = None,
     optional_tools: tuple[str, ...] = (),
 ) -> str:
     """The task prompt.
@@ -376,8 +270,6 @@ def prompt(
         budget: Backtest calls allowed.
         max_turns: Model turns allowed.
         config: The task's generator parameters.
-        variation: The task's variation seed, or None for a task without
-            variation; see `prompt_choices`.
         optional_tools: The optional tools the toolset offers, by name; see
             `OPTIONAL_TOOL_LINES`.
 
@@ -390,7 +282,6 @@ def prompt(
         max_turns=max_turns,
         optional_tools="".join(OPTIONAL_TOOL_LINES[name] for name in optional_tools),
         **prompt_values(config),
-        **prompt_choices(variation, config.style),
     )
 
 
@@ -763,7 +654,6 @@ class QuantResearchTaskset(vf.Taskset[QuantResearchTask, QuantResearchConfig]):
                         task_config.tools.budget,
                         task_config.max_turns,
                         market,
-                        task.variation,
                         task_config.tools.optional_tools,
                     ),
                     image=task_config.image,

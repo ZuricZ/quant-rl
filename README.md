@@ -42,8 +42,8 @@ training.
    - 12 to 24 anonymous features, a few with real signal and the rest noise;
    - regimes, fat tails, factor structure and trading costs.
 
-   Tasks also vary the column names, the costs and the requested style:
-   momentum, reversal, low turnover or a combination.
+   Tasks also vary the column names and the costs, and some plant momentum
+   or reversal in past returns for the agent to find.
 2. **An alpha.** The agent writes one Python class in polars:
 
    ```python

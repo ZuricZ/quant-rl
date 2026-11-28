@@ -225,9 +225,9 @@ def test_prompt_states_columns_budget_and_contract():
     assert task.market.feature_names[0] in prompt and "ret" in prompt
     assert "You have 7 backtests" in prompt
     for name in (
-        "features(df)",
-        "fit(train)",
-        "predict(df)",
+        "def features(self, df",
+        "def fit(self, train",
+        "def predict(self, df",
         "submit(code, claimed_sharpe)",
     ):
         assert name in prompt
@@ -287,19 +287,19 @@ def test_prompt_states_no_checks_or_reward():
 def test_prompt_states_the_hidden_run_and_its_time_limit():
     task = next(iter(QuantResearchTaskset(_config())))
     prompt = task.data.prompt
-    assert f"{task.market.n_hidden:,} unseen periods" in prompt
+    assert f"{task.market.n_hidden:,} timestamps that follow" in prompt
     limit = scoring.TimeLimit()
     seconds = limit.seconds(taskset.run_rows(hidden=True, config=task.market))
-    assert f"so it may take {seconds:.1f} seconds: an alpha" in prompt
+    assert f"may take {seconds:.1f} seconds. You have" in prompt
     seconds = limit.seconds(taskset.run_rows(hidden=False, config=task.market))
-    assert f"so it may take {seconds:.1f} seconds." in prompt
+    assert f"may take {seconds:.1f} seconds. You have" in prompt
 
 
 def test_prompt_states_the_markets_limits():
     prompt = next(iter(QuantResearchTaskset(_config(vary=False)))).data.prompt
-    assert f"{SMALL_MARKET.n_hidden:,} unseen periods" in prompt
+    assert f"{SMALL_MARKET.n_hidden:,} timestamps that follow" in prompt
     seconds = scoring.TimeLimit().seconds(taskset.run_rows(False, SMALL_MARKET))
-    assert f"so it may take {seconds:.1f} seconds." in prompt
+    assert f"may take {seconds:.1f} seconds." in prompt
 
 
 @pytest.mark.parametrize("hidden", [False, True])
@@ -314,33 +314,29 @@ def test_prompt_rows_match_the_data(hidden, variation):
     )
 
 
-def test_unvaried_prompt_keeps_the_fixed_opening_and_example():
-    task = next(iter(QuantResearchTaskset(_config(vary=False))))
-    prompt = task.data.prompt
-    assert task.variation is None and task.market == SMALL_MARKET
-    assert prompt.startswith(taskset.FIXED_OPENING)
-    assert taskset.EXAMPLE in prompt and "## Request" not in prompt
-
-
-def test_varied_prompts_state_the_requested_style():
+def test_prompt_asks_only_for_what_is_scored():
+    """The reward does not score a style, so no prompt asks for one: an
+    instruction the reward ignores teaches the model to ignore instructions.
+    Every task shows the same structural example."""
     tasks = list(QuantResearchTaskset(_config()).take(5))
-    # Eval task i asks for the i-th style.
+    # Eval task i is drawn with the i-th style; the market still differs.
     assert [t.market.style for t in tasks] == list(synthetic.STYLES)
     for task in tasks:
         prompt = task.data.prompt
-        request = taskset.STYLE_REQUESTS[task.market.style]
-        if request:
-            assert f"## Request\n\n{request}" in prompt
-        else:
-            assert "## Request" not in prompt
-        assert prompt.split("\n\n")[0] in taskset.OPENINGS
-        assert taskset.WORKFLOW.rstrip() in prompt
-        assert taskset.PATTERN_EXAMPLE in prompt
-        assert taskset.EXAMPLE not in prompt  # Never the ready-made example.
+        assert "## Request" not in prompt and "desk" not in prompt
+        assert taskset.EXAMPLE in prompt
+    unvaried = next(iter(QuantResearchTaskset(_config(vary=False)))).data.prompt
+    assert taskset.EXAMPLE in unvaried
+
+
+def test_example_scores_its_column_per_timestamp():
+    """The prompt scores columns by mean rank IC per timestamp; the
+    example's `fit` measures the same thing, not one pooled correlation."""
+    assert '.over("timestamp")' in taskset.EXAMPLE.split("def fit", 1)[1]
 
 
 def test_pattern_example_runs_once_its_placeholder_is_a_column():
-    code = taskset.PATTERN_EXAMPLE.split("```python\n")[1].split("```")[0]
+    code = taskset.EXAMPLE.split("```python\n")[1].split("```")[0]
     load = functools.partial(synthetic.visible_data, 0, SMALL_MARKET)
     # As it stands it cannot be submitted: "COLUMN" is not a column.
     assert "COLUMN" not in load().panel.frame.columns
@@ -358,7 +354,7 @@ def test_toolset_backtests_the_varied_market():
     market = synthetic.task_config(variation)
     text = asyncio.run(tools.describe())
     assert market.feature_names[0] in text
-    assert f"assets: {market.n_assets}" in text
+    assert f"{market.n_assets} assets" in text
 
 
 def test_grading_timeout_covers_every_scored_run():
@@ -394,8 +390,8 @@ def test_docs_refuses_anything_but_the_alpha_libraries(name):
 def test_describe_lists_visible_data_only():
     text = asyncio.run(_toolset().describe())
     assert "fwd_return" not in text
-    assert f"timestamps: {SMALL_MARKET.n_visible}" in text
-    assert f"assets: {SMALL_MARKET.n_assets}" in text
+    assert f"over {SMALL_MARKET.n_visible:,} timestamps" in text
+    assert f"{SMALL_MARKET.n_assets} assets" in text
 
 
 def test_backtest_matches_scoring_and_counts():

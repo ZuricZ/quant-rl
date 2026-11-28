@@ -2,7 +2,7 @@
 smoke run.
 
 One reply per episode. The prompt describes the visible periods and lists
-each feature's score on them, since the model cannot run code; the model
+each feature's rank IC on them, since the model cannot run code; the model
 answers with alpha code in a Python block. The reward is the alpha's rank IC
 on the hidden periods, scaled by the IC ceiling, with the main taskset's
 penalties for invalid and flagged submissions. Datasets, seeds, the sandbox
@@ -23,15 +23,14 @@ from quant_research.taskset import (
     ALPHA_SECTION,
     DATA_SECTION,
     EVAL_TASKS,
+    EXAMPLE,
     IMAGE,
-    PORTFOLIO,
     RESOURCES,
     Secret,
     SplitConfig,
     check_sandbox_user,
     check_secret,
     grade,
-    prompt_choices,
     prompt_values,
     scoring_timeout,
 )
@@ -57,43 +56,35 @@ Polars 2 removed some polars 1 APIs:
 - `rolling_*` and `ewm_*` take `min_samples`, not `min_periods`.
 - There is no `Expr.corr` or `pl.spearman_corr`: use \
 `pl.corr(a, b, method="spearman")`, with `.over("timestamp")` for one value \
-per period.
+per timestamp.
 
 """
 
+# The reward is the hidden rank IC, so the prompt scores the features by
+# rank IC and leaves out the portfolio, which the reward does not use.
 PROMPT = (
-    "Write a trading alpha for a simulated panel of asset returns. It is "
-    "scored on the periods that directly follow the ones described here. "
+    "Write a trading alpha for the simulated panel of asset returns below. "
     "You cannot run code: answer in one reply.\n\n"
     + DATA_SECTION
-    + "{request}"
     + """\
 ## Features
 
-Each feature, and `ret`, used alone as the prediction on the visible \
-periods: its mean rank IC (per period, the Spearman correlation across assets with \
-`fwd_return`, averaged over periods) and the annualised net Sharpe ratio of \
-the portfolio described below.
+Each column used alone as the prediction on the visible timestamps, scored \
+by mean rank IC: per timestamp, the Spearman correlation across assets with \
+`fwd_return`, averaged over timestamps.
 
 {feature_table}
 
 """
     + ALPHA_SECTION
-    + "Vectorised polars expressions finish well inside this; Python loops "
-    "over rows do not.\n\n"
     + POLARS_2_NOTES
-    + "## Portfolio\n\n"
-    + PORTFOLIO
-    + "\n\n"
-    + "{example}"
-    + """## Answer
+    + EXAMPLE
+    + """\
+## Answer
 
 Reply with your alpha in one ```python block; if there are several, the last \
-one is used. Define your own class that subclasses `Alpha`, as the example \
-does, rather than redefining `Alpha`. The alpha is run on the {n_hidden:,} \
-unseen periods that directly follow the visible ones, walk-forward with the \
-same {window}-timestamp training window, and judged by its mean rank IC \
-against `fwd_return` there.
+one counts. It runs walk-forward on the {n_hidden:,} timestamps that follow \
+the visible ones and is scored by its mean rank IC there.
 """
 )
 
@@ -105,20 +96,15 @@ def feature_table(data: EvalData) -> str:
         data: The visible data.
 
     Returns:
-        One row per column, features first in column order: mean rank IC
-        against the target and the net Sharpe of trading the column as the
-        prediction.
+        One row per column, features first in column order: its mean rank
+        IC against the target.
     """
     s = data.panel.schema
     frame = data.panel.frame
     columns = [*s.features, s.ret]
     ics = metrics.mean_rank_ics(frame, {c: (c, s.target) for c in columns}, s.timestamp)
-    lines = ["| Column | Rank IC | Net Sharpe |", "| --- | --- | --- |"]
-    for f in columns:
-        sharpe = metrics.performance(
-            frame, f, s.target, s.timestamp, s.asset, data.cost, data.periods_per_year
-        ).sharpe
-        lines.append(f"| {f} | {ics[f]:.4f} | {sharpe:.2f} |")
+    lines = ["| Column | Rank IC |", "| --- | --- |"]
+    lines += [f"| {f} | {ics[f]:.4f} |" for f in columns]
     return "\n".join(lines)
 
 
@@ -126,29 +112,19 @@ def prompt(
     description: str,
     table: str,
     config: synthetic.Config = synthetic.DEFAULT_CONFIG,
-    variation: int | None = None,
 ) -> str:
     """The task prompt.
 
     Args:
-        description: Output of `describe_panel` on the visible data.
+        description: Output of `describe_panel` on the visible data, without
+            the feature names, which the table lists.
         table: Output of `feature_table` on the visible data.
         config: The task's generator parameters.
-        variation: The task's variation seed, or None for a task without
-            variation. Varies the style request and the example, not the
-            opening, which states the one-reply rule.
 
     Returns:
         The prompt text.
     """
-    choices = prompt_choices(variation, config.style)
-    return PROMPT.format(
-        description=description,
-        feature_table=table,
-        request=choices["request"],
-        example=choices["example"],
-        **prompt_values(config),
-    )
+    return PROMPT.format(description=description, feature_table=table, **prompt_values(config))
 
 
 def extract_code(reply: str) -> str | None:
@@ -367,10 +343,9 @@ class NoToolsTaskset(vf.Taskset[NoToolsTask, NoToolsConfig]):
                 update=dict(
                     name=f"{self.config.split}-{index}",
                     prompt=prompt(
-                        describe_panel(visible.panel),
+                        describe_panel(visible.panel, list_features=False),
                         feature_table(visible),
                         market,
-                        task.variation,
                     ),
                     image=task_config.image,
                     resources=RESOURCES,
