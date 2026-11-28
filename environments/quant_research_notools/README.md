@@ -1,16 +1,14 @@
 # quant-research-notools
 
 The single-reply version of `quant-research`, made for RL training. There are
-no tools and no backtests. The prompt describes the data and lists each
-feature's score on the visible periods; the model answers with alpha code in
-one Python block.
+no tools and no backtests. The prompt describes the data; the model answers
+with alpha code in one Python block.
 
 ## Task
 
-- **Prompt.** The data description, a table of each feature's (and `ret`'s)
-  visible-period rank IC and net Sharpe used alone as the prediction, the
-  `Alpha` format, the portfolio rules, one explained example and the style
-  request.
+- **Prompt.** The data description, naming every column, the `Alpha`
+  format, one structural example and the style request. No per-column
+  scores: on the visible data they are noise.
 - **Answer.** The last fenced Python block of the reply, defining one
   `Alpha` subclass.
 - **Data.** The same markets, seeds and variation as `quant-research`: task i

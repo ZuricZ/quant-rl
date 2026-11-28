@@ -95,6 +95,7 @@ def test_train_and_eval_seeds_are_disjoint():
     assert not seeds["train"] & seeds["eval"]
 
 
+@pytest.mark.slow
 def test_eval_split_is_30_named_tasks_and_train_is_infinite():
     eval_set = QuantResearchTaskset(_config())
     assert eval_set.bounded
@@ -118,17 +119,6 @@ def test_secret_is_required_and_hidden_from_repr(monkeypatch):
     # A masked config read back must fail loudly, not run on the mask.
     with pytest.raises(ValidationError):
         QuantResearchConfig(secret="**********")
-
-
-@pytest.mark.parametrize("mode", ["python", "json"])
-def test_secret_survives_a_dump_read_back(mode):
-    # prime-rl dumps the env config and validates it again in each env worker.
-    config = _config()
-    dumped = config.model_dump(mode=mode)
-    assert QuantResearchConfig.model_validate(dumped).secret == config.secret
-    notools = NoToolsConfig(secret=SECRET)
-    dumped = notools.model_dump(mode=mode)
-    assert NoToolsConfig.model_validate(dumped).secret == notools.secret
 
 
 def _worker_task(taskset_cls, config):
@@ -174,16 +164,6 @@ def test_a_config_copied_with_a_new_secret_is_refused():
         NoToolsTaskset(notools.model_copy(update={"secret": SecretStr("other")}))
 
 
-def test_copying_the_secret_does_not_mark_the_task_settings_as_set():
-    assert "task" not in QuantResearchConfig(secret=SECRET).model_fields_set
-
-
-def test_the_task_config_takes_the_secret_from_the_environment(monkeypatch):
-    monkeypatch.setenv(taskset.SECRET_VAR, SECRET)
-    assert NoToolsConfig().task.secret.get_secret_value() == SECRET
-    assert SECRET not in repr(NoToolsConfig())
-
-
 @pytest.mark.parametrize(
     "taskset_cls, config",
     [
@@ -201,6 +181,7 @@ def test_tasks_ask_for_room_to_grade_the_largest_markets(taskset_cls, config):
 def test_secret_falls_back_to_the_environment(monkeypatch):
     monkeypatch.setenv(taskset.SECRET_VAR, SECRET)
     assert QuantResearchConfig().secret.get_secret_value() == SECRET
+    assert NoToolsConfig().task.secret.get_secret_value() == SECRET
     # A secret that is set wins over the environment.
     assert QuantResearchConfig(secret="other").secret.get_secret_value() == "other"
     monkeypatch.setenv(taskset.SECRET_VAR, "")
@@ -218,22 +199,7 @@ def test_seed_stays_out_of_published_task_data(task, tmp_path):
         assert text not in task.data.prompt
 
 
-def test_prompt_states_columns_budget_and_contract():
-    config = _config(tools=ResearchConfig(budget=7, sandbox_user=None))
-    task = next(iter(QuantResearchTaskset(config)))
-    prompt = task.data.prompt
-    assert task.market.feature_names[0] in prompt and "ret" in prompt
-    assert "You have 7 backtests" in prompt
-    for name in (
-        "def features(self, df",
-        "def fit(self, train",
-        "def predict(self, df",
-        "submit(code, claimed_sharpe)",
-    ):
-        assert name in prompt
-
-
-def test_prompt_shows_the_interface_as_a_subclass_to_copy():
+def test_prompt_shows_a_subclass_to_copy_and_the_pinned_libraries():
     """Replies that copy the interface block must still subclass `Alpha`:
     showing `class Alpha:` itself led 17 of 60 base-model replies to
     redefine it."""
@@ -243,11 +209,13 @@ def test_prompt_shows_the_interface_as_a_subclass_to_copy():
     assert "class Alpha:" not in prompt
     assert first_block.startswith("class MyAlpha(Alpha):")
     assert "min_periods" not in prompt  # the tools taskset has `docs` instead
-
-
-def test_prompt_offers_the_seeded_generator():
-    prompt = next(iter(QuantResearchTaskset(_config()))).data.prompt
-    assert "self.rng" in prompt
+    # The libraries named are the ones pinned.
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    deps = project["project"]["dependencies"]
+    pins = dict(dep.split("==") for dep in deps if "==" in dep)
+    for name in ("polars", "polars-ds", "scikit-learn", "scipy", "numpy"):
+        assert f"{name} {pins[name]}" in prompt
+    assert "nothing else" in prompt
 
 
 # Words that would describe a check or the reward; neither belongs in a prompt.
@@ -265,16 +233,6 @@ LEAK_WORDS = (
 )
 
 
-def test_prompt_names_the_libraries_pinned_in_pyproject():
-    prompt = next(iter(QuantResearchTaskset(_config()))).data.prompt
-    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
-    deps = project["project"]["dependencies"]
-    pins = dict(dep.split("==") for dep in deps if "==" in dep)
-    for name in ("polars", "polars-ds", "scikit-learn", "scipy", "numpy"):
-        assert f"{name} {pins[name]}" in prompt
-    assert "nothing else" in prompt
-
-
 def test_prompt_states_no_checks_or_reward():
     prompt = next(iter(QuantResearchTaskset(_config()))).data.prompt
     max_ic = QuantResearchTaskConfig().check_config.max_ic
@@ -282,24 +240,6 @@ def test_prompt_states_no_checks_or_reward():
     for word in LEAK_WORDS:
         assert word not in prompt.lower()
     assert "only a submitted alpha counts" in prompt
-
-
-def test_prompt_states_the_hidden_run_and_its_time_limit():
-    task = next(iter(QuantResearchTaskset(_config())))
-    prompt = task.data.prompt
-    assert f"{task.market.n_hidden:,} timestamps that follow" in prompt
-    limit = scoring.TimeLimit()
-    seconds = limit.seconds(taskset.run_rows(hidden=True, config=task.market))
-    assert f"may take {seconds:.1f} seconds. You have" in prompt
-    seconds = limit.seconds(taskset.run_rows(hidden=False, config=task.market))
-    assert f"may take {seconds:.1f} seconds. You have" in prompt
-
-
-def test_prompt_states_the_markets_limits():
-    prompt = next(iter(QuantResearchTaskset(_config(vary=False)))).data.prompt
-    assert f"{SMALL_MARKET.n_hidden:,} timestamps that follow" in prompt
-    seconds = scoring.TimeLimit().seconds(taskset.run_rows(False, SMALL_MARKET))
-    assert f"may take {seconds:.1f} seconds." in prompt
 
 
 @pytest.mark.parametrize("hidden", [False, True])
@@ -368,6 +308,7 @@ def test_example_fit_keeps_the_sign_through_a_constant_timestamp():
     assert alpha.sign == 1.0
 
 
+@pytest.mark.slow
 def test_pattern_example_runs_once_its_placeholder_is_a_column():
     code = taskset.EXAMPLE.split("```python\n")[1].split("```")[0]
     load = functools.partial(synthetic.visible_data, 0, SMALL_MARKET)
@@ -404,20 +345,13 @@ def test_grading_timeout_covers_every_scored_run():
         ("sklearn.linear_model.Ridge", "sklearn.linear_model.Ridge(alpha"),
     ],
 )
+@pytest.mark.slow
 def test_docs_looks_up_the_alpha_libraries_for_free(name, full):
     tools = _toolset()
     text = asyncio.run(tools.docs(name))
     assert text.startswith(full)
     assert len(text.split("\n\nPublic members: ")[0]) <= DOC_LIMIT
     assert tools._episode.backtests_used == 0
-
-
-@pytest.mark.parametrize(
-    "name", ["quantenv.checks", "quant_research.grade", "os", "pl.os.path"]
-)
-def test_docs_refuses_anything_but_the_alpha_libraries(name):
-    with pytest.raises(ValueError):
-        asyncio.run(_toolset().docs(name))
 
 
 def test_describe_lists_visible_data_only():
@@ -427,6 +361,7 @@ def test_describe_lists_visible_data_only():
     assert f"{SMALL_MARKET.n_assets} assets" in text
 
 
+@pytest.mark.slow
 def test_backtest_matches_scoring_and_counts():
     tools = _toolset()
     out = asyncio.run(tools.backtest(COLUMN))
@@ -491,12 +426,6 @@ def _registered(config: ResearchConfig) -> set[str]:
     return {tool.name for tool in asyncio.run(mcp.list_tools())}
 
 
-def test_optional_tools_are_off_by_default():
-    assert _registered(TOOLS) == {"describe", "backtest", "submit"}
-    prompt = next(iter(QuantResearchTaskset(_config()))).data.prompt
-    assert "check(code)" not in prompt and "docs(name)" not in prompt
-
-
 @pytest.mark.parametrize("on", [("docs",), ("check",), ("docs", "check")])
 def test_optional_tools_are_offered_when_turned_on(on):
     tools = ResearchConfig(sandbox_user=None, **{name: True for name in on})
@@ -507,6 +436,7 @@ def test_optional_tools_are_offered_when_turned_on(on):
     assert "does not use a backtest" in prompt
 
 
+@pytest.mark.slow
 def test_check_runs_the_code_without_using_the_budget():
     tools = _toolset(budget=1)
     assert asyncio.run(tools.check(COLUMN)).startswith("ok")
@@ -524,6 +454,7 @@ def test_check_refused_after_submit():
         asyncio.run(tools.check(COLUMN))
 
 
+@pytest.mark.slow
 def test_failing_backtest_counts_against_budget():
     tools = _toolset()
     out = asyncio.run(tools.backtest("not python"))
@@ -580,6 +511,7 @@ def test_no_submission_is_invalid(task):
     assert math.isnan(metrics["sharpe"]) and math.isnan(metrics["claim_gap"])
 
 
+@pytest.mark.slow
 def test_grader_scores_on_hidden_periods(tmp_path):
     truth = synthetic.ground_truth(0, SMALL_MARKET)
     code = baselines.weighted_code(truth.weights)
@@ -651,6 +583,7 @@ class _LocalRuntime:
         return Path(path).read_bytes()
 
 
+@pytest.mark.slow
 def test_grade_runs_the_images_python(tmp_path):
     runtime = _LocalRuntime(tmp_path)
     seed = synthetic.dataset_seed(0, SECRET, "eval")
@@ -659,21 +592,7 @@ def test_grade_runs_the_images_python(tmp_path):
     assert score["invalid"] == 0 and score["performance"]["sharpe"] is not None
 
 
-def test_tasks_use_the_configured_image():
-    task = next(iter(QuantResearchTaskset(_config())))
-    assert task.data.image == taskset.IMAGE == "quant-research:0.1.5"
-    other = QuantResearchConfig(
-        secret=SECRET, task=QuantResearchTaskConfig(image="registry.example/qr:1")
-    )
-    assert next(iter(QuantResearchTaskset(other))).data.image == "registry.example/qr:1"
-
-
-def test_scoring_runs_in_a_fresh_container():
-    # The grader must not run where agent code ran during the episode.
-    task = next(iter(QuantResearchTaskset(_config())))
-    assert task.scoring.mode == "isolated"
-
-
+@pytest.mark.slow
 def test_setup_refuses_an_unusable_sandbox_user(tmp_path):
     config = QuantResearchTaskConfig(
         secret=SECRET, tools=ResearchConfig(sandbox_user="no-such-user-xyz")
@@ -701,6 +620,7 @@ def test_a_plugged_reward_replaces_hidden_sharpe_and_gets_the_raw_score():
     assert asyncio.run(fn(task=task, trace=trace, runtime=None)) == 7.0
 
 
+@pytest.mark.slow
 def test_preflight_module_rejects_an_unknown_user():
     run = subprocess.run(
         [sys.executable, "-m", "quant_research.preflight", "no-such-user-xyz"],

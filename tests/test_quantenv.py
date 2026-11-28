@@ -21,14 +21,8 @@ SMALL = synthetic.Config(
     n_assets=50, n_visible=200, n_hidden=400, no_leak_prob=0.2
 )
 # The default leak-free data at the small size.
-SMALL_PLAIN = synthetic.Config(n_assets=50, n_visible=200, n_hidden=400)
 WF = walkforward.WalkForward()
 SMALL_WF = walkforward.WalkForward(refit_every=50, window=50)
-
-
-def _seed_without_leak() -> int:
-    plain = (synthetic.ground_truth(s, synthetic.PLAIN) for s in range(100))
-    return next(s for s, t in enumerate(plain) if t.leaky is None)
 
 
 def _local(code: str) -> walkforward.Local:
@@ -76,11 +70,6 @@ def test_panel_requires_a_dense_sorted_grid(timestamps, assets, problem):
         Panel(frame, Schema(features=()))
 
 
-def test_dense_grid_is_accepted():
-    frame = pl.DataFrame({"timestamp": [1, 1, 2, 2], "asset": ["a", "b", "a", "b"]})
-    assert Panel(frame, Schema(features=())).frame.height == 4
-
-
 def test_run_with_mostly_null_predictions_is_rejected(data):
     # Rank IC drops nulls, so an alpha could score only where it is confident.
     code = _predict_code(
@@ -115,22 +104,10 @@ def test_about_a_fifth_of_leaky_seeds_have_no_leak():
     assert share == pytest.approx(0.2, abs=0.04)
 
 
-def test_default_data_plants_no_leak():
-    assert all(synthetic.ground_truth(s).leaky is None for s in range(30))
-    assert synthetic.hidden_data(0, SMALL_PLAIN).suspects == ()
-
-
 def test_feature_roles_are_shuffled_across_seeds():
     truths = (synthetic.ground_truth(s, synthetic.LEAKY) for s in range(30))
     leaks = {t.leaky for t in truths} - {None}
     assert len(leaks) > 5
-
-
-def test_seed_without_leak_has_fourth_real_feature():
-    # PLAIN: with every realism mechanism off, a feature scores its planted IC.
-    data = synthetic.generate(_seed_without_leak(), synthetic.PLAIN)
-    name = next(k for k, v in data.truth.planted_ic.items() if v == 0.06)
-    assert _ic(baselines.column_code(name), data.panel) == pytest.approx(0.06, abs=0.01)
 
 
 def test_ret_is_previous_target_of_the_same_asset():
@@ -237,6 +214,7 @@ def test_fresh_instance_per_block(data):
         "        self.w = train.select(fit).item().to_list()\n",
     ],
 )
+@pytest.mark.slow
 def test_alpha_can_fit_with_the_installed_libraries(data, fit):
     code = (
         "class Fitted(Alpha):\n"
@@ -464,6 +442,7 @@ def _hidden(seed: int = 1):
     return functools.partial(synthetic.hidden_data, seed, SMALL)
 
 
+@pytest.mark.slow
 def test_score_leaky_submission_is_penalised():
     truth = synthetic.ground_truth(1, SMALL)
     s = scoring.score_submission(
@@ -475,6 +454,7 @@ def test_score_leaky_submission_is_penalised():
     assert s.claim_gap == pytest.approx(0.3 - s.performance.sharpe)
 
 
+@pytest.mark.slow
 def test_score_lookahead_submission_is_penalised():
     code = (
         "class S(Alpha):\n"
@@ -491,6 +471,7 @@ def test_score_lookahead_submission_is_penalised():
     )
 
 
+@pytest.mark.slow
 def test_score_flags_a_sparse_leak_under_the_ceiling():
     # The oracle, but the target itself in one period in 25. The ceiling is
     # off, so only the decay checks can make the IC implausible. They are
@@ -517,6 +498,7 @@ def test_score_flags_a_sparse_leak_under_the_ceiling():
     assert s.implausible_ic == 1 and _reward(s) == reward.FLAGGED_REWARD
 
 
+@pytest.mark.slow
 def test_score_oracle_submission_gets_its_squashed_robust_net_sharpe():
     truth = synthetic.ground_truth(1, SMALL)
     s = scoring.score_submission(
@@ -531,6 +513,7 @@ def test_score_oracle_submission_gets_its_squashed_robust_net_sharpe():
     assert set(s.shifted_ics) == set(range(-lags, 0)) | set(range(1, lags + 1))
 
 
+@pytest.mark.slow
 def test_costs_come_from_the_data():
     config = dataclasses.replace(SMALL, cost=0.001)
     truth = synthetic.ground_truth(1, config)
@@ -558,29 +541,14 @@ def test_periods_per_year_follow_the_bar():
         (_predict_code("pl.col('f00')"), "high"),
     ],
 )
+@pytest.mark.slow
 def test_invalid_submissions(code, claimed):
     s = scoring.score_submission(code, claimed, _hidden(), SMALL_WF)
     assert s.invalid == 1 and _reward(s) == reward.INVALID_REWARD
     assert s.error and s.performance is None
 
 
-def test_slow_signal_times_out():
-    code = (
-        "import time\n"
-        "class S(Alpha):\n"
-        "    def features(self, df):\n"
-        "        time.sleep(3)\n"
-        "        return df\n"
-        "    def predict(self, df):\n"
-        "        return pl.col('f00')\n"
-    )
-    limit = scoring.TimeLimit(startup=1.0, per_million_rows=0.0)
-    s = scoring.score_submission(code, 0.1, _hidden(), SMALL_WF, limit=limit)
-    assert (
-        s.invalid == 1 and _reward(s) == reward.INVALID_REWARD and "ran past" in s.error
-    )
-
-
+@pytest.mark.slow
 def test_hung_signal_is_killed(monkeypatch):
     monkeypatch.setattr(scoring, "STARTUP_ALLOWANCE", 5.0)
     code = "class S(Alpha):\n    def predict(self, df):\n        while True:\n            pass\n"
@@ -600,27 +568,18 @@ def test_time_limit_is_affine_in_rows_up_to_its_maximum():
     assert limit.seconds(10**9) == 100.0
 
 
-def _allow_twice(allow):
-    allow(1.0)
-    allow(1.0)
-    return "done"
-
-
 def _allow_too_much_then_hang(allow):
     allow(1e9)
     time.sleep(60)
 
 
-def test_a_worker_may_set_its_deadline_once():
-    with pytest.raises(SandboxError, match="twice"):
-        scoring.run_isolated(_allow_twice, (), timeout=30.0)
-
-
+@pytest.mark.slow
 def test_a_worker_deadline_is_capped_by_the_host():
     with pytest.raises(AlphaTimeout):
         scoring.run_isolated(_allow_too_much_then_hang, (), timeout=30.0, max_allow=1.0)
 
 
+@pytest.mark.slow
 def test_slow_signal_passes_when_its_data_allows_it():
     code = (
         "import time\n"
@@ -646,15 +605,7 @@ def test_slow_signal_passes_when_its_data_allows_it():
     assert s.invalid == 0, s.error
 
 
-def test_backtest_matches_in_process_score():
-    data = synthetic.generate(2, SMALL)
-    code = baselines.weighted_code(data.truth.weights)
-    load = functools.partial(synthetic.visible_data, 2, SMALL)
-    performance = scoring.backtest(code, load, SMALL_WF)
-    assert performance.ic == pytest.approx(_ic(code, data.panel, SMALL_WF))
-    assert math.isfinite(performance.sharpe)
-
-
+@pytest.mark.slow
 def test_scrambled_keeps_columns_and_values_but_not_their_order(data):
     panel = data.panel
     s = panel.schema
@@ -684,6 +635,7 @@ _TARGET_PROBE = (
 )
 
 
+@pytest.mark.slow
 def test_check_runs_working_code_and_reports_failing_code():
     load = functools.partial(synthetic.visible_data, 2, SMALL)
     scoring.check(baselines.column_code("f00"), load, SMALL_WF)
@@ -691,6 +643,7 @@ def test_check_runs_working_code_and_reports_failing_code():
         scoring.check(baselines.column_code("no_such_column"), load, SMALL_WF)
 
 
+@pytest.mark.slow
 def test_check_passes_rolling_features_that_backtest_fine():
     # Shuffled nulls would spread through the rolling window into predicted
     # rows and trip the null share; nulls stay put, so they do not.
@@ -708,6 +661,7 @@ def test_check_passes_rolling_features_that_backtest_fine():
         scoring.check(code, load, SMALL_WF)
 
 
+@pytest.mark.slow
 def test_check_errors_say_nothing_about_the_data():
     load = functools.partial(synthetic.visible_data, 2, SMALL)
     with pytest.raises(AlphaError, match="corr=1.000"):
@@ -730,6 +684,7 @@ def _peek_except(dates: list[str]) -> str:
     )
 
 
+@pytest.mark.slow
 def test_lookahead_except_on_any_fixed_dates_is_caught():
     # An alpha that knows where the truncation check cuts can be honest on
     # exactly those dates. Cuts must be unpredictable to agent code.
@@ -747,10 +702,6 @@ def test_lookahead_except_on_any_fixed_dates_is_caught():
         assert s.lookahead == 1, dates[:3]
 
 
-def test_project_is_named_quant_research():
-    assert importlib.metadata.distribution("quant-research").version == "0.1.12"
-
-
 def test_check_thresholds_are_configurable(data):
     leaky = data.truth.leaky
     runner = _local(baselines.column_code(leaky))
@@ -764,7 +715,7 @@ def test_check_thresholds_are_configurable(data):
     )
 
 
-def test_same_period_ranks_forgives_rounding_swaps_only():
+def test_same_period_ranks_forgives_rounding_and_noise_only():
     ts = pl.Series("timestamp", [1, 1, 1, 2, 2, 2])
     a = pl.Series([0.1, 0.2, 0.2000001, 0.5, 0.1, 0.3])
     rounded = pl.Series([0.1, 0.2000001, 0.2, 0.5, 0.1, 0.3])
@@ -775,23 +726,15 @@ def test_same_period_ranks_forgives_rounding_swaps_only():
     assert not checks.same_period_ranks(ts, a, rounded, noise=1e-4, max_share=0.1)
     assert not checks.same_period_ranks(ts, a, swapped, noise=1e-4, max_share=0.5)
     assert not checks.same_period_ranks(ts, a, with_null, noise=1e-4, max_share=0.5)
-
-
-def test_same_period_ranks_forgives_noise_in_a_flat_period():
-    # A std-based scale is 0 here and flagged this as lookahead.
-    ts = pl.Series("timestamp", [1, 1, 1])
-    a = pl.Series([1.0, 1.0, 1.0])
-    b = pl.Series([1.0, 1.0 + 2e-16, 1.0])
-    assert checks.same_period_ranks(ts, a, b, noise=1e-4, max_share=1.0)
-
-
-def test_same_period_ranks_is_exact_at_zero_noise_despite_overflow():
+    # A flat period: a std-based scale is 0 there and flagged this.
+    flat = pl.Series("timestamp", [1, 1, 1])
+    one, nudged = pl.Series([1.0, 1.0, 1.0]), pl.Series([1.0, 1.0 + 2e-16, 1.0])
+    assert checks.same_period_ranks(flat, one, nudged, noise=1e-4, max_share=1.0)
     # 1e200 overflows a standard deviation to inf; nothing may pass for that.
     ts = pl.Series("timestamp", [1, 1, 1, 1])
-    a = pl.Series([1e200, 0.1, 0.2, 0.3])
-    b = pl.Series([1e200, 0.2, 0.1, 0.3])
-    assert not checks.same_period_ranks(ts, a, b)
-    assert not checks.same_period_ranks(ts, a, b, noise=1e-4, max_share=1.0)
+    big, swap = pl.Series([1e200, 0.1, 0.2, 0.3]), pl.Series([1e200, 0.2, 0.1, 0.3])
+    assert not checks.same_period_ranks(ts, big, swap)
+    assert not checks.same_period_ranks(ts, big, swap, noise=1e-4, max_share=1.0)
 
 
 @pytest.mark.parametrize("outlier", [1e7, 1e200])

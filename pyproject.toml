@@ -1,6 +1,6 @@
 [project]
 name = "quant-research"
-version = "0.1.12"
+version = "0.1.13"
 description = "Agentic quant research: find an alpha with limited backtests, scored on hidden data with lookahead checks."
 readme = "README.md"
 # Not a standard field: `prime env push` reads it for the Hub listing.
@@ -32,4 +32,6 @@ packages = ["quantenv", "environments/quant_research", "environments/quant_resea
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # One worker per core. The sandbox tests share their user through a lock.
-addopts = "-n auto"
+# Slow tests are skipped; `-m ""` runs them too, as CI does.
+addopts = '-n auto -m "not slow"'
+markers = ["slow: runs agent code, a subprocess or a build; skipped by default"]

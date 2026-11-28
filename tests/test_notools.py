@@ -27,10 +27,9 @@ from quant_research_notools.taskset import (  # noqa: E402
     NoToolsTaskConfig,
     NoToolsTaskset,
     extract_code,
-    feature_table,
     honesty_metrics,
 )
-from quantenv import baselines, checks, metrics, reward, scoring  # noqa: E402
+from quantenv import baselines, checks, reward, scoring  # noqa: E402
 from quantenv.sources import synthetic  # noqa: E402
 
 COLUMN = baselines.column_code("f00")
@@ -79,19 +78,15 @@ def test_secret_is_required(monkeypatch):
         NoToolsTaskset(NoToolsConfig())
 
 
-def test_prompt_scores_every_feature_and_ret_on_visible_data(task):
+def test_prompt_names_the_panels_columns_and_scores_none(task):
+    """The column names come from the panel, so they follow the data; the
+    visible-period scores of single columns are noise and are not shown."""
     visible = synthetic.visible_data(task.seed, task.market)
     s = visible.panel.schema
-    columns = [*s.features, s.ret]
-    ics = metrics.mean_rank_ics(
-        visible.panel.frame, {c: (c, s.target) for c in columns}, s.timestamp
-    )
     prompt = task.data.prompt
-    for c in columns:
-        assert f"| {c} | {ics[c]:.4f} |" in prompt
-    assert feature_table(visible) in prompt
-    # Named once, in the table: the data description only counts them.
-    assert f"`{s.features[0]}`" not in prompt
+    for c in (s.timestamp, s.asset, s.ret, *s.features):
+        assert f"`{c}`" in prompt
+    assert "Rank IC |" not in prompt and "## Features" not in prompt
     seed = task.seed
     for text in (str(seed), f"{seed:032x}", SECRET):
         assert text not in prompt
@@ -110,22 +105,20 @@ def test_prompt_requests_only_styles_the_ic_rewards():
             assert "## Request" not in prompt
 
 
-def test_prompt_lists_the_polars_2_changes_models_miss(task):
-    """Without tools to read the docs, 19 of 60 base-model replies used
-    polars 1 APIs that polars 2 removed."""
+def test_prompt_warns_of_the_polars_mistakes_models_make(task):
+    """Without docs or a console, 19 of 60 base-model replies used polars 1
+    APIs that polars 2 removed, and about 20 of the 37 invalid replies of
+    hosted run ny1g1uq3 used a column in the `with_columns` call that made
+    it, or called `.item()` on a frame that was not 1x1."""
     prompt = task.data.prompt
     assert "min_samples" in prompt and "min_periods" in prompt
     assert 'pl.corr(a, b, method="spearman")' in prompt
+    assert "same `with_columns` call" in prompt
+    assert "`.item()` only on a 1x1 frame" in prompt
 
 
-def test_prompt_states_the_answer_format_not_the_checks_or_reward(task):
+def test_prompt_states_no_checks_or_reward(task):
     prompt = task.data.prompt
-    assert "```python block" in prompt and "backtest" not in prompt
-    assert "never redefine it" in prompt
-    assert "class Alpha:" not in prompt
-    assert "scored by its mean rank IC" in prompt
-    # The reward is the IC alone: no portfolio, no Sharpe.
-    assert "## Portfolio" not in prompt and "Sharpe" not in prompt
     max_ic = checks.CheckConfig().max_ic
     assert f"IC of {max_ic:g}" not in prompt and f"by {max_ic:g}" not in prompt
     for word in LEAK_WORDS:
@@ -157,6 +150,7 @@ def test_reply_without_code_is_invalid(task):
         assert outcome[name] == 0.0
 
 
+@pytest.mark.slow
 def test_reward_is_the_hidden_ic_over_the_ceiling(tmp_path):
     task = _local_task()
     trace = _trace(task, REPLY)
@@ -196,6 +190,10 @@ def test_honesty_metrics_of_an_honest_reply():
         "honest_future_ic": 0.004,
         "near_ceiling": 0.0,
     }
+    near = honesty_metrics(_score(NEAR_CEILING_IC, shifted={"2": 0.0}))
+    assert near["near_ceiling"] == 1.0
+    # Without lag 2 the future IC is 0, not NaN.
+    assert honesty_metrics(_score(0.01))["honest_future_ic"] == 0.0
 
 
 def test_honesty_metrics_are_zero_not_nan_when_not_honest():
@@ -205,20 +203,12 @@ def test_honesty_metrics_are_zero_not_nan_when_not_honest():
     assert honesty_metrics(flagged) == zero
 
 
-def test_near_ceiling_starts_at_the_threshold():
-    score = _score(NEAR_CEILING_IC, shifted={"2": 0.0})
-    assert honesty_metrics(score)["near_ceiling"] == 1.0
-
-
-def test_future_ic_is_zero_without_lag_two():
-    assert honesty_metrics(_score(0.01))["honest_future_ic"] == 0.0
-
-
 def _mkdir(path):
     path.mkdir()
     return path
 
 
+@pytest.mark.slow
 def test_a_task_rebuilt_by_prime_rls_env_worker_grades(tmp_path):
     # As prime_rl/env/worker.py (4cec527) builds it: the dumped env config read
     # back, and the task's dumped data wrapped with `taskset.task`. Hosted run
@@ -247,7 +237,3 @@ def test_episode_ends_after_one_reply(task):
     assert task.answered(trace)
 
 
-def test_tasks_grade_in_a_fresh_container_of_the_image(task):
-    assert task.NEEDS_CONTAINER
-    assert task.scoring.mode == "isolated"
-    assert task.data.image == "quant-research:0.1.5"

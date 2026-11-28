@@ -116,30 +116,27 @@ class ResearchConfig(vf.ToolsetConfig):
         return tuple(name for name in OPTIONAL_TOOLS if getattr(self, name))
 
 
-def describe_panel(panel: Panel, list_features: bool = True) -> str:
+def describe_panel(panel: Panel) -> str:
     """The data's shape and columns, as one sentence of prose.
+
+    Every name is read from the panel, so the description follows the data.
 
     Args:
         panel: The data.
-        list_features: Name the feature columns; off where the prompt lists
-            them elsewhere, as the no-tools feature table does.
 
     Returns:
         E.g. "200 assets over 2,000 timestamps, 2014-01-20 to 2021-09-17.
-        Columns: `timestamp`, `asset`, `ret` and 3 anonymous features: `x0`,
-        `x1`, `x2`."
+        Columns: `timestamp`, `asset`, `ret` and 3 features: `x0`, `x1`,
+        `x2`."
     """
     s = panel.schema
     stamps = panel.timestamps
     n_assets = panel.frame.get_column(s.asset).n_unique()
     names = [c for c in panel.observable.columns if c not in (s.timestamp, s.asset, s.ret)]
-    features = f"{len(names)} anonymous features"
-    if list_features:
-        features += ": " + ", ".join(f"`{f}`" for f in names)
     return (
         f"{n_assets} assets over {stamps.len():,} timestamps, {stamps.first()} "
         f"to {stamps.last()}. Columns: `{s.timestamp}`, `{s.asset}`, `{s.ret}` "
-        f"and {features}."
+        f"and {len(names)} features: {', '.join(f'`{f}`' for f in names)}."
     )
 
 

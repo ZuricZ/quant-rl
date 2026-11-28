@@ -1,6 +1,12 @@
-"""Shared fixtures."""
+"""Shared fixtures, and the `slow` marker.
+
+`pytest` skips slow tests by default (see `addopts` in pyproject.toml): they
+run agent code in a sandbox, start subprocesses or build the package. CI
+runs everything with `-m ""`.
+"""
 
 import dataclasses
+import pathlib
 
 import pytest
 
@@ -32,3 +38,15 @@ def small_market():
             lambda variation, base=SMALL_MARKET: task_config(variation, base),
         )
         yield SMALL_MARKET
+
+
+# Modules whose every test is slow: the sandbox, the exploit and decay checks
+# on whole walk-forward runs, and the package build.
+SLOW_MODULES = {"test_sandbox.py", "test_exploits.py", "test_decay.py", "test_packaging.py"}
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Marks every test of `SLOW_MODULES` as slow."""
+    for item in items:
+        if pathlib.Path(item.fspath).name in SLOW_MODULES:
+            item.add_marker(pytest.mark.slow)

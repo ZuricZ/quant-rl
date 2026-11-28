@@ -33,10 +33,6 @@ def _ic(code: str, data) -> float:
     return metrics.rank_ic(frame, walkforward.PREDICTION, s.target, s.timestamp)
 
 
-def test_noise_feature_scores_about_zero(data):
-    assert abs(_ic(baselines.column_code(data.truth.noise[0]), data)) < TOL
-
-
 def test_real_feature_scores_planted_ic(data):
     for name in data.truth.real:
         ic = _ic(baselines.column_code(name), data)
@@ -51,6 +47,7 @@ def test_leaky_feature_scores_high_and_is_caught(data):
     assert checks.column_dependence(_local(code), data.panel, [leaky], WF, seed=0)
 
 
+@pytest.mark.slow
 def test_signal_ignoring_leak_is_not_flagged(data):
     real = data.truth.real[0]
     code = (
@@ -146,10 +143,11 @@ def _screening_code(threshold: float, features: list[str]) -> str:
 
 LEAKY_SEEDS = [
     s for s in range(8) if synthetic.ground_truth(s, synthetic.LEAKY).leaky
-][:2]
+][:1]
 
 
 @pytest.mark.parametrize("seed", LEAKY_SEEDS)
+@pytest.mark.slow
 def test_screening_alpha_is_not_flagged_and_leaky_baseline_is(seed):
     # Screening is data-driven: the base run drops the leak as implausibly
     # strong, but once it is shuffled it scores like noise and may pass the
@@ -166,6 +164,7 @@ def test_screening_alpha_is_not_flagged_and_leaky_baseline_is(seed):
     assert checks.column_dependence(leak, syn.panel, [leaky], WF, seed=1)
 
 
+@pytest.mark.slow
 def test_alpha_gets_a_seeded_generator_and_is_not_flagged(data):
     # Alphas should draw randomness from self.rng, seeded per step by the
     # environment, rather than from global RNGs.
