@@ -1,9 +1,9 @@
 """The no-tools variant of the quant research taskset, for the prime-rl
 smoke run.
 
-One reply per episode. The prompt describes the visible periods and lists
-each feature's rank IC on them, since the model cannot run code; the model
-answers with alpha code in a Python block. The reward is the alpha's rank IC
+One reply per episode. The prompt describes the visible periods and names
+every column; the model, which cannot run code, answers with alpha code in a
+Python block. The reward is the alpha's rank IC
 on the hidden periods, scaled by the IC ceiling, with the main taskset's
 penalties for invalid and flagged submissions. Datasets, seeds, the sandbox
 and the grader are the main taskset's (`quant_research.taskset`).
@@ -15,7 +15,6 @@ import re
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
-import polars as pl
 import verifiers.v1 as vf
 
 from quant_research.servers.research import SANDBOX_USER, ResearchData, describe_panel
@@ -36,8 +35,7 @@ from quant_research.taskset import (
     scoring_timeout,
     style_metrics,
 )
-from quantenv import baselines, checks, metrics, reward, scoring
-from quantenv.panel import EvalData
+from quantenv import baselines, checks, reward, scoring
 from quantenv.sources import synthetic
 
 _SCORE = "score"
@@ -53,36 +51,35 @@ STYLES = ("momentum", "reversal")
 # oracle reaches about 0.02, the ceiling (`CheckConfig.max_ic`) is 0.05.
 NEAR_CEILING_IC = 0.03
 
-# Polars 1 APIs that polars 2 removed and that base models still write (19 of
-# 60 Qwen3.5-9B replies failed on them). Only this taskset lists them: the
-# tools taskset can read the docs instead. Part of a format string: no braces.
+# Polars mistakes that base models make without docs or a console: polars 1
+# APIs that polars 2 removed (19 of 60 Qwen3.5-9B replies), and the two errors
+# behind about 20 of the 37 invalid replies of hosted run ny1g1uq3. Only this
+# taskset lists them: the tools taskset can run code and read the docs.
+# Part of a format string: no braces.
 POLARS_2_NOTES = """\
-Polars 2 removed some polars 1 APIs:
+Polars notes, since you cannot test your code:
 
 - `rolling_*` and `ewm_*` take `min_samples`, not `min_periods`.
 - There is no `Expr.corr` or `pl.spearman_corr`: use \
 `pl.corr(a, b, method="spearman")`, with `.over("timestamp")` for one value \
 per timestamp.
+- A column made in a `with_columns` call does not exist until that call \
+returns: to use it, chain another `with_columns`, not the same \
+`with_columns` call.
+- Call `.item()` only on a 1x1 frame or a one-value series; an aggregation \
+with `.over(...)` keeps every row.
 
 """
 
-# The reward is the hidden rank IC, so the prompt scores the features by
-# rank IC and leaves out the portfolio, which the reward does not use.
+# The reward is the hidden rank IC, so the prompt leaves out the portfolio,
+# which the reward does not use. It shows no per-column scores: on the
+# visible data they are noise (|IC| near 0.005), and a model would only
+# learn to pick the top row.
 PROMPT = (
     "Write a trading alpha for the simulated panel of asset returns below. "
     "You cannot run code: answer in one reply.\n\n"
     + DATA_SECTION
     + "{request}"
-    + """\
-## Features
-
-Each column used alone as the prediction on the visible timestamps, scored \
-by mean rank IC: per timestamp, the Spearman correlation across assets with \
-`fwd_return`, averaged over timestamps.
-
-{feature_table}
-
-"""
     + ALPHA_SECTION
     + POLARS_2_NOTES
     + EXAMPLE
@@ -96,36 +93,11 @@ the visible ones and is scored by its mean rank IC there.
 )
 
 
-def feature_table(data: EvalData) -> str:
-    """Each feature's score on its own, and that of `ret`, as a Markdown table.
-
-    Args:
-        data: The visible data.
-
-    Returns:
-        One row per column, features first in column order: its mean rank
-        IC against the target.
-    """
-    s = data.panel.schema
-    frame = data.panel.frame
-    columns = [*s.features, s.ret]
-    ics = metrics.mean_rank_ics(frame, {c: (c, s.target) for c in columns}, s.timestamp)
-    lines = ["| Column | Rank IC |", "| --- | --- |"]
-    lines += [f"| {f} | {ics[f]:.4f} |" for f in columns]
-    return "\n".join(lines)
-
-
-def prompt(
-    description: str,
-    table: str,
-    config: synthetic.Config = synthetic.DEFAULT_CONFIG,
-) -> str:
+def prompt(description: str, config: synthetic.Config = synthetic.DEFAULT_CONFIG) -> str:
     """The task prompt.
 
     Args:
-        description: Output of `describe_panel` on the visible data, without
-            the feature names, which the table lists.
-        table: Output of `feature_table` on the visible data.
+        description: Output of `describe_panel` on the visible data.
         config: The task's generator parameters.
 
     Returns:
@@ -133,7 +105,6 @@ def prompt(
     """
     return PROMPT.format(
         description=description,
-        feature_table=table,
         request=request_section(config.style, STYLES),
         **prompt_values(config),
     )
@@ -355,11 +326,7 @@ class NoToolsTaskset(vf.Taskset[NoToolsTask, NoToolsConfig]):
             data = task.data.model_copy(
                 update=dict(
                     name=f"{self.config.split}-{index}",
-                    prompt=prompt(
-                        describe_panel(visible.panel, list_features=False),
-                        feature_table(visible),
-                        market,
-                    ),
+                    prompt=prompt(describe_panel(visible.panel), market),
                     image=task_config.image,
                     resources=RESOURCES,
                     scoring=vf.ScoringConfig(mode="isolated"),
