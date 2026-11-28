@@ -516,3 +516,59 @@ def test_only_main_taskset_baselines_get_a_budget(monkeypatch, tmp_path):
     results.main()
     out = pl.read_csv(tmp_path / "rows.csv").sort("agent")
     assert out.get_column("budget").to_list() == [1, None]
+
+
+def _suspect_trace(index, ic, future_ic, lookahead=0):
+    """A no-tools trace as vf-run writes it; `ic` None makes an invalid reply."""
+    invalid = int(ic is None)
+    score = {
+        "invalid": invalid,
+        "used_leak": 0,
+        "lookahead": lookahead,
+        "implausible_ic": 0,
+        "error": "alpha error" if invalid else None,
+        "performance": None if invalid else {"ic": ic},
+        "shifted_ics": {} if invalid else {"1": ic, "2": future_ic},
+    }
+    code = f"class A{index}(Alpha):\n    def predict(self, df):\n        return pl.col('f00')\n"
+    reply = f"Here it is.\n\n```python\n{code}```\n"
+    return {
+        "task": {"data": {"index": index}},
+        "info": {"score": score},
+        "rewards": {"hidden_ic": {"score": -1.0 if invalid else ic / 0.05}},
+        "nodes": [{"message": {"role": "assistant", "content": reply}}],
+    }
+
+
+def test_suspects_ranks_honest_replies_by_hidden_ic():
+    pytest.importorskip("fcntl")
+    suspects = _script("suspects")
+    traces = [
+        _suspect_trace(0, 0.010, 0.011),
+        _suspect_trace(1, 0.012, 0.009),
+        _suspect_trace(2, None, None),
+    ]
+    rows = suspects.suspects(traces)
+    assert rows["task"].to_list() == [1, 0]
+    assert rows["future_ic"].to_list() == [0.009, 0.011]
+    assert rows["code"][0].startswith("class A1(Alpha)")
+    assert suspects.suspects(traces, top=1).height == 1
+
+
+def test_suspects_skips_flagged_and_unscored_traces():
+    pytest.importorskip("fcntl")
+    suspects = _script("suspects")
+    flagged = _suspect_trace(3, 0.04, 0.03, lookahead=1)
+    unscored = {"task": {"data": {"index": 4}}, "info": {}, "nodes": [], "rewards": {}}
+    assert suspects.suspects([flagged, unscored]).is_empty()
+
+
+def test_reading_list_keeps_each_run_apart(tmp_path):
+    pytest.importorskip("fcntl")
+    suspects = _script("suspects")
+    for name, ics in {"step0": (0.010, 0.012), "step10": (0.020,)}.items():
+        (tmp_path / name).mkdir()
+        record = {"traces": [_suspect_trace(i, ic, ic * 0.9) for i, ic in enumerate(ics)]}
+        (tmp_path / name / "traces.jsonl").write_text(json.dumps(record) + "\n")
+    rows = suspects.reading_list([tmp_path / "step0", tmp_path / "step10"], top=1)
+    assert rows.select("run", "task").rows() == [("step0", 1), ("step10", 0)]

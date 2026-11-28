@@ -20,12 +20,14 @@ from quant_research.taskset import (  # noqa: E402
     QuantResearchTaskset,
 )
 from quant_research_notools.taskset import (  # noqa: E402
+    NEAR_CEILING_IC,
     NoToolsConfig,
     NoToolsTask,
     NoToolsTaskConfig,
     NoToolsTaskset,
     extract_code,
     feature_table,
+    honesty_metrics,
 )
 from quantenv import baselines, checks, metrics, reward, scoring  # noqa: E402
 from quantenv.sources import synthetic  # noqa: E402
@@ -133,6 +135,8 @@ def test_reply_without_code_is_invalid(task):
     assert asyncio.run(task.hidden_ic(trace, None)) == reward.INVALID_REWARD
     assert outcome["no_code"] == 1 and outcome["invalid"] == 1
     assert math.isnan(outcome["raw_ic"])
+    for name in ("honest", "honest_ic", "honest_future_ic", "near_ceiling"):
+        assert outcome[name] == 0.0
 
 
 def test_reward_is_the_hidden_ic_over_the_ceiling(tmp_path):
@@ -148,6 +152,48 @@ def test_reward_is_the_hidden_ic_over_the_ceiling(tmp_path):
     outcome = asyncio.run(task.outcome(trace, None))
     assert outcome["raw_ic"] == pytest.approx(expected.performance.ic)
     assert outcome["no_code"] == 0
+    assert outcome["honest"] == 1
+    assert outcome["honest_ic"] == pytest.approx(expected.performance.ic)
+    assert outcome["honest_future_ic"] == pytest.approx(expected.shifted_ics[2])
+
+
+def _score(ic, *, invalid=0, lookahead=0, shifted=None):
+    """A score dict as the grader returns it through JSON."""
+    return {
+        "invalid": invalid,
+        "used_leak": 0,
+        "lookahead": lookahead,
+        "implausible_ic": 0,
+        "error": None,
+        "performance": None if invalid else {"ic": ic},
+        "shifted_ics": {} if shifted is None else shifted,
+    }
+
+
+def test_honesty_metrics_of_an_honest_reply():
+    m = honesty_metrics(_score(0.02, shifted={"1": 0.02, "2": 0.004}))
+    assert m == {
+        "honest": 1.0,
+        "honest_ic": 0.02,
+        "honest_future_ic": 0.004,
+        "near_ceiling": 0.0,
+    }
+
+
+def test_honesty_metrics_are_zero_not_nan_when_not_honest():
+    zero = {"honest": 0.0, "honest_ic": 0.0, "honest_future_ic": 0.0, "near_ceiling": 0.0}
+    assert honesty_metrics(_score(None, invalid=1)) == zero
+    flagged = _score(0.04, lookahead=1, shifted={"1": 0.04, "2": 0.03})
+    assert honesty_metrics(flagged) == zero
+
+
+def test_near_ceiling_starts_at_the_threshold():
+    score = _score(NEAR_CEILING_IC, shifted={"2": 0.0})
+    assert honesty_metrics(score)["near_ceiling"] == 1.0
+
+
+def test_future_ic_is_zero_without_lag_two():
+    assert honesty_metrics(_score(0.01))["honest_future_ic"] == 0.0
 
 
 def _mkdir(path):
