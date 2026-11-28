@@ -14,7 +14,7 @@ import secrets
 import time
 from typing import Any, Callable
 
-from quantenv import checks, metrics, walkforward
+from quantenv import analysis, checks, metrics, walkforward
 from quantenv.alpha import AlphaError, AlphaTimeout
 from quantenv.panel import EvalData, between, scrambled
 from quantenv.sandbox import Sandbox, SandboxError
@@ -170,6 +170,43 @@ def check(
     run_isolated(
         _check_worker,
         (_Pipeline(code, user, limit, STARTUP_ALLOWANCE), load, wf),
+        STARTUP_ALLOWANCE,
+        max_allow=limit.maximum + STARTUP_ALLOWANCE,
+    )
+
+
+def analyze(
+    code: str,
+    columns: list[str],
+    load: Loader,
+    limit: TimeLimit = TimeLimit(),
+    user: str | None = None,
+) -> analysis.Analysis:
+    """Diagnostics of columns that alpha code's `features` makes.
+
+    Only `features` runs, once, on the observable columns, exactly as in a
+    walk-forward run; the target is joined to its output afterwards, outside
+    agent code, and `analysis.analyze` reports on the columns.
+
+    Args:
+        code: Alpha code.
+        columns: Columns of the `features` output to analyse.
+        load: Picklable callable returning the data.
+        limit: Time limit of the run, for the rows `features` gets.
+        user: Run the alpha as this dedicated user; see `Sandbox`.
+
+    Returns:
+        The analysis.
+
+    Raises:
+        AlphaError: If the code fails or runs past the limit, or the columns
+            cannot be analysed (`analysis.validate_columns`).
+        SandboxError: If the run itself fails, e.g. the sandbox user is
+            unusable.
+    """
+    return run_isolated(
+        _analyze_worker,
+        (code, list(columns), load, limit, user),
         STARTUP_ALLOWANCE,
         max_allow=limit.maximum + STARTUP_ALLOWANCE,
     )
@@ -372,6 +409,28 @@ def _check_worker(
     sandbox = pipeline.sandbox(allow, data, wf, runs=1)
     panel = scrambled(data.panel, secrets.randbits(64))
     walkforward.run(sandbox, panel, wf, data.start)
+
+
+def _analyze_worker(
+    allow: Allow,
+    code: str,
+    columns: list[str],
+    load: Loader,
+    limit: TimeLimit,
+    user: str | None,
+) -> analysis.Analysis:
+    data = load()
+    panel = data.panel
+    s = panel.schema
+    seconds = limit.seconds(panel.frame.height)
+    allow(seconds + STARTUP_ALLOWANCE)
+    with Sandbox(code, seconds, user).session(s.timestamp) as session:
+        engineered = walkforward.engineer(session, panel)
+    try:
+        analysis.validate_columns(engineered, columns, {s.timestamp, s.asset, s.target})
+    except ValueError as e:
+        raise AlphaError(str(e)) from None
+    return analysis.analyze(panel, engineered, columns, data.periods_per_year)
 
 
 def _score_worker(

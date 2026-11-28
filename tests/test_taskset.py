@@ -233,8 +233,16 @@ LEAK_WORDS = (
 )
 
 
+# The analyze tool's own diagnostic, named in the Method and Tools sections
+# (spec, Decision 31): a property of a feature, not of a check.
+ANALYZE_PHRASES = ("how fast its IC decays", "IC decay")
+
+
 def test_prompt_states_no_checks_or_reward():
     prompt = next(iter(QuantResearchTaskset(_config()))).data.prompt
+    for phrase in ANALYZE_PHRASES:
+        assert phrase in prompt
+        prompt = prompt.replace(phrase, "")
     max_ic = QuantResearchTaskConfig().check_config.max_ic
     assert f"IC of {max_ic:g}" not in prompt
     for word in LEAK_WORDS:
@@ -288,9 +296,10 @@ def test_style_metrics_measure_honest_styled_replies_only():
     assert taskset.style_metrics(old, "reversal") == zero
 
 
-def test_example_fit_keeps_the_sign_through_a_constant_timestamp():
-    """Models copy the example: a timestamp where the column is constant has
-    no rank IC (NaN), and must not turn a positive mean IC negative."""
+def test_example_fit_keeps_the_weights_through_a_constant_timestamp():
+    """Models copy the example: a timestamp where a feature is constant has
+    no rank IC (NaN), and must not turn a positive mean IC negative or
+    null."""
     import polars as pl
 
     from quantenv.alpha import compile_alpha
@@ -300,12 +309,14 @@ def test_example_fit_keeps_the_sign_through_a_constant_timestamp():
     train = pl.DataFrame(
         {
             "timestamp": [0, 0, 0, 1, 1, 1, 2, 2, 2],
-            "smooth": [1.0, 1.0, 1.0, 1.0, 2.0, 3.0, 3.0, 1.0, 2.0],
+            "fast": [1.0, 1.0, 1.0, 1.0, 2.0, 3.0, 3.0, 1.0, 2.0],
+            "slow": [1.0, 2.0, 3.0, 3.0, 2.0, 1.0, 1.0, 2.0, 3.0],
             "fwd_return": [0.1, 0.2, 0.3, 0.1, 0.2, 0.3, 0.3, 0.1, 0.2],
         }
     )
     alpha.fit(train)
-    assert alpha.sign == 1.0
+    assert alpha.weights["fast"] > 0
+    assert alpha.weights["slow"] is not None
 
 
 @pytest.mark.slow
@@ -429,7 +440,7 @@ def _registered(config: ResearchConfig) -> set[str]:
 @pytest.mark.parametrize("on", [("docs",), ("check",), ("docs", "check")])
 def test_optional_tools_are_offered_when_turned_on(on):
     tools = ResearchConfig(sandbox_user=None, **{name: True for name in on})
-    assert _registered(tools) == {"describe", "backtest", "submit", *on}
+    assert _registered(tools) == {"describe", "analyze", "backtest", "submit", *on}
     prompt = next(iter(QuantResearchTaskset(_config(tools=tools)))).data.prompt
     for name in on:
         assert taskset.OPTIONAL_TOOL_LINES[name] in prompt
@@ -445,6 +456,50 @@ def test_check_runs_the_code_without_using_the_budget():
     assert tools.state.backtests_used == 0
     # Numbers only come from backtests.
     assert not any(ch.isdigit() for ch in asyncio.run(tools.check(COLUMN)))
+
+
+@pytest.mark.slow
+def test_analyze_reports_features_and_counts_its_own_budget():
+    tools = _toolset(budget=1)
+    code = (
+        "class A(Alpha):\n"
+        "    def features(self, df):\n"
+        "        return df.with_columns(m=pl.col('ret').rolling_mean(5).over('asset'))\n"
+        "    def predict(self, df):\n"
+        "        return pl.col('m')\n"
+    )
+    out = asyncio.run(tools.analyze(code, ["m", "f00"]))
+    assert "Rank IC vs fwd_return" in out and "m / f00" in out
+    assert out.endswith(f"analyses left: {tools.config.analyses - 1}")
+    assert "sharpe" not in out.lower()
+    out = asyncio.run(tools.analyze(code, ["no_such_column"]))
+    assert out.startswith("error:") and "not a column" in out
+    assert tools.state.analyses_used == 2
+    assert tools.state.backtests_used == 0
+
+
+def test_analyze_refused_past_budget_and_after_submit():
+    tools = ResearchToolset(ResearchConfig(analyses=0, sandbox_user=None))
+    asyncio.run(tools.setup_task(DATA))
+    with pytest.raises(ValueError, match="refused: all 0 analyses"):
+        asyncio.run(tools.analyze(COLUMN, ["f00"]))
+    assert tools.state.analyses_used == 0
+    tools = _toolset()
+    tools.submit(COLUMN, 0.05)
+    with pytest.raises(ValueError, match="refused"):
+        asyncio.run(tools.analyze(COLUMN, ["f00"]))
+
+
+def test_budgets_make_research_cheap_and_backtests_scarce():
+    config = QuantResearchTaskConfig()
+    assert config.tools.budget == 3
+    assert config.tools.analyses == 20
+    assert config.max_turns == 40
+    prompt = next(iter(QuantResearchTaskset(_config()))).data.prompt
+    assert "You have 20 analyses" in prompt and "## Method" in prompt
+    notools = next(iter(NoToolsTaskset(NoToolsConfig(secret=SECRET)))).data.prompt
+    assert "## Method" in notools
+    assert "analyze" not in notools and "backtest" not in notools.lower()
 
 
 def test_check_refused_after_submit():

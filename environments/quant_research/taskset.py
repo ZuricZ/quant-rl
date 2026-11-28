@@ -34,16 +34,16 @@ from quant_research.servers.research import (
     ResearchToolset,
     describe_panel,
 )
-from quantenv import baselines, checks, reward, scoring, walkforward
+from quantenv import analysis, baselines, checks, reward, scoring, walkforward
 from quantenv.sources import synthetic
 from quantenv.walkforward import WalkForward
 
-MAX_TURNS = 30
+MAX_TURNS = 40
 EVAL_TASKS = 30
 # What pydantic writes in place of a SecretStr when dumping.
 _MASK = "**********"
 # Built from the repository's Dockerfile; holds this package.
-IMAGE = "quant-research:0.1.5"
+IMAGE = "quant-research:0.1.6"
 _SCORE = "score"
 # What each task's container gets. Prime sandboxes default to 1 CPU and 2 GB;
 # grading peaks near 3 GB on a 250-asset market (about 0.6 GB in the scoring
@@ -157,26 +157,78 @@ fails.
 ```python
 class MyAlpha(Alpha):
     def features(self, df):
-        # A 10-timestamp rolling mean of one column, per asset.
-        return df.with_columns(smooth=pl.col("COLUMN").rolling_mean(10).over("asset"))
+        # Two smoothings of one column per asset, then ranked across assets
+        # at each timestamp so that assets are comparable.
+        return df.with_columns(
+            fast=pl.col("COLUMN").rolling_mean(5).over("asset"),
+            slow=pl.col("COLUMN").rolling_mean(50).over("asset"),
+        ).with_columns(pl.col("fast", "slow").rank().over("timestamp"))
 
     def fit(self, train):
-        # The sign of its mean rank IC: per timestamp, the Spearman
-        # correlation across assets with `fwd_return`, averaged. A timestamp
-        # where the column is constant has no IC (NaN), so it is skipped.
-        ic = train.drop_nulls("smooth").select(
-            pl.corr("smooth", "fwd_return", method="spearman")
+        # Weight each feature by its mean rank IC: per timestamp, the
+        # Spearman correlation across assets with `fwd_return`, averaged. A
+        # timestamp where a feature is constant has no IC (NaN), so it is
+        # skipped.
+        ics = train.drop_nulls(["fast", "slow"]).select(
+            pl.corr(name, "fwd_return", method="spearman")
             .over("timestamp")
             .fill_nan(None)
             .mean()
+            .fill_null(0.0)
+            .alias(name)
+            for name in ("fast", "slow")
         )
-        self.sign = 1.0 if ic.item() >= 0 else -1.0
+        self.weights = ics.row(0, named=True)
 
     def predict(self, df):
-        return self.sign * pl.col("smooth")
+        score = sum(w * pl.col(name) for name, w in self.weights.items())
+        return score.rank().over("timestamp")
 ```
 
 """
+
+
+def method_section(tools: bool) -> str:
+    """The prompt's Method section: what each `Alpha` method is for and
+    where it usually goes wrong. Names no recipe (spec, Decision 31).
+
+    Args:
+        tools: Whether the taskset has the `analyze` and `backtest` tools;
+            without them, the lines about those tools are left out.
+
+    Returns:
+        The section. It has no braces, so it can be part of a format string.
+    """
+    check = (
+        " Check each candidate with `analyze` before using it: its IC and "
+        "standard error, how fast its IC decays, whether its conditional "
+        "expectation is monotone, and how much it turns over."
+    )
+    closing = (
+        "\n\nBacktests are few: use them to check a combined alpha, not to "
+        "search for one."
+    )
+    return (
+        "## Method\n\n"
+        + (
+            "Research features first, then combine them, then backtest."
+            if tools
+            else "Research features first, then combine them."
+        )
+        + "\n\n- `features`: build candidate signals from past rows. Per asset "
+        'over time, use `.over("asset")`: rolling means, ewm, lags of `ret`, '
+        "volatility. Across assets at one timestamp, use "
+        '`.over("timestamp")`: ranks or z-scores, so assets are comparable.'
+        + (check if tools else "")
+        + "\n- `fit`: learn how to combine the features on the training rows. "
+        "Rank the target per timestamp before fitting; outliers in raw returns "
+        "dominate a fit. Keep the model small and shrink weights (for example "
+        "a ridge, or IC-weighted features). Correlated features carry the "
+        "same signal twice.\n- `predict`: return the combined score. Rank it "
+        "per timestamp so that one asset cannot dominate, and keep nulls under "
+        "the limit." + (closing if tools else "") + "\n\n"
+    )
+
 
 PORTFOLIO = """\
 ## Portfolio
@@ -205,12 +257,20 @@ PROMPT = (
     + DATA_SECTION
     + "{request}"
     + ALPHA_SECTION
+    + method_section(tools=True)
     + EXAMPLE
     + PORTFOLIO
     + """## Tools
 
 - `describe()`: the data description above.
-{optional_tools}- `backtest(code)`: runs the alpha on the visible timestamps \
+{optional_tools}- `analyze(code, columns)`: runs only your alpha's `features` \
+on the visible timestamps and reports, for up to {max_columns} of its columns, \
+rank IC against `fwd_return` with its standard error, IC by year, IC decay \
+over horizons, rank autocorrelation, quintile turnover, mean `fwd_return` by \
+quintile, and the share of nulls, then the rank correlation between the \
+columns. It reports no Sharpe and does not use a backtest. You have \
+{analyses} analyses, failed ones included.
+- `backtest(code)`: runs the alpha on the visible timestamps \
 and reports net Sharpe and rank IC with their standard errors, gross Sharpe, \
 turnover, and the lowest, median and highest net Sharpe over consecutive \
 one-year blocks. It hands {backtest_rows:.2f}M rows to your code, so it may \
@@ -318,6 +378,7 @@ def prompt(
     description: str,
     budget: int,
     max_turns: int,
+    analyses: int,
     config: synthetic.Config = synthetic.DEFAULT_CONFIG,
     optional_tools: tuple[str, ...] = (),
 ) -> str:
@@ -327,6 +388,7 @@ def prompt(
         description: Output of `describe_panel` on the visible data.
         budget: Backtest calls allowed.
         max_turns: Model turns allowed.
+        analyses: Analyze calls allowed.
         config: The task's generator parameters.
         optional_tools: The optional tools the toolset offers, by name; see
             `OPTIONAL_TOOL_LINES`.
@@ -338,6 +400,8 @@ def prompt(
         description=description,
         budget=budget,
         max_turns=max_turns,
+        analyses=analyses,
+        max_columns=analysis.MAX_COLUMNS,
         optional_tools="".join(OPTIONAL_TOOL_LINES[name] for name in optional_tools),
         request=request_section(config.style),
         **prompt_values(config),
@@ -654,6 +718,7 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
             "max_drawdown": performance.get("max_drawdown", nan),
             "claim_gap": score["claim_gap"],
             "backtests_used": trace.state.backtests_used,
+            "analyses_used": trace.state.analyses_used,
             "shifted_ic_m1": shifted.get("-1", nan),
             "shifted_ic_p1": shifted.get("1", nan),
             "shifted_ic_p2": shifted.get("2", nan),
@@ -713,6 +778,7 @@ class QuantResearchTaskset(vf.Taskset[QuantResearchTask, QuantResearchConfig]):
                         describe_panel(visible.panel),
                         task_config.tools.budget,
                         task_config.max_turns,
+                        task_config.tools.analyses,
                         market,
                         task_config.tools.optional_tools,
                     ),

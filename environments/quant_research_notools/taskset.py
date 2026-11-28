@@ -30,6 +30,7 @@ from quant_research.taskset import (
     check_sandbox_user,
     check_secret,
     grade,
+    method_section,
     prompt_values,
     request_section,
     scoring_timeout,
@@ -82,6 +83,7 @@ PROMPT = (
     + "{request}"
     + ALPHA_SECTION
     + POLARS_2_NOTES
+    + method_section(tools=False)
     + EXAMPLE
     + """\
 ## Answer
