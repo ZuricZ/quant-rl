@@ -161,9 +161,6 @@ fired).
   Qwen3.5-9B against the no-tools taskset, with grading in Prime sandboxes.
   - A smoke run proved the pipeline end to end: install, generation, sandbox
     grading, LoRA steps, eval and checkpoint.
-  - Debugging the first hosted runs fixed a secret lost when prime-rl
-    rebuilds tasks, sandboxes killed by a 2 GB default memory limit, and
-    sampling settings that made the base model's code much worse.
   - The preliminary run is next. Its before/after comparison is its own
     eval, step 0 against the last step.
 - **Next.** Train the multi-turn tools taskset, first on synthetic data, to
