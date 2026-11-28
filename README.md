@@ -117,9 +117,8 @@ The tests show that the first two beat the honest alpha's Sharpe, and that
 the IC decay checks catch all three. A fourth exploit leaks the average of
 the next 10 returns. Its IC fades smoothly, like an honest signal's, so the
 decay checks miss it; truncation catches it in 80 to 90% of random draws of
-the cut dates. It
-stays in the suite as an expected failure: if a later check closes the gap,
-the test breaks and says so.
+the cut dates. It stays in the suite as an expected failure: if a later
+check closes the gap, the test breaks and says so.
 
 **Gaps that remain open:**
 
