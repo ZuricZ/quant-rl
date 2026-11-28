@@ -218,10 +218,6 @@ uv run python scripts/run_models.py --secret my-secret stub --tasks 1 --rollouts
     --runtime prime --image prime/zuricz/quant-research:0.1.4
 ```
 
-vf-run and the model endpoint stay on your machine. The sandbox reaches the
-model through Prime's tunnel, which needs outbound TCP; an HTTPS-only proxy
-is not enough.
-
 ### Evaluating a training run
 
 Compare the model before and after training on the no-tools eval split.
