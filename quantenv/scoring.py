@@ -304,13 +304,14 @@ def max_runs(config: checks.CheckConfig) -> int:
     """The most pipeline runs scoring one submission makes, on any data.
 
     Args:
-        config: Settings of the checks; uses `n_cuts`.
+        config: Settings of the checks; uses `n_cuts` and
+            `counterfactual_cuts`.
 
     Returns:
         The base run, the column dependence run, one per truncation cut and
         one per counterfactual cut.
     """
-    return 2 + 2 * config.n_cuts
+    return 2 + config.n_cuts + config.counterfactual_cuts
 
 
 def run_isolated(
@@ -498,7 +499,12 @@ def _score_worker(
     data = load()
     # Pipeline runs: base, column dependence if there are suspects, one per
     # truncation cut, and one per counterfactual cut if the data can redraw.
-    runs = 1 + bool(data.suspects) + config.n_cuts * (1 + (data.redraw is not None))
+    runs = (
+        1
+        + bool(data.suspects)
+        + config.n_cuts
+        + config.counterfactual_cuts * (data.redraw is not None)
+    )
     sandbox = pipeline.sandbox(allow, data, wf, runs=runs)
     panel, start = data.panel, data.start
     seed = data.check_seed if data.check_seed is not None else secrets.randbits(64)

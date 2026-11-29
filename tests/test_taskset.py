@@ -314,7 +314,7 @@ def test_toolset_backtests_the_varied_market():
 def test_grading_timeout_covers_every_scored_run():
     config = checks.CheckConfig()
     seconds = scoring.TimeLimit().seconds(taskset.run_rows(hidden=True))
-    assert taskset.scoring_timeout(config) > (2 + 2 * config.n_cuts) * seconds
+    assert taskset.scoring_timeout(config) > (2 + config.n_cuts + config.counterfactual_cuts) * seconds
 
 
 @pytest.mark.parametrize(

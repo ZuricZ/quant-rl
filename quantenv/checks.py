@@ -65,8 +65,13 @@ class CheckConfig:
     for the measurements behind the defaults.
 
     Attributes:
-        n_cuts: Cuts of `truncation`, and separately of
-            `counterfactual_future`; each costs one pipeline run.
+        n_cuts: Cuts of `truncation`; each costs one pipeline run.
+        counterfactual_cuts: Cuts of `counterfactual_future`; each costs a
+            redraw and one pipeline run. Fewer than truncation's: its job is
+            lookahead that touches every prediction, or every one of a block
+            (whole-sample statistics, a leaky column), which one cut catches
+            almost surely; leaks in a few periods are the innovation IC's
+            (spec, Decision 33).
         rank_noise: Both forgive a changed rank as floating-point
             noise when the rank moved by at most 1 and the value by at most
             this times (|a| + |b| + the period's median absolute deviation);
@@ -124,6 +129,7 @@ class CheckConfig:
     """
 
     n_cuts: int = 8
+    counterfactual_cuts: int = 2
     rank_noise: float = 1e-4
     rank_noise_share: float = 0.01
     dependence_z: float = 4.0
@@ -228,10 +234,10 @@ def same_period_ranks(
     return counts["changed"] == 0 and counts["forgiven"] <= max_share * counts["rows"]
 
 
-def _cuts(panel: Panel, base: Run, seed: int, config: CheckConfig) -> list[Any]:
-    """`config.n_cuts` cut dates among the timestamps `base` predicts."""
+def _cuts(panel: Panel, base: Run, seed: int, n: int) -> list[Any]:
+    """`n` cut dates among the timestamps `base` predicts."""
     predicted = panel.timestamps.filter(panel.timestamps >= base.start)
-    return cut_points(predicted, min(config.n_cuts, len(predicted)), seed)
+    return cut_points(predicted, min(n, len(predicted)), seed)
 
 
 def _changed_until(
@@ -334,7 +340,7 @@ def truncation(
     """
     if base is None:
         base = walkforward.run(runner, panel, wf, start)
-    cuts = _cuts(panel, base, seed, config)
+    cuts = _cuts(panel, base, seed, config.n_cuts)
     return any(
         _changed_until(runner, panel.until(cut), cut, wf, base, config) for cut in cuts
     )
@@ -371,7 +377,7 @@ def counterfactual_future(
         base: The full run, if already computed.
         seed: Secret seed for the cut dates and the redraws. Must not be
             learnable by agent code.
-        config: Check settings; uses `n_cuts`, `rank_noise` and
+        config: Check settings; uses `counterfactual_cuts`, `rank_noise` and
             `rank_noise_share`.
 
     Returns:
@@ -383,7 +389,7 @@ def counterfactual_future(
     if base is None:
         base = walkforward.run(runner, panel, wf, start)
     # Salted so the cuts differ from truncation's under the same seed.
-    cuts = _cuts(panel, base, seed ^ _CUT_SALT, config)
+    cuts = _cuts(panel, base, seed ^ _CUT_SALT, config.counterfactual_cuts)
     return any(
         _changed_until(runner, redraw(cut, seed ^ (_REDRAW_SALT + i)), cut, wf, base, config)
         for i, cut in enumerate(cuts)
