@@ -269,12 +269,12 @@ def score_submission(
     )
 
 
-def run_isolated(
-    target: Callable[..., Any],
-    args: tuple,
+def run_isolated[*Ts, R](
+    target: Callable[[Allow, *Ts], R],
+    args: tuple[*Ts],
     timeout: float,
     max_allow: float = float("inf"),
-) -> Any:
+) -> R:
     """Runs a function in a fresh process and returns its result.
 
     The process is killed if it runs past its deadline: `timeout` seconds
@@ -334,7 +334,7 @@ def run_isolated(
     return payload
 
 
-def _child(conn, target: Callable[..., Any], args: tuple) -> None:
+def _child[*Ts](conn, target: Callable[[Allow, *Ts], object], args: tuple[*Ts]) -> None:
     def allow(seconds: float) -> None:
         conn.send((_ALLOW, seconds))
 
