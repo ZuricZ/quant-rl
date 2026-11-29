@@ -50,6 +50,13 @@ _STRENGTH = "_strength"
 _FIRST = "_first"
 
 
+# Hidden periods per task, scored only: long enough that the decay checks
+# keep their power (results/hidden-length: 5,000 catches as many leaks as
+# 10,000, 2,500 misses most), short enough to grade quickly (spec,
+# Decision 32). Every task uses it; the prompts read it from the config.
+N_HIDDEN = 5_000
+
+
 @dataclasses.dataclass(frozen=True)
 class Config:
     """Generator parameters. The defaults give the realistic market; see
@@ -112,7 +119,7 @@ class Config:
 
     n_assets: int = 200
     n_visible: int = 2_000
-    n_hidden: int = 10_000
+    n_hidden: int = N_HIDDEN
     bar: dt.timedelta | None = None
     n_features: int = 20
     n_real: int = 3

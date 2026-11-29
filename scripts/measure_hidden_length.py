@@ -1,6 +1,6 @@
 """Measures grading at shorter hidden periods: noise, the checks, and time.
 
-The hidden period is 10,000 timestamps (spec, generator table). This scores
+The hidden period is `synthetic.N_HIDDEN` timestamps. This scores
 the same alphas with `scoring.score_submission`, every check included, at
 several hidden lengths, on eval tasks 0..N-1 of `--secret` with their varied
 markets; only `n_hidden` changes. Alphas:
