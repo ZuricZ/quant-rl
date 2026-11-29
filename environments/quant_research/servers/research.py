@@ -27,9 +27,10 @@ from quantenv.walkforward import WalkForward
 if TYPE_CHECKING:
     from mcp.server.mcpserver import MCPServer
 
-BUDGET = 3
+# Backtests per episode; not the turn limit (`taskset.MAX_TURNS`).
+BACKTEST_BUDGET = 3
 # Analyses per episode, apart from the backtests: research is cheap.
-ANALYSES = 20
+ANALYSIS_BUDGET = 20
 SANDBOX_USER = "nobody"
 # The libraries the alpha may use, by the names a `docs` lookup may start
 # with: the prompt's aliases and the import names.
@@ -116,8 +117,8 @@ class ResearchConfig(vf.ToolsetConfig):
     """
 
     colocated: bool = True
-    budget: int = Field(BUDGET, ge=0)
-    analyses: int = Field(ANALYSES, ge=0)
+    budget: int = Field(BACKTEST_BUDGET, ge=0)
+    analyses: int = Field(ANALYSIS_BUDGET, ge=0)
     sandbox_user: str | None = SANDBOX_USER
     docs: bool = False
     check: bool = False
