@@ -11,6 +11,33 @@ _PNL = "_pnl"
 # robust standard deviations (1.4826 x MAD, the std for Gaussian data).
 WINSOR_SIGMAS = 5.0
 _MAD_TO_SD = 1.4826
+# Lags of Newey-West standard errors: per-period ICs of a persistent signal
+# are serially correlated, so an iid standard error would understate them.
+# The checks' bootstrap blocks are as long.
+NEWEY_WEST_LAGS = 20
+
+
+def newey_west_se(values: pl.Expr, lags: int = NEWEY_WEST_LAGS) -> pl.Expr:
+    """Newey-West standard error of the mean of per-period values.
+
+    The long-run variance is the variance plus twice the autocovariances up
+    to `lags`, with Bartlett weights 1 - k / (lags + 1), so it is never
+    negative. Values must be in time order with no nulls.
+
+    Args:
+        values: Per-period values.
+        lags: Autocovariance lags.
+
+    Returns:
+        A scalar expression; NaN or null without values.
+    """
+    d = values - values.mean()
+    n = values.count()
+    autocovariances = [
+        (1 - k / (lags + 1)) * (d * d.shift(k)).sum() / n for k in range(1, lags + 1)
+    ]
+    variance = (d * d).sum() / n + 2 * pl.sum_horizontal(autocovariances)
+    return (variance.clip(lower_bound=0) / n).sqrt()
 
 
 def period_rank_ics(
@@ -95,8 +122,8 @@ class Performance:
     Attributes:
         periods: Number of traded periods.
         ic: Mean per-period rank IC (see `mean_rank_ics`).
-        ic_se: Standard error of `ic`: the standard deviation of the
-            per-period ICs over the square root of `periods`.
+        ic_se: Newey-West standard error of `ic` over the per-period ICs
+            (`newey_west_se`).
         sharpe: Net of costs.
         sharpe_se: Standard error of `sharpe` for independent P&L (Lo,
             2002): sqrt(periods per year x (1 + s**2 / 2) / `periods`), s
@@ -256,7 +283,7 @@ def performance(
     totals = periods.select(
         n.alias("periods"),
         pl.col("ic").mean(),
-        (pl.col("ic").std() / n.sqrt()).fill_null(0.0).alias("ic_se"),
+        newey_west_se(pl.col("ic")).fill_null(0.0).fill_nan(0.0).alias("ic_se"),
         net.alias("sharpe"),
         (periods_per_year * (1.0 + net.pow(2) / periods_per_year / 2.0) / n)
         .sqrt()

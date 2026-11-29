@@ -24,10 +24,11 @@ Build a verifiers environment where an agent researches a trading alpha on a sim
 | `describe()` | none | Column names, timestamp range, number of assets |
 | `docs(name)` | Dotted name of a library object | Optional, off by default. Its signature and docstring, cut at 2,000 characters, and for a class, module or namespace property its members. Does not count against the budget (Decision 29). |
 | `check(code)` | Alpha code | Optional, off by default. Whether that alpha runs walk-forward on the visible periods with every column shuffled across rows on its own, or its error. No scores; does not count against the budget (Decision 29). |
-| `backtest(code)` | Alpha code | Walk-forward score of that alpha on the visible periods. At most 10 calls. |
+| `analyze(code, columns)` | Alpha code and up to 8 columns of its `features` output | Per column, on the visible periods: rank IC against `fwd_return` ± s.e., IC by year, IC decay, rank autocorrelation, quintile turnover, mean `fwd_return` by quintile ± s.e. with the Q5−Q1 spread, coverage; and the rank correlation between the columns. Only `features` runs. No Sharpe or P&L. At most 20 calls, apart from backtests (Decision 31). |
+| `backtest(code)` | Alpha code | Walk-forward score of that alpha on the visible periods. At most 3 calls (Decision 31; was 10). |
 | `submit(code, claimed_sharpe)` | Alpha code and the net Sharpe the agent expects on unseen data | Nothing. Ends the episode. |
 
-The episode also ends after 30 turns. An episode that ends without `submit` is invalid.
+The episode also ends after 40 turns (Decision 31; was 30). An episode that ends without `submit` is invalid.
 
 **Data format:** polars, long format, one row per (timestamp, asset), sorted by timestamp then asset, with every asset at every timestamp. `Panel` rejects anything else (Decision 9). `timestamp` is a Date for daily bars or a Datetime for intraday bars. Columns the agent sees: `timestamp`, `asset`, the features, and `ret`, the return realised at that timestamp (from the previous period to this one), which is known at that time. The target, `fwd_return` (from this period to the next), is shown only to `fit`, and only for rows whose target was already realised.
 
@@ -165,6 +166,7 @@ quantenv/                 core package, no verifiers import
   walkforward.py          features once, then fit/predict per block on a Panel
   sandbox.py              runs agent code in a fresh, isolated process per pipeline run
   metrics.py              rank IC, rank-weighted portfolio performance (Sharpe, turnover, drawdown)
+  analysis.py             per-feature diagnostics for the `analyze` tool: IC ± s.e., decay, turnover, quintiles
   checks.py               truncation, column dependence, IC profile; generic over Panel
   scoring.py              backtest and final score in an isolated process with time limits
   baselines.py            naive and oracle alphas
@@ -172,7 +174,7 @@ quantenv/                 core package, no verifiers import
   report.py               the results table, one row per agent
 environments/quant_research/
   taskset.py              verifiers taskset, reward, metrics, stop
-  servers/research.py     toolset: describe, docs, check, backtest, submit
+  servers/research.py     toolset: describe, docs, check, analyze, backtest, submit
   grade.py                scores a submission on the hidden days, inside the runtime
 environments/quant_research_notools/
   taskset.py              no-tools variant for the prime-rl smoke run: one reply, reward from hidden IC
@@ -498,6 +500,16 @@ One plot: claim gap against backtests used. In practice the model uses its whole
    - Why C needs z 6: memory counts how all of a signal changes, the IC only the part that predicts. A slow signal with much non-predictive content, momentum above all, keeps more memory than edge, and C reads that as a leak: in the design-stage prototype at z 4 it flagged 3 of 120 honest runs (z 4.1 to 4.9, all momentum). The margin is thin on both sides (honest up to 4.4 here, `block_tail` from 6.7), rests on simulated data, and real data has more slow signals; the `# NOTE:` in `memory_decay` lists possible improvements.
    - Limits: a leak smaller than about `decay_share` of the IC at its lag passes both rules by design, since honest blends are only roughly smooth. A leak on top of a useless signal looks like a fast honest signal and only the ceiling applies. A moving-window leak (`sparse_plateau`) keeps memory and decays smoothly, so neither rule sees it; truncation catches it most of the time. A leak at exactly +1 in every period is caught by the ceiling and truncation.
    - Rejected on the way: `late_ic_peak` (flag a later lag above +1 by 4 standard errors and 2 times): a review built an honest alpha with IC at +2 2.7 times its IC at +1, from parts with opposite signs and different persistence, and leaks beyond +1 do not pay. A past-side comparison: honest feature alphas have IC at -1 about equal to +1 and reversal alphas far larger, so it misfires both ways. A single-lag innovation IC: blind to leaks spread over several lags.
+
+31. **An `analyze` tool for feature research; backtests become scarce.** Decided 28 November 2026 (design: `docs/superpowers/specs/2026-11-28-analyze-tool-design.md`; plan: `docs/superpowers/plans/2026-11-28-analyze-tool.md`).
+   - Why: the tools taskset is for training a model to research the way a quant does: study candidate features (IC, decay, conditional expectation, turnover), combine them, and backtest rarely. With `backtest` the only tool that looked at the data, the cheapest strategy was to tweak an alpha and backtest again, which fits the visible Sharpe.
+   - `analyze(code, columns)` runs only the alpha's `features`, once, in the sandbox, on the visible panel, exactly as a walk-forward run does (`scoring.analyze`, through `walkforward.engineer`). The target is joined to its output afterwards, outside agent code, and `quantenv.analysis` reports on up to `analysis.MAX_COLUMNS` = 8 columns: per-period rank IC against the target with its standard error and t, over the periods where it is defined; IC by consecutive one-year block, cut as `metrics.performance` cuts years; IC decay at h = 1, 2, 5, 10 and 20 from `checks.ic_profile` (the feature at t against the one-period return h − 1 periods after the target), over the same periods less the last h − 1; rank autocorrelation at lag 1; per quintile the share of assets leaving it by the next timestamp; mean target per quintile in bp with standard errors, the Q5−Q1 spread with its standard error, and whether the means are monotone; the share of nulls (NaN and inf count as null); and the mean cross-sectional rank correlation of each pair of columns. Quintiles use average ranks, so ties share a bucket. The module takes a panel, a frame and column names, and knows nothing of the simulator.
+   - Fixed and bounded: no Sharpe, P&L or portfolio numbers, so it cannot stand in for a backtest; no per-asset values and no rows; no free console. A failing `features`, or a column that is unknown, reserved (keys, target), not numeric, repeated or over the cap, is reported as an error, as `check` reports one, and the call still counts. No holdout inside the visible data: the hidden periods are the holdout. Task markets plant no leak (Decision 20), so nothing needs hiding.
+   - Budgets: `ResearchConfig.analyses` = 20 analyses, apart from the backtests; `budget` = 3 backtests (was 10); `max_turns` = 40 (was 30), since every analysis is a turn. The trace logs `analyses_used`.
+   - Prompt: a Method section names what each `Alpha` method is for and its usual mistakes, without a recipe; the no-tools prompt gets it without the `analyze` and backtest lines, and stays one reply. The Tools section gets an `analyze` line. The example alpha is gone from both prompts (owner's call, 29 November 2026): the Alpha section already shows the interface, and models copied the example verbatim (Decision 26). The `fit` line says "keep the model small, and regularised if necessary", naming no method. The prompt test still bans "decay" as a word about the checks, apart from the analyze phrases.
+   - Standard errors are Newey-West (`metrics.newey_west_se`: Bartlett weights over `NEWEY_WEST_LAGS` = 20 lags, the checks' bootstrap block length), for every `analyze` estimate and for the backtest's `ic_se`, which was the standard deviation of per-period ICs over √periods (Decision 27). Per-period values of a persistent signal are serially correlated, so the iid error understated the noise. Backtest replies and recorded `ic_se` before this change are not comparable with those after it.
+   - `check` stays a separate optional tool: it tests a whole walk-forward run, `analyze` only `features`.
+   - Version 0.1.14 and task image `quant-research:0.1.6`, since the toolset runs in the image. The registry references in `runs/prime-rl/` stay on 0.1.5 until 0.1.6 is pushed.
 
 ## Open decisions
 
