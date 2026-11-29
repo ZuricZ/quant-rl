@@ -22,7 +22,6 @@ from quant_research.taskset import (
     ALPHA_SECTION,
     DATA_SECTION,
     EVAL_TASKS,
-    EXAMPLE,
     IMAGE,
     RESOURCES,
     Secret,
@@ -84,7 +83,6 @@ PROMPT = (
     + ALPHA_SECTION
     + POLARS_2_NOTES
     + method_section(tools=False)
-    + EXAMPLE
     + """\
 ## Answer
 

@@ -264,7 +264,7 @@ def test_prompt_rows_match_the_data(hidden, variation):
 
 def test_varied_prompts_state_the_requested_style():
     """Each request points at what the market plants or costs; "any" and
-    "combination" ask for nothing. Every task shows the same example."""
+    "combination" ask for nothing."""
     tasks = list(QuantResearchTaskset(_config()).take(5))
     # Eval task i is drawn with the i-th style.
     assert [t.market.style for t in tasks] == list(synthetic.STYLES)
@@ -275,9 +275,9 @@ def test_varied_prompts_state_the_requested_style():
             assert f"## Request\n\n{request}" in prompt
         else:
             assert "## Request" not in prompt
-        assert taskset.EXAMPLE in prompt
+        assert "## Example" not in prompt
     unvaried = next(iter(QuantResearchTaskset(_config(vary=False)))).data.prompt
-    assert taskset.EXAMPLE in unvaried and "## Request" not in unvaried
+    assert "## Request" not in unvaried
 
 
 def test_style_metrics_measure_honest_styled_replies_only():
@@ -294,42 +294,6 @@ def test_style_metrics_measure_honest_styled_replies_only():
     # An image from before style_ics: nothing to measure, still no NaN.
     old = {k: v for k, v in score.items() if k != "style_ics"}
     assert taskset.style_metrics(old, "reversal") == zero
-
-
-def test_example_fit_keeps_the_weights_through_a_constant_timestamp():
-    """Models copy the example: a timestamp where a feature is constant has
-    no rank IC (NaN), and must not turn a positive mean IC negative or
-    null."""
-    import polars as pl
-
-    from quantenv.alpha import compile_alpha
-
-    code = taskset.EXAMPLE.split("```python\n")[1].split("```")[0]
-    alpha = compile_alpha(code.replace("COLUMN", "x"))()
-    train = pl.DataFrame(
-        {
-            "timestamp": [0, 0, 0, 1, 1, 1, 2, 2, 2],
-            "fast": [1.0, 1.0, 1.0, 1.0, 2.0, 3.0, 3.0, 1.0, 2.0],
-            "slow": [1.0, 2.0, 3.0, 3.0, 2.0, 1.0, 1.0, 2.0, 3.0],
-            "fwd_return": [0.1, 0.2, 0.3, 0.1, 0.2, 0.3, 0.3, 0.1, 0.2],
-        }
-    )
-    alpha.fit(train)
-    assert alpha.weights["fast"] > 0
-    assert alpha.weights["slow"] is not None
-
-
-@pytest.mark.slow
-def test_pattern_example_runs_once_its_placeholder_is_a_column():
-    code = taskset.EXAMPLE.split("```python\n")[1].split("```")[0]
-    load = functools.partial(synthetic.visible_data, 0, SMALL_MARKET)
-    # As it stands it cannot be submitted: "COLUMN" is not a column.
-    assert "COLUMN" not in load().panel.frame.columns
-    with pytest.raises(AlphaError, match="COLUMN"):
-        scoring.backtest(code, load)
-    # With a real column it is a valid alpha, so the pattern is right.
-    performance = scoring.backtest(code.replace("COLUMN", "f00"), load)
-    assert performance.periods > 0
 
 
 def test_toolset_backtests_the_varied_market():

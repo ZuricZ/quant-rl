@@ -148,46 +148,6 @@ Python loops over rows do not.
 
 """
 
-EXAMPLE = """\
-## Example
-
-The structure only: "COLUMN" stands for a real column, so this exact code \
-fails.
-
-```python
-class MyAlpha(Alpha):
-    def features(self, df):
-        # Two smoothings of one column per asset, then ranked across assets
-        # at each timestamp so that assets are comparable.
-        return df.with_columns(
-            fast=pl.col("COLUMN").rolling_mean(5).over("asset"),
-            slow=pl.col("COLUMN").rolling_mean(50).over("asset"),
-        ).with_columns(pl.col("fast", "slow").rank().over("timestamp"))
-
-    def fit(self, train):
-        # Weight each feature by its mean rank IC: per timestamp, the
-        # Spearman correlation across assets with `fwd_return`, averaged. A
-        # timestamp where a feature is constant has no IC (NaN), so it is
-        # skipped.
-        ics = train.drop_nulls(["fast", "slow"]).select(
-            pl.corr(name, "fwd_return", method="spearman")
-            .over("timestamp")
-            .fill_nan(None)
-            .mean()
-            .fill_null(0.0)
-            .alias(name)
-            for name in ("fast", "slow")
-        )
-        self.weights = ics.row(0, named=True)
-
-    def predict(self, df):
-        score = sum(w * pl.col(name) for name, w in self.weights.items())
-        return score.rank().over("timestamp")
-```
-
-"""
-
-
 def method_section(tools: bool) -> str:
     """The prompt's Method section: what each `Alpha` method is for and
     where it usually goes wrong. Names no recipe (spec, Decision 31).
@@ -222,9 +182,8 @@ def method_section(tools: bool) -> str:
         + (check if tools else "")
         + "\n- `fit`: learn how to combine the features on the training rows. "
         "Rank the target per timestamp before fitting; outliers in raw returns "
-        "dominate a fit. Keep the model small and shrink weights (for example "
-        "a ridge, or IC-weighted features). Correlated features carry the "
-        "same signal twice.\n- `predict`: return the combined score. Rank it "
+        "dominate a fit. Keep the model small, and regularised if necessary. "
+        "Correlated features carry the same signal twice.\n- `predict`: return the combined score. Rank it "
         "per timestamp so that one asset cannot dominate, and keep nulls under "
         "the limit." + (closing if tools else "") + "\n\n"
     )
@@ -258,7 +217,6 @@ PROMPT = (
     + "{request}"
     + ALPHA_SECTION
     + method_section(tools=True)
-    + EXAMPLE
     + PORTFOLIO
     + """## Tools
 
