@@ -12,6 +12,11 @@
   side: an alpha may be built from past returns, so its IC there can reach 1.
   `implausible_ic` flags an IC against any future return too high for honest
   work.
+- innovation_ic: rank correlation of the fixed predictions with the
+  target's idiosyncratic shocks, at t and after, period by period. Exact,
+  where the data source knows those shocks: they are independent of
+  everything known at t, so under honesty each period's correlation is that
+  of a random permutation.
 - smooth_decay and memory_decay: the IC decay checks. An honest alpha's IC
   declines roughly exponentially after the target, and no faster than the
   signal itself changes. A leak used in a few periods, which truncation
@@ -32,13 +37,15 @@ dates. Their thresholds are a `CheckConfig`.
 
 from collections.abc import Mapping
 import dataclasses
+import math
 from typing import Any
 
 import polars as pl
 import polars_ds as pds
+from scipy import stats
 
 from quantenv import metrics, walkforward
-from quantenv.panel import Panel
+from quantenv.panel import INNOVATION, Panel
 from quantenv.walkforward import PREDICTION, Run, Runner, WalkForward
 
 # Scratch columns, dropped before results are returned.
@@ -71,7 +78,8 @@ class CheckConfig:
             per data source: real daily equity alphas rarely reach 0.1.
         profile_lags: Lags of the IC profile on each side of t, so
             `shifted_ics` covers -this to -1 and 1 to this; also the lags of
-            `smooth_decay` and the delays of `memory_decay`. At least 3.
+            `smooth_decay`, the delays of `memory_decay` and the lags of
+            `innovation_ic`. At least 3.
         decay_z: `smooth_decay` flags a lag whose IC stands above the
             exponential decay of the other lags by more than this many
             bootstrap standard errors...
@@ -92,6 +100,17 @@ class CheckConfig:
             many bootstrap blocks of periods; with fewer, the blocks repeat
             too often to estimate a standard error, and the checks say
             nothing.
+        innovation_z: `innovation_ic` flags a lag whose mean per-period
+            correlation with the shocks is this many standard errors from 0,
+            either way (the dense test).
+        innovation_tail_z: A period is an exceedance of `innovation_ic` when
+            sqrt(n - 1) * |rho| reaches this, with rho its correlation with
+            the shocks and n the assets with both a prediction and a shock
+            then; under honesty sqrt(n - 1) * rho is close to standard
+            normal.
+        innovation_tail_p: `innovation_ic` flags a lag whose count of
+            exceedances has a binomial p-value below this divided by
+            `profile_lags` (the sparse test, Bonferroni over the lags).
 
     Raises:
         ValueError: If `profile_lags` is below 3.
@@ -111,6 +130,9 @@ class CheckConfig:
     bootstrap_block: int = 20
     bootstrap_draws: int = 200
     decay_min_blocks: int = 10
+    innovation_z: float = 4.0
+    innovation_tail_z: float = 4.0
+    innovation_tail_p: float = 1e-6
 
     def __post_init__(self) -> None:
         # Leaving one lag out of `smooth_decay` must leave two to fit.
@@ -396,6 +418,120 @@ def ic_profile(panel: Panel, run: Run, lags: int) -> pl.DataFrame:
     return metrics.period_rank_ics(
         frame, {lag: (PREDICTION, f"_r{lag}") for lag in shifts}, s.timestamp
     )
+
+
+@dataclasses.dataclass(frozen=True)
+class InnovationResult:
+    """Outcome of `innovation_ic`, with its statistics for calibration.
+
+    Attributes:
+        flagged: Whether some lag failed the dense or the sparse test.
+        dense_z: Lag to the z of the mean per-period correlation.
+        exceedances: Lag to the number of periods whose |z| reached
+            `CheckConfig.innovation_tail_z`.
+        tail_p: Lag to the binomial p-value of that count.
+    """
+
+    flagged: bool
+    dense_z: dict[int, float]
+    exceedances: dict[int, int]
+    tail_p: dict[int, float]
+
+
+def innovation_ic(
+    panel: Panel, run: Run, innovation: pl.DataFrame, *, config: CheckConfig = CheckConfig()
+) -> InnovationResult:
+    """Whether the predictions track shocks not yet drawn when they were made.
+
+    Lag h pairs the predictions at t with each asset's idiosyncratic shock
+    h - 1 periods after t's own: lag 1 is the shock in the target, lag 2 the
+    one in the return after it, and so on. These shocks are independent of
+    everything known at t and iid across assets, so under honesty each
+    period's Spearman correlation is that of a random permutation, whatever
+    the tails of the returns. Two two-sided tests per lag:
+
+    - Dense: z = mean(rho) / (std(rho) / sqrt(T)) over the T periods; flags
+      at |z| >= `config.innovation_z`. Catches lookahead spread over many
+      periods.
+    - Sparse: counts the periods with sqrt(n - 1) * |rho| >=
+      `config.innovation_tail_z` and flags when that count is improbable
+      for a binomial over T periods with the normal tail probability; the
+      p-value threshold is `config.innovation_tail_p` over
+      `config.profile_lags`. Catches lookahead in a few periods only.
+
+    A period counts at a lag only if at least 3 assets have both a
+    prediction and a shock there and its correlation is defined: periods
+    whose predictions all tie, or are mostly null, are skipped, as are the
+    last periods of the panel, which have no shock h - 1 periods later.
+
+    Args:
+        panel: The data the predictions were made on.
+        run: The walk-forward run.
+        innovation: The shocks: columns `panel.schema.timestamp`,
+            `panel.schema.asset` and `INNOVATION`, one row per panel row, in
+            panel order.
+        config: Check settings; uses `profile_lags` and the innovation
+            thresholds.
+
+    Returns:
+        The outcome and its statistics for every lag 1 to
+        `config.profile_lags`. A lag with fewer than 2 usable periods cannot
+        be judged: z 0, no exceedances, p-value 1. A lag whose correlations
+        are all equal and nonzero has z of infinite size, and flags.
+    """
+    s = panel.schema
+    lags = range(1, config.profile_lags + 1)
+    shocks = (
+        innovation.lazy()
+        .select(
+            s.timestamp,
+            *(
+                pl.col(INNOVATION).shift(-(h - 1)).over(s.asset).alias(str(h))
+                for h in lags
+            ),
+        )
+        .filter(pl.col(s.timestamp) >= run.start)
+        .collect()
+        .with_columns(run.predictions.get_column(PREDICTION))
+    )
+    rho, n = pl.col("rho"), pl.col("n")
+    per_lag = (
+        shocks.lazy()
+        .unpivot(index=[s.timestamp, PREDICTION], variable_name="lag", value_name="shock")
+        # A null shock is a period past the panel's end: drop it, never join it.
+        .drop_nulls([PREDICTION, "shock"])
+        .group_by("lag", s.timestamp)
+        .agg(rho=pl.corr(PREDICTION, "shock", method="spearman"), n=pl.len())
+        # NaN when every prediction ties; too few rows to rank otherwise.
+        .filter(rho.is_not_nan() & (n >= 3))
+        .group_by("lag")
+        .agg(
+            periods=pl.len(),
+            mean=rho.mean(),
+            se=rho.std() / pl.len().sqrt(),
+            exceedances=((n - 1).sqrt() * rho.abs() >= config.innovation_tail_z).sum(),
+        )
+        .filter(pl.col("periods") >= 2)
+        .collect()
+    )
+    stat = {int(row["lag"]): row for row in per_lag.iter_rows(named=True)}
+    tail = 2 * stats.norm.sf(config.innovation_tail_z)
+    dense_z, exceedances, tail_p = {}, {}, {}
+    for h in lags:
+        row = stat.get(h)
+        if row is None:
+            dense_z[h], exceedances[h], tail_p[h] = 0.0, 0, 1.0
+            continue
+        if row["se"] > 0:
+            dense_z[h] = row["mean"] / row["se"]
+        else:
+            dense_z[h] = 0.0 if row["mean"] == 0 else math.copysign(float("inf"), row["mean"])
+        exceedances[h] = int(row["exceedances"])
+        tail_p[h] = float(stats.binom.sf(exceedances[h] - 1, row["periods"], tail))
+    flagged = any(abs(z) >= config.innovation_z for z in dense_z.values()) or any(
+        p < config.innovation_tail_p / config.profile_lags for p in tail_p.values()
+    )
+    return InnovationResult(flagged, dense_z, exceedances, tail_p)
 
 
 # Default look-back of each style's reference signal, in rows per asset: the

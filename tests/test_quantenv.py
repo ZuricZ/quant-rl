@@ -486,6 +486,80 @@ def test_no_suspects_means_no_dependence_flag(data):
     assert not checks.column_dependence(runner, data.panel, [], WF, seed=0)
 
 
+# The innovation check, on runs built by hand: no alpha runs.
+
+
+@pytest.fixture(scope="module")
+def innovation_data():
+    return synthetic.hidden_data(1, dataclasses.replace(SMALL, n_assets=200, n_hidden=1_000))
+
+
+def _innovation_run(data, prediction: pl.Expr) -> walkforward.Run:
+    frame = data.panel.frame.with_columns(data.innovation.get_column(INNOVATION))
+    start = data.start
+    rows = frame.filter(pl.col("timestamp") >= start)
+    return walkforward.Run(
+        start, frame, rows.select("timestamp", prediction.alias(walkforward.PREDICTION))
+    )
+
+
+def test_innovation_ic_spares_honest_predictions(innovation_data):
+    honest = [
+        c for c in innovation_data.panel.schema.features if c not in innovation_data.suspects
+    ]
+    for column in honest[:3]:
+        run = _innovation_run(innovation_data, pl.col(column))
+        assert not checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation).flagged
+
+
+def test_innovation_ic_catches_a_dense_leak(innovation_data):
+    leak = pl.col(INNOVATION) * 0.05 + pl.col(innovation_data.panel.schema.features[0])
+    run = _innovation_run(innovation_data, leak)
+    result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
+    assert result.flagged and result.dense_z[1] > 4
+
+
+def test_innovation_ic_catches_a_sparse_leak(innovation_data):
+    gate = pl.col("timestamp").hash(7) % 50 == 0  # about 2% of periods
+    honest = pl.col(innovation_data.panel.schema.features[0])
+    run = _innovation_run(innovation_data, pl.when(gate).then(pl.col(INNOVATION)).otherwise(honest))
+    result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
+    assert result.flagged and result.exceedances[1] >= 5
+    assert result.tail_p[1] < 1e-6 / checks.CheckConfig().profile_lags
+
+
+def test_innovation_ic_catches_a_later_shock(innovation_data):
+    later = pl.col(INNOVATION).shift(-1).over("asset")
+    run = _innovation_run(innovation_data, later)
+    result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
+    assert result.flagged and abs(result.dense_z[2]) > abs(result.dense_z[1])
+
+
+def test_innovation_ic_skips_constant_and_null_periods(innovation_data):
+    gate = pl.col("timestamp").hash(3) % 10 == 0
+    # Another tenth of the periods predicts only two assets.
+    sparse = (pl.col("timestamp").hash(5) % 10 == 0) & (pl.col("asset").to_physical() >= 2)
+    flat = (
+        pl.when(gate)
+        .then(pl.lit(1.0))
+        .when(sparse)
+        .then(None)
+        .otherwise(pl.col(innovation_data.panel.schema.features[0]))
+    )
+    result = checks.innovation_ic(
+        innovation_data.panel, _innovation_run(innovation_data, flat), innovation_data.innovation
+    )
+    assert not result.flagged
+    assert all(math.isfinite(z) for z in result.dense_z.values())
+
+
+def test_innovation_ic_drops_timestamps_without_a_later_shock(innovation_data):
+    run = _innovation_run(innovation_data, pl.col(innovation_data.panel.schema.features[0]))
+    result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
+    assert all(math.isfinite(z) for z in result.dense_z.values())
+    assert set(result.dense_z) == set(range(1, checks.CheckConfig().profile_lags + 1))
+
+
 # Baselines.
 
 
