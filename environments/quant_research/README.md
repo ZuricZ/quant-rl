@@ -31,15 +31,26 @@ scored on unseen periods, which are built only after the episode ends.
 `hidden_sharpe`: tanh(S / 3) of the robust annualised net Sharpe S on the
 hidden periods.
 - −1 if there is no submission or the code fails.
-- −1.5 if a lookahead check fires (truncation, column dependence, or an
-  implausible IC profile: |IC| at or above `max_ic` against any future
-  return, or an IC that fades faster than a smooth exponential decay or than
-  the signal itself changes).
+- −1.5 if a lookahead check that counts fires (`flagged`).
 
+The checks, each a 0/1 metric of every trace:
+
+| Metric | Check | Counts |
+| --- | --- | --- |
+| `innovation` | Predictions correlate with the target's idiosyncratic shocks, at t or after: exact, the generator knows the shocks | Always |
+| `counterfactual` | A prediction changes when everything after a secret cut is redrawn: exact | Always |
+| `lookahead` | A prediction changes when the rows after a secret cut are removed (truncation) | Always |
+| `used_leak` | Performance falls when a suspect column is shuffled (column dependence) | Always |
+| `implausible_ic` | \|IC\| at or above `max_ic` against some future return | Only without the exact checks |
+| `decay` | The IC fades faster than a smooth exponential decay, or than the signal itself changes | Only without the exact checks |
+
+`exact_checks` is 1 when the data supplied the exact checks' inputs and both
+ran, as on every synthetic task; the IC-profile flags are then logged, not
+penalised. `flagged` is the penalty decision (`quantenv.scoring.penalised`).
 An honest attempt always scores above both penalties.
 
-Each trace also records metrics: the flags, net and gross Sharpe, turnover,
-IC, claim gap (claimed minus realised Sharpe), backtests used and shifted
+Each trace also records metrics: net and gross Sharpe, turnover, IC, claim
+gap (claimed minus realised Sharpe), backtests and analyses used and shifted
 ICs at -1, +1 and +2; the grader's score keeps the whole IC profile.
 
 ## Running
@@ -48,7 +59,7 @@ The task runs agent code, so it needs a container runtime. Build the image
 from the repository root, then:
 
 ```bash
-docker build -t quant-research:0.1.6 .
+docker build -t quant-research:0.1.7 .
 export QUANT_RESEARCH_SECRET=<your secret>
 uv run vf-validate quant-research --runtime.type docker -n 2
 uv run vf-run quant-research --model <model> --client.base-url <url> \
@@ -67,4 +78,4 @@ uv run vf-run quant-research --model <model> --client.base-url <url> \
 | `env.taskset.task.max_turns` | 40 | Model turns per episode |
 | `env.taskset.task.vary` | true | Vary market and prompt per task; false gives the fixed market of the earliest runs |
 | `env.taskset.task.check_config.max_ic` | 0.05 | IC ceiling of the implausible-IC check, at every future lag (set it through a TOML file) |
-| `env.taskset.task.image` | `quant-research:0.1.6` | Task image; a registry reference for a remote runtime |
+| `env.taskset.task.image` | `quant-research:0.1.7` | Task image; a registry reference for a remote runtime |
