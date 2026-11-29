@@ -32,7 +32,7 @@
 
 ## Task 3: toolset and budgets
 
-- `research.py`: `BUDGET = 3`, `ANALYSES = 20`; `ResearchConfig.analyses`; `ResearchState.analyses_used` (published); `analyze` tool counts every call that runs, including failed ones; refused past its budget or after `submit`; does not touch the backtest budget.
+- `research.py`: `BACKTEST_BUDGET = 3`, `ANALYSIS_BUDGET = 20`; `ResearchConfig.analyses`; `ResearchState.analyses_used` (published); `analyze` tool counts every call that runs, including failed ones; refused past its budget or after `submit`; does not touch the backtest budget.
 - `taskset.py`: `MAX_TURNS = 40`; `analyses_used` metric; prompt Tools line for `analyze` with its budget.
 - Fast tests through the toolset with `sandbox_user=None`: budget counting, refusal after budget, refusal after submit, error counts.
 
