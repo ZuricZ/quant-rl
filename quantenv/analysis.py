@@ -6,8 +6,7 @@ against the target with a standard error, the IC by year, how the IC decays
 with the horizon, how persistent its ranking is, how often its quintiles
 turn over, the mean target per quintile (the conditional expectation), and
 its coverage; and the rank correlation between the columns. Every estimate
-comes with its standard error: the standard deviation of its per-period
-values over the square root of their number.
+comes with its standard error, Newey-West over its per-period values.
 
 Nothing here builds a portfolio, so no diagnostic is a Sharpe ratio or a
 P&L, and every output is a summary over assets: no per-asset values and no
@@ -32,6 +31,8 @@ MAX_COLUMNS = 8
 DECAY_HORIZONS = (1, 2, 5, 10, 20)
 # Cross-sectional buckets per period.
 QUANTILES = 5
+# Lags of the Newey-West standard errors, as the checks' bootstrap blocks.
+NEWEY_WEST_LAGS = 20
 _BP = 1e4
 _X, _PREV, _Q, _PREV_Q = "_x", "_prev", "_q", "_prev_q"
 
@@ -42,8 +43,8 @@ class Estimate:
 
     Attributes:
         mean: Mean of the per-period values; NaN without any.
-        se: Their standard deviation over the square root of their number;
-            NaN with fewer than two.
+        se: Newey-West standard error of the mean (see `_estimate`); NaN
+            without values.
         periods: Periods with a value.
     """
 
@@ -197,9 +198,21 @@ def _pair_correlations(
 
 
 def _estimate(values: pl.Expr) -> list[pl.Expr]:
-    """Mean, standard error and count of per-period values, nulls left out."""
+    """Mean, standard error and count of per-period values, nulls left out.
+
+    The standard error is Newey-West with Bartlett weights over
+    `NEWEY_WEST_LAGS` lags, since per-period values of a persistent feature
+    are serially correlated and the iid one would understate it.
+    """
     v = values.drop_nulls()
-    return [v.mean(), v.std() / v.count().sqrt(), v.count()]
+    d = v - v.mean()
+    n = v.count()
+    autocovariances = [
+        (1 - k / (NEWEY_WEST_LAGS + 1)) * (d * d.shift(k)).sum() / n
+        for k in range(1, NEWEY_WEST_LAGS + 1)
+    ]
+    variance = (d * d).sum() / n + 2 * pl.sum_horizontal(autocovariances)
+    return [v.mean(), (variance.clip(lower_bound=0) / n).sqrt(), n]
 
 
 def _to_estimate(mean, se, count) -> Estimate:

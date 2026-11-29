@@ -203,3 +203,16 @@ def test_short_panel_has_no_long_horizons():
     )
     (f,) = _analyze(short, ["signal"]).features
     assert math.isnan(f.decay[20]) and math.isfinite(f.decay[5])
+
+
+def test_standard_error_allows_for_serial_correlation():
+    """Values that persist for 10 periods at a time carry about a tenth of
+    the information of independent ones, so the standard error must be well
+    above the iid one."""
+    rng = np.random.default_rng(1)
+    values = pl.Series("v", np.repeat(rng.standard_normal(100), 10))
+    _, se, n = pl.select(
+        e.alias(str(i)) for i, e in enumerate(analysis._estimate(pl.lit(values)))
+    ).row(0)
+    assert n == 1000
+    assert se > 2 * values.std() / math.sqrt(n)
