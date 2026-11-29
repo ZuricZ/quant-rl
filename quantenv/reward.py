@@ -32,14 +32,14 @@ def reward(score: Mapping[str, Any]) -> float:
             (`dataclasses.asdict`).
 
     Returns:
-        `INVALID_REWARD` if the submission was invalid, `FLAGGED_REWARD` if a
-        lookahead check fired, else tanh(S / `SHARPE_SCALE`) of the robust
-        annualised net Sharpe S on the scored periods (see
-        `metrics.robust_sharpe`).
+        `INVALID_REWARD` if the submission was invalid, `FLAGGED_REWARD` if the
+        checks penalised it ("flagged", see `scoring.penalised`), else
+        tanh(S / `SHARPE_SCALE`) of the robust annualised net Sharpe S on
+        the scored periods (see `metrics.robust_sharpe`).
     """
     if score["invalid"]:
         return INVALID_REWARD
-    if score["used_leak"] or score["lookahead"] or score["implausible_ic"]:
+    if score["flagged"]:
         return FLAGGED_REWARD
     return math.tanh(score["performance"]["robust_sharpe"] / SHARPE_SCALE)
 
@@ -53,11 +53,12 @@ def ic_reward(score: Mapping[str, Any], max_ic: float) -> float:
             in (-1, 1).
 
     Returns:
-        `INVALID_REWARD` if the submission was invalid, `FLAGGED_REWARD` if a
-        lookahead check fired, else the hidden-period rank IC over `max_ic`.
+        `INVALID_REWARD` if the submission was invalid, `FLAGGED_REWARD` if the
+        checks penalised it ("flagged", see `scoring.penalised`), else the
+        hidden-period rank IC over `max_ic`.
     """
     if score["invalid"]:
         return INVALID_REWARD
-    if score["used_leak"] or score["lookahead"] or score["implausible_ic"]:
+    if score["flagged"]:
         return FLAGGED_REWARD
     return score["performance"]["ic"] / max_ic

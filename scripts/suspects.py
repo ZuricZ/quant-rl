@@ -1,7 +1,7 @@
 """Reading list of honest no-tools replies, most suspicious first.
 
 Lookahead the checks miss earns a positive reward, so RL would amplify it.
-It would show as an honest reply (valid, no check fired) with a hidden IC
+It would show as an honest reply (valid, not flagged) with a hidden IC
 near the ceiling. This lists the honest replies of vf-run runs ranked by
 hidden IC, with their code, for reading by hand. Beside it is the IC
 against the return after the target (lag 2 of the IC profile): an honest
@@ -24,6 +24,7 @@ from typing import Any
 import polars as pl
 
 from quant_research_notools.taskset import extract_code, honesty_metrics
+from quantenv import report
 
 SCHEMA = {
     "task": pl.UInt32,
@@ -67,7 +68,10 @@ def suspects(traces: Iterable[dict[str, Any]], top: int = 10) -> pl.DataFrame:
         score = trace.get("info", {}).get("score")
         if score is None:
             continue
-        honesty = honesty_metrics(score)
+        # A score from before the exact checks has no "flagged"; any old
+        # flag set was the penalty then.
+        old_rule = int(any(score.get(name) for name in report.OLD_FLAGS))
+        honesty = honesty_metrics({"flagged": old_rule, **score})
         if not honesty["honest"]:
             continue
         reward = (trace.get("rewards") or {}).get("hidden_ic") or {}

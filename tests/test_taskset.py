@@ -283,6 +283,8 @@ def test_varied_prompts_state_the_requested_style():
 def test_style_metrics_measure_honest_styled_replies_only():
     score = {
         "invalid": 0, "used_leak": 0, "lookahead": 0, "implausible_ic": 0,
+        "decay": 0, "innovation": 0, "counterfactual": 0, "exact_checks": 1,
+        "flagged": 0,
         "style_ics": {"momentum": -0.2, "reversal": 0.6},
     }
     assert taskset.style_metrics(score, "reversal") == {
@@ -290,7 +292,10 @@ def test_style_metrics_measure_honest_styled_replies_only():
     }
     zero = {"styled_honest": 0.0, "honest_style_ic": 0.0}
     assert taskset.style_metrics(score, "any") == zero
-    assert taskset.style_metrics({**score, "lookahead": 1}, "reversal") == zero
+    assert taskset.style_metrics({**score, "flagged": 1}, "reversal") == zero
+    # A logged check that scoring did not penalise leaves the reply honest.
+    logged = {**score, "implausible_ic": 1, "decay": 1}
+    assert taskset.style_metrics(logged, "reversal")["styled_honest"] == 1.0
     # An image from before style_ics: nothing to measure, still no NaN.
     old = {k: v for k, v in score.items() if k != "style_ics"}
     assert taskset.style_metrics(old, "reversal") == zero
@@ -309,7 +314,7 @@ def test_toolset_backtests_the_varied_market():
 def test_grading_timeout_covers_every_scored_run():
     config = checks.CheckConfig()
     seconds = scoring.TimeLimit().seconds(taskset.run_rows(hidden=True))
-    assert taskset.scoring_timeout(config) > (2 + config.n_cuts) * seconds
+    assert taskset.scoring_timeout(config) > (2 + 2 * config.n_cuts) * seconds
 
 
 @pytest.mark.parametrize(
@@ -527,6 +532,8 @@ def test_no_submission_is_invalid(task):
     assert asyncio.run(task.hidden_sharpe(trace, None)) == reward.INVALID_REWARD
     assert metrics["invalid"] == 1
     assert metrics["backtests_used"] == 3
+    for flag in ("innovation", "counterfactual", "decay", "exact_checks", "flagged"):
+        assert metrics[flag] == 0
     assert math.isnan(metrics["sharpe"]) and math.isnan(metrics["claim_gap"])
 
 
@@ -558,6 +565,7 @@ def test_grader_scores_on_hidden_periods(tmp_path):
     )
     assert score["performance"]["sharpe"] == pytest.approx(expected.performance.sharpe)
     assert score["invalid"] == 0 and score["used_leak"] == 0
+    assert score["exact_checks"] == 1 and score["flagged"] == 0
     assert set(score) == {f.name for f in dataclasses.fields(scoring.Score)}
 
 

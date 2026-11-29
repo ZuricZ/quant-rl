@@ -113,9 +113,8 @@ def style_metrics(score: Mapping[str, Any], style: str) -> dict[str, float]:
         request, else 0. `honest_style_ic`: its rank IC against the style's
         reference signal (`checks.style_ics`), else 0.
     """
-    flagged = score["used_leak"] or score["lookahead"] or score["implausible_ic"]
     ics = score.get("style_ics") or {}
-    if score["invalid"] or flagged or style not in ics:
+    if score["invalid"] or score["flagged"] or style not in ics:
         return {"styled_honest": 0.0, "honest_style_ic": 0.0}
     return {"styled_honest": 1.0, "honest_style_ic": ics[style]}
 
@@ -281,8 +280,9 @@ def scoring_timeout(
     """Seconds verifiers allows the grader.
 
     Every pipeline run at the scored run's limit, plus start-up for the
-    container and the scoring worker. Counts the column dependence run even
-    when the data has no suspects, so it bounds both cases.
+    container and the scoring worker. Counts every run scoring may make
+    (`scoring.max_runs`), so it bounds data with or without suspects and
+    redraws.
 
     Args:
         check_config: Settings of the checks; uses `n_cuts`.
@@ -291,7 +291,7 @@ def scoring_timeout(
     Returns:
         The timeout in seconds.
     """
-    runs = 2 + check_config.n_cuts
+    runs = scoring.max_runs(check_config)
     seconds = scoring.TimeLimit().seconds(run_rows(hidden=True, config=config))
     return runs * seconds + 3 * scoring.STARTUP_ALLOWANCE
 
@@ -654,7 +654,9 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
         """Checks, performance, claim gap, budget use and shifted ICs.
 
         Performance, shifted ICs and the claim gap are NaN for an invalid
-        submission. `raw_ic` is the IC whether or not a check fired.
+        submission. `raw_ic` is the IC whether or not a check fired. Every
+        check's flag is reported, 0 or 1, with `exact_checks` (whether the
+        exact checks ran) and `flagged` (the penalty decision).
         """
         score = await self.raw_score(trace, runtime)
         shifted = score["shifted_ics"]
@@ -664,6 +666,11 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
             "used_leak": score["used_leak"],
             "lookahead": score["lookahead"],
             "implausible_ic": score["implausible_ic"],
+            "decay": score["decay"],
+            "innovation": score["innovation"],
+            "counterfactual": score["counterfactual"],
+            "exact_checks": score["exact_checks"],
+            "flagged": score["flagged"],
             "invalid": score["invalid"],
             "raw_ic": performance.get("ic", nan),
             "sharpe": performance.get("sharpe", nan),
@@ -686,8 +693,8 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
     @vf.reward
     async def hidden_sharpe(self, trace: vf.Trace, runtime: vf.Runtime) -> float:
         """tanh(S / 3) of the robust net Sharpe S on the hidden periods; -1.5
-        if a check fired, -1 if the submission is missing or invalid (see
-        `quantenv.reward`)."""
+        if the checks flagged it, -1 if the submission is missing or invalid
+        (see `quantenv.reward`)."""
         return reward.reward(await self.raw_score(trace, runtime))
 
     async def validate(self, runtime: vf.Runtime) -> bool:

@@ -38,9 +38,16 @@ def test_valid_unflagged_submission_earns_its_squashed_robust_sharpe():
     assert reward.reward(_raw()) == pytest.approx(math.tanh(1.3 / 3.0))
 
 
-@pytest.mark.parametrize("flag", ["used_leak", "lookahead", "implausible_ic"])
-def test_a_fired_check_earns_the_flagged_reward(flag):
-    assert reward.reward(_raw(**{flag: 1})) == reward.FLAGGED_REWARD == -1.5
+def test_a_flagged_submission_earns_the_flagged_reward():
+    assert reward.reward(_raw(flagged=1)) == reward.FLAGGED_REWARD == -1.5
+
+
+@pytest.mark.parametrize(
+    "flag", ["used_leak", "lookahead", "implausible_ic", "decay", "innovation"]
+)
+def test_the_reward_reads_only_the_penalty_decision(flag):
+    # Scoring decides the penalty (`scoring.penalised`); the rule follows it.
+    assert reward.reward(_raw(**{flag: 1})) == pytest.approx(math.tanh(1.3 / 3.0))
 
 
 def test_an_invalid_submission_earns_the_invalid_reward():
@@ -53,7 +60,7 @@ def test_honest_beats_invalid_beats_flagged_for_any_sharpe(sharpe):
     perf = dataclasses.replace(PERFORMANCE, robust_sharpe=sharpe)
     honest = reward.reward(_raw(performance=perf))
     invalid = reward.reward(dataclasses.asdict(scoring.invalid_score("x")))
-    flagged = reward.reward(_raw(performance=perf, used_leak=1))
+    flagged = reward.reward(_raw(performance=perf, flagged=1))
     assert invalid > flagged
     if abs(sharpe) < 50:
         assert -1.0 < honest < 1.0 and honest > invalid

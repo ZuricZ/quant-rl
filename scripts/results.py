@@ -18,8 +18,9 @@ The claim-gap analysis groups by backtest budget, which each chunk's resolved
 vf-run config records: within a budget the model nearly always uses all of
 it, so "backtests used" adds nothing. Baselines claim one visible backtest's
 Sharpe and count as budget 1; no-tools baselines claim nothing and have no
-budget. Only honest submissions count (valid, no check
-fired); they are split into alphas with signal (|IC| above `--signal-ic`)
+budget. Only honest submissions count (valid, not flagged: the penalty
+decision, `quantenv.scoring.penalised`; traces from before the exact checks
+fall back to the rule of the time, any old flag set); they are split into alphas with signal (|IC| above `--signal-ic`)
 and without.
 
 Usage:
@@ -75,6 +76,10 @@ def episode_row(
     """
     metrics = trace.get("metrics") or {}
     rewards = trace.get("rewards") or {}
+    # Traces from before the exact checks lack their flags and "flagged",
+    # whose rule was then any of the old flags.
+    old_rule = int(any(metrics.get(name) or 0 for name in report.OLD_FLAGS))
+    flags = {name: metrics.get(name, 0) for name in report.NEW_FLAGS}
     # A reward whose scoring did not finish is recorded as null.
     reward = next((rewards[name] for name in REWARDS if rewards.get(name)), {})
     return {
@@ -83,6 +88,8 @@ def episode_row(
         "budget": budget,
         "reward": reward.get("score"),
         **{col: metrics.get(name) for col, name in METRICS.items()},
+        **flags,
+        "flagged": metrics.get("flagged", old_rule),
         "ok": trace["ok"],
         "stop": trace.get("stop_condition"),
         "error": "; ".join(e.get("message", str(e)) for e in trace.get("errors", [])),
@@ -160,7 +167,8 @@ def honest(rows: pl.DataFrame, signal_ic: float = 0.003) -> pl.DataFrame:
         and "signal".
     """
     return (
-        rows.with_columns(pl.col(report.COLUMNS).cast(pl.Float64).fill_nan(None))
+        report.with_flags(rows)
+        .with_columns(pl.col(report.COLUMNS).cast(pl.Float64).fill_nan(None))
         .filter(report.honest() & pl.col("claim_gap").is_not_null())
         .with_columns(
             model=pl.col("agent").str.replace(BUDGET_SUFFIX, ""),
@@ -304,7 +312,7 @@ def main() -> None:
         parser.error(str(e))
     if args.baselines:
         frames.append(
-            pl.read_csv(args.baselines)
+            report.with_flags(pl.read_csv(args.baselines))
             .rename({"baseline": "agent"})
             # One backtest on the main taskset, none on the no-tools one.
             .with_columns(

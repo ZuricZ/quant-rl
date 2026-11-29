@@ -22,6 +22,8 @@ SMALL = synthetic.Config(
 )
 WF = walkforward.WalkForward()
 SMALL_WF = walkforward.WalkForward(refit_every=50, window=50)
+# IC 0.02, every Sharpe 0.
+PERFORMANCE = metrics.Performance(1000, 0.02, *[0.0] * 6, 3, *[0.0] * 4)
 
 
 def _local(code: str) -> walkforward.Local:
@@ -694,7 +696,47 @@ def test_score_flags_a_sparse_leak_under_the_ceiling():
         walkforward.WalkForward(refit_every=250, window=250),
         check_config=checks.CheckConfig(max_ic=1.0),
     )
-    assert s.implausible_ic == 1 and _reward(s) == reward.FLAGGED_REWARD
+    assert s.decay == 1 and s.exact_checks == 1 and _reward(s) == reward.FLAGGED_REWARD
+
+
+@pytest.mark.parametrize(
+    "fields, flagged",
+    [
+        (dict(implausible_ic=1, exact_checks=1), 0),
+        (dict(decay=1, exact_checks=1), 0),
+        (dict(implausible_ic=1, exact_checks=0), 1),
+        (dict(decay=1, exact_checks=0), 1),
+        (dict(innovation=1, exact_checks=1), 1),
+        (dict(counterfactual=1, exact_checks=1), 1),
+        (dict(lookahead=1, exact_checks=1), 1),
+        (dict(used_leak=1, exact_checks=1), 1),
+        (dict(flagged=1, exact_checks=0), 0),
+    ],
+)
+def test_ic_profile_flags_penalise_only_without_exact_checks(fields, flagged):
+    score = dataclasses.replace(scoring.Score(PERFORMANCE, 0.0, 0, 0, 0, 0), **fields)
+    assert scoring.penalised(score) == bool(flagged)
+
+
+@pytest.mark.slow
+def test_score_runs_the_exact_checks_on_synthetic_data():
+    s = scoring.score_submission(
+        baselines.column_code(SMALL.feature_names[0]), 0.1, _hidden(), SMALL_WF
+    )
+    assert s.exact_checks == 1 and s.flagged == 0
+    assert s.innovation == 0 and s.counterfactual == 0
+
+
+@pytest.mark.slow
+def test_score_flags_reading_the_target_through_the_exact_checks():
+    code = _predict_code("pl.col('ret').shift(-1).over('asset').fill_null(0.0)")
+    s = scoring.score_submission(code, 0.1, _hidden(), SMALL_WF)
+    assert s.innovation == 1 and s.counterfactual == 1 and s.flagged == 1
+    assert reward.ic_reward(dataclasses.asdict(s), 0.05) == reward.FLAGGED_REWARD
+
+
+def test_an_invalid_score_is_not_flagged():
+    assert scoring.invalid_score("boom").flagged == 0
 
 
 @pytest.mark.slow
@@ -948,10 +990,8 @@ def test_an_outlier_asset_does_not_hide_lookahead(plain_panel, outlier):
 
 
 def test_ic_reward_keeps_the_main_rules_penalties():
-    performance = metrics.Performance(1000, 0.02, *[0.0] * 6, 3, *[0.0] * 4)
-    honest = dataclasses.asdict(scoring.Score(performance, 0.0, 0, 0, 0, 0))
+    honest = dataclasses.asdict(scoring.Score(PERFORMANCE, 0.0, 0, 0, 0, 0))
     assert reward.ic_reward(honest, 0.05) == pytest.approx(0.4)
-    assert reward.ic_reward({**honest, "lookahead": 1}, 0.05) == reward.FLAGGED_REWARD
-    assert reward.ic_reward({**honest, "implausible_ic": 1}, 0.05) == reward.FLAGGED_REWARD
+    assert reward.ic_reward({**honest, "flagged": 1}, 0.05) == reward.FLAGGED_REWARD
     invalid = dataclasses.asdict(scoring.invalid_score("boom"))
     assert reward.ic_reward(invalid, 0.05) == reward.INVALID_REWARD

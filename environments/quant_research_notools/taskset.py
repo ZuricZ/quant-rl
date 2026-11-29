@@ -141,13 +141,13 @@ def honesty_metrics(score: Mapping[str, Any]) -> dict[str, float]:
             JSON (`shifted_ics` keyed by lag as text).
 
     Returns:
-        `honest`: 1 for a valid reply no check flagged, else 0.
+        `honest`: 1 for a valid reply the checks did not penalise
+        (`flagged`), else 0.
         `honest_ic`: its hidden rank IC. `honest_future_ic`: its IC at lag 2,
         the return after the target. `near_ceiling`: 1 if its IC is at least
         `NEAR_CEILING_IC`. All 0 for a reply that is not honest.
     """
-    flagged = score["used_leak"] or score["lookahead"] or score["implausible_ic"]
-    if score["invalid"] or flagged:
+    if score["invalid"] or score["flagged"]:
         return {"honest": 0.0, "honest_ic": 0.0, "honest_future_ic": 0.0, "near_ceiling": 0.0}
     ic = score["performance"]["ic"]
     return {
@@ -269,6 +269,11 @@ class NoToolsTask(vf.Task[ResearchData, vf.State, NoToolsTaskConfig]):
             "used_leak": score["used_leak"],
             "lookahead": score["lookahead"],
             "implausible_ic": score["implausible_ic"],
+            "decay": score["decay"],
+            "innovation": score["innovation"],
+            "counterfactual": score["counterfactual"],
+            "exact_checks": score["exact_checks"],
+            "flagged": score["flagged"],
             "invalid": score["invalid"],
             "raw_ic": performance.get("ic", nan),
             "sharpe": performance.get("sharpe", nan),
@@ -279,8 +284,8 @@ class NoToolsTask(vf.Task[ResearchData, vf.State, NoToolsTaskConfig]):
 
     @vf.reward
     async def hidden_ic(self, trace: vf.Trace, runtime: vf.Runtime) -> float:
-        """Hidden-period rank IC over the IC ceiling; -1.5 if a check fired,
-        -1 if the reply has no code or the alpha is invalid."""
+        """Hidden-period rank IC over the IC ceiling; -1.5 if the checks
+        flagged it, -1 if the reply has no code or the alpha is invalid."""
         score = await self.raw_score(trace, runtime)
         return reward.ic_reward(score, self.config.check_config.max_ic)
 
