@@ -53,6 +53,7 @@ import dataclasses
 import functools
 import gzip
 import json
+import math
 import multiprocessing as mp
 import re
 import time
@@ -167,7 +168,8 @@ def grade(
 
     Args:
         runner: Runs the alpha.
-        data: The data, with its exact-check inputs if it has them.
+        data: Synthetic data: it must carry both exact-check inputs,
+            `innovation` and `redraw`.
         wf: Walk-forward settings.
         config: Check settings.
 
@@ -183,12 +185,11 @@ def grade(
             runner, panel, list(data.suspects), wf, start, base, seed=seed, config=config
         )
         lookahead = checks.truncation(runner, panel, wf, start, base, seed=seed, config=config)
-        counterfactual = data.redraw is not None and checks.counterfactual_future(
+        counterfactual = checks.counterfactual_future(
             runner, panel, data.redraw, wf, start, base, seed=seed, config=config
         )
     except AlphaError as e:
         return {"invalid": 1, "error": str(e), "seconds": time.perf_counter() - started}
-    # Synthetic data only: it has the exact-check inputs.
     innovation = checks.innovation_ic(panel, base, data.innovation, config=config)
     profile = checks.ic_profile(panel, base, config.profile_lags)
     smooth = checks.smooth_decay(profile, config, seed=seed)
@@ -196,7 +197,7 @@ def grade(
         checks.delay_profile(panel, base, config.profile_lags), config, seed=seed
     )
     shifted = checks.shifted_ics(profile)
-    future = [abs(ic) for lag, ic in shifted.items() if lag > 0 and ic == ic]
+    future = [abs(ic) for lag, ic in shifted.items() if lag > 0 and not math.isnan(ic)]
     score = scoring.Score(
         None,
         float("nan"),
@@ -207,7 +208,7 @@ def grade(
         innovation=int(innovation.flagged),
         counterfactual=int(counterfactual),
         decay=int(smooth.flagged or memory.flagged),
-        exact_checks=int(data.innovation is not None and data.redraw is not None),
+        exact_checks=1,
     )
     return {
         "invalid": 0,
@@ -556,8 +557,8 @@ def render_grid(rows: pl.DataFrame) -> str:
             "## Misses and false alarms",
             "",
             "Over every exploit (misses) and every honest alpha (false alarms) "
-            "above. Truncation and column dependence each see only one kind of "
-            "exploit, so their misses count the rest too.",
+            "above. Column dependence sees only the leaky column, so its misses "
+            "count every other family too.",
             "",
             _rate_table(valid, tuple(CHECKS)),
             "",

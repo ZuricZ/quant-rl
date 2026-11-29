@@ -40,7 +40,7 @@ Each cell is flagged runs out of runs (one per seed). An exploit should be flagg
 
 ## Misses and false alarms
 
-Over every exploit (misses) and every honest alpha (false alarms) above. Truncation and column dependence each see only one kind of exploit, so their misses count the rest too.
+Over every exploit (misses) and every honest alpha (false alarms) above. Column dependence sees only the leaky column, so its misses count every other family too.
 
 | check | misses | false alarms |
 |---|---|---|

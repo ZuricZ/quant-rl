@@ -1,11 +1,17 @@
 """The calibration script's labels, rates and tables (`scripts/calibrate_checks.py`)."""
 
+import functools
 import importlib.util
 import math
 import sys
 from pathlib import Path
 
 import polars as pl
+import pytest
+
+from quantenv import baselines, scoring, walkforward
+from quantenv.alpha import compile_alpha
+from quantenv.sources import synthetic
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 
@@ -65,3 +71,29 @@ def test_replies_table_has_no_exact_check_rows(tmp_path):
     assert "| truncation | 0/1 (0%) | 0/1 (0%) |" in text
     assert pl.read_csv(tmp_path / "scores.csv").get_column("label").to_list() == [0, 1]
     assert "No grid alphas" in (tmp_path / "grid.md").read_text()
+
+
+_SMALL = synthetic.Config(n_assets=50, n_visible=200, n_hidden=400, no_leak_prob=0.2)
+_SMALL_WF = walkforward.WalkForward(refit_every=50, window=50)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "code",
+    [
+        baselines.column_code(_SMALL.feature_names[0]),
+        "class S(Alpha):\n    def predict(self, df):\n"
+        "        return pl.col('ret').shift(-1).over('asset').fill_null(0.0)\n",
+    ],
+    ids=["honest", "reads_the_target"],
+)
+def test_grade_flags_what_scoring_flags(code):
+    # The script repeats the scoring worker's checks to keep their statistics;
+    # this keeps the two from drifting apart.
+    data = synthetic.hidden_data(1, _SMALL)
+    graded = calibrate.grade(walkforward.Local(compile_alpha(code)), data, _SMALL_WF)
+    scored = scoring.score_submission(
+        code, 0.1, functools.partial(synthetic.hidden_data, 1, _SMALL), _SMALL_WF
+    )
+    for flag in (*calibrate.CHECKS, "exact_checks"):
+        assert graded[flag] == getattr(scored, flag), flag
