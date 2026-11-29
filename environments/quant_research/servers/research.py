@@ -348,8 +348,8 @@ class ResearchToolset(vf.Toolset[ResearchConfig, ResearchState]):
 
         Args:
             code: Python source defining one subclass of `Alpha`.
-            columns: Columns of the `features` output to report, at most
-                8.
+            columns: Columns of the `features` output to report; the
+                prompt states how many one call may name.
 
         Returns:
             The diagnostics, or why the call failed. Then the number of

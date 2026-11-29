@@ -422,7 +422,9 @@ def _analyze_worker(
     data = load()
     panel = data.panel
     s = panel.schema
-    seconds = limit.seconds(panel.frame.height)
+    # The limit of a full run, as a backtest gets, so that any `features`
+    # that fits a backtest also fits an analysis.
+    seconds = limit.seconds(walkforward.run_rows(panel, WalkForward(), data.start))
     allow(seconds + STARTUP_ALLOWANCE)
     with Sandbox(code, seconds, user).session(s.timestamp) as session:
         engineered = walkforward.engineer(session, panel)

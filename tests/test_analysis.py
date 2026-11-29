@@ -183,3 +183,23 @@ def test_scoring_runs_features_in_a_worker():
         scoring.analyze(code, ["nope"], load)
     with pytest.raises(AlphaError, match="features raised"):
         scoring.analyze(code.replace("'ret'", "'nope'"), ["m"], load)
+
+
+def test_pair_correlation_skips_undefined_periods(panel):
+    warm = pl.when(
+        pl.col("timestamp") >= pl.col("timestamp").min() + dt.timedelta(days=60)
+    )
+    engineered = panel.observable.with_columns(
+        late=warm.then(pl.col("signal")), neg=-pl.col("signal")
+    )
+    out = _analyze(panel, ["late", "neg"], engineered)
+    assert out.correlations[("late", "neg")] == pytest.approx(-1.0)
+
+
+def test_short_panel_has_no_long_horizons():
+    panel = _panel()
+    short = panel.with_frame(
+        panel.frame.filter(pl.col("timestamp") < dt.date(2020, 1, 11))
+    )
+    (f,) = _analyze(short, ["signal"]).features
+    assert math.isnan(f.decay[20]) and math.isfinite(f.decay[5])

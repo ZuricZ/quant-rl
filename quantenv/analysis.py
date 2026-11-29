@@ -21,7 +21,7 @@ import math
 
 import polars as pl
 
-from quantenv import checks, metrics
+from quantenv import checks
 from quantenv.panel import Panel
 from quantenv.walkforward import PREDICTION, Run
 
@@ -172,8 +172,28 @@ def analyze(
     ).with_columns(panel.frame.get_column(s.target))
     stats = tuple(_feature(panel, frame, name, periods_per_year) for name in columns)
     pairs = {f"{a}\0{b}": (a, b) for a, b in itertools.combinations(columns, 2)}
-    means = metrics.mean_rank_ics(frame, pairs, s.timestamp) if pairs else {}
-    return Analysis(s.target, stats, {pairs[k]: v for k, v in means.items()})
+    return Analysis(s.target, stats, _pair_correlations(frame, pairs, s.timestamp))
+
+
+def _pair_correlations(
+    frame: pl.DataFrame, pairs: dict[str, tuple[str, str]], timestamp: str
+) -> dict[tuple[str, str], float]:
+    """Mean per-period Spearman correlation of each pair, over the periods
+    where it is defined, as for the IC; NaN where it never is."""
+    if not pairs:
+        return {}
+    means = (
+        frame.lazy()
+        .group_by(timestamp)
+        .agg(
+            pl.corr(a, b, method="spearman").fill_nan(None).alias(k)
+            for k, (a, b) in pairs.items()
+        )
+        .select(pl.col(list(pairs)).mean())
+        .collect()
+        .row(0, named=True)
+    )
+    return {pairs[k]: float("nan") if v is None else v for k, v in means.items()}
 
 
 def _estimate(values: pl.Expr) -> list[pl.Expr]:
@@ -304,6 +324,9 @@ def _decay(
     )
     out = {}
     for h in DECAY_HORIZONS:
+        if h - 1 >= stamps.len():
+            out[h] = float("nan")  # No period has a return that far ahead.
+            continue
         # Timestamps from this one on have no return h - 1 periods ahead.
         cut = stamps[stamps.len() - (h - 1)] if h > 1 else None
         kept = profile if cut is None else profile.filter(pl.col(ts) < cut)
