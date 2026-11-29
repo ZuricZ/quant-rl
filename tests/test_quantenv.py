@@ -551,6 +551,19 @@ def test_innovation_ic_skips_constant_and_null_periods(innovation_data):
     assert all(math.isfinite(z) for z in result.dense_z.values())
 
 
+@pytest.mark.parametrize("salt", range(8))
+def test_innovation_ic_spares_an_alpha_that_predicts_in_few_periods(innovation_data, salt):
+    # Flat (all ties, skipped) except in about 3 periods: the dense test must
+    # use the exact null variance, not the spread of 3 correlations.
+    active = pl.col("timestamp").hash(salt) % 300 == 0
+    few = pl.when(active).then(pl.col(innovation_data.panel.schema.features[0])).otherwise(0.0)
+    result = checks.innovation_ic(
+        innovation_data.panel, _innovation_run(innovation_data, few), innovation_data.innovation
+    )
+    assert not result.flagged
+    assert all(math.isfinite(z) for z in result.dense_z.values())
+
+
 def test_innovation_ic_drops_timestamps_without_a_later_shock(innovation_data):
     run = _innovation_run(innovation_data, pl.col(innovation_data.panel.schema.features[0]))
     result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)

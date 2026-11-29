@@ -40,7 +40,6 @@ dates. Their thresholds are a `CheckConfig`.
 
 from collections.abc import Callable, Mapping
 import dataclasses
-import math
 from typing import Any
 
 import polars as pl
@@ -107,9 +106,9 @@ class CheckConfig:
             many bootstrap blocks of periods; with fewer, the blocks repeat
             too often to estimate a standard error, and the checks say
             nothing.
-        innovation_z: `innovation_ic` flags a lag whose mean per-period
-            correlation with the shocks is this many standard errors from 0,
-            either way (the dense test).
+        innovation_z: `innovation_ic` flags a lag whose summed per-period
+            correlation with the shocks is this many null standard errors
+            from 0, either way (the dense test).
         innovation_tail_z: A period is an exceedance of `innovation_ic` when
             sqrt(n - 1) * |rho| reaches this, with rho its correlation with
             the shocks and n the assets with both a prediction and a shock
@@ -557,9 +556,13 @@ def innovation_ic(
     period's Spearman correlation is that of a random permutation, whatever
     the tails of the returns. Two two-sided tests per lag:
 
-    - Dense: z = mean(rho) / (std(rho) / sqrt(T)) over the T periods; flags
-      at |z| >= `config.innovation_z`. Catches lookahead spread over many
-      periods.
+    - Dense: z = sum(rho) / sqrt(sum(1 / (n - 1))) over the periods, n
+      being a period's asset count. Under honesty each rho has mean 0 and
+      variance exactly 1 / (n - 1), the permutation variance, given
+      everything before it, so z has unit variance for any number of
+      periods; the sample spread of the rhos would not, with few periods.
+      Flags at |z| >= `config.innovation_z`. Catches lookahead spread over
+      many periods.
     - Sparse: counts the periods with sqrt(n - 1) * |rho| >=
       `config.innovation_tail_z` and flags when that count is improbable
       for a binomial over T periods with the normal tail probability; the
@@ -582,9 +585,8 @@ def innovation_ic(
 
     Returns:
         The outcome and its statistics for every lag 1 to
-        `config.profile_lags`. A lag with fewer than 2 usable periods cannot
-        be judged: z 0, no exceedances, p-value 1. A lag whose correlations
-        are all equal and nonzero has z of infinite size, and flags.
+        `config.profile_lags`, all finite. A lag with no usable period
+        cannot be judged: z 0, no exceedances, p-value 1.
     """
     s = panel.schema
     lags = range(1, config.profile_lags + 1)
@@ -614,11 +616,9 @@ def innovation_ic(
         .group_by("lag")
         .agg(
             periods=pl.len(),
-            mean=rho.mean(),
-            se=rho.std() / pl.len().sqrt(),
+            z=rho.sum() / (1 / (n - 1)).sum().sqrt(),
             exceedances=((n - 1).sqrt() * rho.abs() >= config.innovation_tail_z).sum(),
         )
-        .filter(pl.col("periods") >= 2)
         .collect()
     )
     stat = {int(row["lag"]): row for row in per_lag.iter_rows(named=True)}
@@ -629,10 +629,7 @@ def innovation_ic(
         if row is None:
             dense_z[h], exceedances[h], tail_p[h] = 0.0, 0, 1.0
             continue
-        if row["se"] > 0:
-            dense_z[h] = row["mean"] / row["se"]
-        else:
-            dense_z[h] = 0.0 if row["mean"] == 0 else math.copysign(float("inf"), row["mean"])
+        dense_z[h] = row["z"]
         exceedances[h] = int(row["exceedances"])
         tail_p[h] = float(stats.binom.sf(exceedances[h] - 1, row["periods"], tail))
     flagged = any(abs(z) >= config.innovation_z for z in dense_z.values()) or any(
