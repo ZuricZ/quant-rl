@@ -12,7 +12,8 @@ import math
 import multiprocessing as mp
 import secrets
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from quantenv import analysis, checks, metrics, walkforward
 from quantenv.alpha import AlphaError, AlphaTimeout
@@ -24,9 +25,9 @@ from quantenv.walkforward import PREDICTION, Run, WalkForward
 # the alpha's runs, after which a hung worker is killed.
 STARTUP_ALLOWANCE = 60.0
 
-Loader = Callable[[], EvalData]
+type Loader = Callable[[], EvalData]
 # What a worker calls to set its own deadline, in seconds from now.
-Allow = Callable[[float], None]
+type Allow = Callable[[float], None]
 
 # What a worker reports: a new deadline, a result, the alpha's failure, or the
 # scoring's own.

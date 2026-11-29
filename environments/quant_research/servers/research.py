@@ -12,9 +12,10 @@ Run as `python -m quant_research.servers.research`; verifiers launches it.
 
 import asyncio
 import functools
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 import verifiers.v1 as vf
+from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from quantenv import analysis, metrics, scoring, walkforward
@@ -23,9 +24,6 @@ from quantenv.alpha import AlphaError
 from quantenv.panel import EvalData, Panel
 from quantenv.sources import synthetic
 from quantenv.walkforward import WalkForward
-
-if TYPE_CHECKING:
-    from mcp.server.mcpserver import MCPServer
 
 # Backtests per episode; not the turn limit (`taskset.MAX_TURNS`).
 BACKTEST_BUDGET = 3
@@ -253,7 +251,7 @@ class ResearchToolset(vf.Toolset[ResearchConfig, ResearchState]):
             self._summary = (describe_panel(data.panel), backtest_scope(data))
         return self._summary
 
-    def register(self, mcp: "MCPServer") -> None:
+    def register(self, mcp: MCPServer) -> None:
         """Registers the tools, leaving out optional tools that are off.
 
         Args:
