@@ -65,8 +65,9 @@ class CheckConfig:
     for the measurements behind the defaults.
 
     Attributes:
-        n_cuts: Truncation cuts; each costs one pipeline run.
-        rank_noise: Truncation forgives a changed rank as floating-point
+        n_cuts: Cuts of `truncation`, and separately of
+            `counterfactual_future`; each costs one pipeline run.
+        rank_noise: Both forgive a changed rank as floating-point
             noise when the rank moved by at most 1 and the value by at most
             this times (|a| + |b| + the period's median absolute deviation);
             see `same_period_ranks`. 0 for exact ranks.
