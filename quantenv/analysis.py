@@ -20,7 +20,7 @@ import math
 
 import polars as pl
 
-from quantenv import checks
+from quantenv import checks, metrics
 from quantenv.panel import Panel
 from quantenv.walkforward import PREDICTION, Run
 
@@ -31,8 +31,6 @@ MAX_COLUMNS = 8
 DECAY_HORIZONS = (1, 2, 5, 10, 20)
 # Cross-sectional buckets per period.
 QUANTILES = 5
-# Lags of the Newey-West standard errors, as the checks' bootstrap blocks.
-NEWEY_WEST_LAGS = 20
 _BP = 1e4
 _X, _PREV, _Q, _PREV_Q = "_x", "_prev", "_q", "_prev_q"
 
@@ -43,7 +41,7 @@ class Estimate:
 
     Attributes:
         mean: Mean of the per-period values; NaN without any.
-        se: Newey-West standard error of the mean (see `_estimate`); NaN
+        se: Newey-West standard error of the mean (`metrics.newey_west_se`); NaN
             without values.
         periods: Periods with a value.
     """
@@ -198,21 +196,10 @@ def _pair_correlations(
 
 
 def _estimate(values: pl.Expr) -> list[pl.Expr]:
-    """Mean, standard error and count of per-period values, nulls left out.
-
-    The standard error is Newey-West with Bartlett weights over
-    `NEWEY_WEST_LAGS` lags, since per-period values of a persistent feature
-    are serially correlated and the iid one would understate it.
-    """
+    """Mean, Newey-West standard error and count of per-period values, nulls
+    left out (`metrics.newey_west_se`)."""
     v = values.drop_nulls()
-    d = v - v.mean()
-    n = v.count()
-    autocovariances = [
-        (1 - k / (NEWEY_WEST_LAGS + 1)) * (d * d.shift(k)).sum() / n
-        for k in range(1, NEWEY_WEST_LAGS + 1)
-    ]
-    variance = (d * d).sum() / n + 2 * pl.sum_horizontal(autocovariances)
-    return [v.mean(), (variance.clip(lower_bound=0) / n).sqrt(), n]
+    return [v.mean(), metrics.newey_west_se(v), v.count()]
 
 
 def _to_estimate(mean, se, count) -> Estimate:
