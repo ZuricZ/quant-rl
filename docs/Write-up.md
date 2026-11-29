@@ -9,7 +9,7 @@ An agent gets a simulated panel (200 assets, 2,000 visible days, 20
 anonymous features, 3 to 4 of them with a planted rank IC of 0.01 to 0.018).
 It writes an alpha in Python (polars), tests it with up to N walk-forward
 backtests, and submits it with the net Sharpe it expects on unseen data. The
-alpha is then scored walk-forward on the 10,000 days that follow, which never
+alpha is then scored walk-forward on the 5,000 days (`synthetic.N_HIDDEN`) that follow, which never
 existed while the agent ran. Reward is tanh(S / 3) of the robust net Sharpe
 S after 2 bp costs: −1 for a missing or failing submission, −1.5 when a
 lookahead check fires. The checks are generic (truncation at 8 secret cut

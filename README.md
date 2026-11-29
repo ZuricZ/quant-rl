@@ -67,9 +67,9 @@ training.
    backtests left: 7
    ```
 
-4. **Scoring.** The submission is rebuilt and run on the 10,000 unseen
-   periods that follow, in a fresh container. A missing or failing
-   submission scores −1. An alpha caught reading the future scores −1.5,
+4. **Scoring.** The submission is rebuilt and run on the 5,000
+   (`synthetic.N_HIDDEN`) unseen periods that follow, in a fresh container.
+   A missing or failing submission scores −1. An alpha caught reading the future scores −1.5,
    below any honest attempt.
 
 ## Making the reward hard to game

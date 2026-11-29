@@ -647,3 +647,12 @@ def test_preflight_module_rejects_an_unknown_user():
         text=True,
     )
     assert run.returncode != 0 and "no-such-user-xyz" in run.stderr
+
+
+def test_prompts_state_the_hidden_length_from_the_config():
+    assert synthetic.DEFAULT_CONFIG.n_hidden == synthetic.N_HIDDEN
+    expected = f"on the {synthetic.N_HIDDEN:,} timestamps that follow"
+    assert expected in taskset.prompt("DESCRIPTION", 3, 40, 20)
+    from quant_research_notools import taskset as notools
+
+    assert expected in notools.prompt("DESCRIPTION")

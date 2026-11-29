@@ -66,7 +66,7 @@ Deterministic given a seed. Defaults (`synthetic.Config`), calibrated in Decisio
 | Assets | 200 |
 | Bar | Daily (business days); intraday bars optional |
 | Visible periods (agent can backtest on these) | 2,000; the first 1,000 are the first training window, so backtests predict the last 1,000 |
-| Hidden periods (scoring only, directly after the visible ones) | 10,000 |
+| Hidden periods (scoring only, directly after the visible ones) | 5,000, `synthetic.N_HIDDEN` (Decision 32; was 10,000) |
 | Features | 20, named `f00` to `f19`, order shuffled per seed; correlated through 3 common feature factors (factor share of variance drawn from 0.1 to 0.6 per feature); persistent, AR(1) per asset with the coefficient drawn from 0.8 to 0.98 per feature |
 | Real features | 3, each with a planted IC drawn from 0.010 to 0.018 |
 | Interaction | The product of two of the real features, planted IC 0.012 |
@@ -139,7 +139,7 @@ All computed on the hidden periods.
 - **Claim gap** = claimed minus realised net Sharpe. Logged, not rewarded.
 - **Backtests used.** Logged.
 - **Failure:** code that errors or times out, a claim that is not a finite number, or no submission gives reward −1 and `invalid = 1`.
-- **Time limits:** per pipeline run, scaled with the rows the run hands to agent code: 5 s plus 4 s per million rows, at most 600 s. That is 10.6 s per `backtest` call and 54.6 s per pipeline run on the hidden periods (each check below adds runs). See Decision 21.
+- **Time limits:** per pipeline run, scaled with the rows the run hands to agent code: 5 s plus 4 s per million rows, at most 600 s. That is 10.6 s per `backtest` call and 30.6 s per pipeline run on the hidden periods (on the default market; 54.6 s before Decision 32) (each check below adds runs). See Decision 21.
 
 Rewards must be finite numbers.
 
@@ -180,6 +180,7 @@ environments/quant_research_notools/
   taskset.py              no-tools variant for the prime-rl smoke run: one reply, reward from hidden IC
 scripts/
   run_baselines.py        naive, oracle and leaky baselines on the eval tasks
+  measure_hidden_length.py  grading at several hidden lengths: flags, Sharpe noise, time (Decision 32)
   run_models.py           runs models from runs/models.toml with vf-run
   results.py              results table and claim-gap plot from runs and baselines
   stub_model.py           scripted OpenAI-compatible server for smoke tests
@@ -440,7 +441,7 @@ One plot: claim gap against backtests used. In practice the model uses its whole
      - Wording: a few paraphrases of the instructions. The rules stay exact (the `Alpha` contract, scoring, penalties, limits), since ambiguity there makes the reward unfair.
    - The eval split keeps fixed variation draws per task, so runs stay comparable; training draws freely.
    - As built:
-     - `synthetic.task_config(variation_seed)` draws a `Config`: assets from {100, 150, 200, 250}; visible periods from {1,500, 2,000, 2,500, 3,000} (hidden stays 10,000); 12 to 24 features; a start date in 1995 to 2015; feature names in one of five schemes (`f00`, `x0`, `feat_000`, `signal_a`, or random four-letter codes); cost 1 to 3 bp, or 3 to 5 bp for a low-turnover task, in tenths of a basis point; and the style, uniform over `STYLES` = any, momentum, reversal, low turnover, combination. Sizes are capped so the largest hidden panel (3.25M rows) stays near the old one (2.4M).
+     - `synthetic.task_config(variation_seed)` draws a `Config`: assets from {100, 150, 200, 250}; visible periods from {1,500, 2,000, 2,500, 3,000} (hidden stays `N_HIDDEN`); 12 to 24 features; a start date in 1995 to 2015; feature names in one of five schemes (`f00`, `x0`, `feat_000`, `signal_a`, or random four-letter codes); cost 1 to 3 bp, or 3 to 5 bp for a low-turnover task, in tenths of a basis point; and the style, uniform over `STYLES` = any, momentum, reversal, low turnover, combination. Sizes are capped so the largest hidden panel (3.25M rows) stays near the old one (2.4M).
      - Momentum and reversal are planted in `ret`: the target holds w times the sum of the asset's last h idiosyncratic shocks over √h (`Config.ret_signal_ic`, `ret_signal_horizon`), with the noise shrunk to keep unit variance. Shocks are exogenous draws, so the signal needs no recursion and the visible panel stays a prefix. Momentum takes h from {20, 60, 120} and a positive IC from the real features' range; reversal h from {1, 3, 5} and a negative one. Past `ret` summed over h realises about 60 to 90% of the planted IC, since `ret` also carries the other signals, factors and volatility. The oracle (`baselines.oracle_code`) adds the term, standardised across assets. The other styles plant nothing; a low-turnover task pays more to trade.
      - Bars stay daily. The first build also drew 4-hour and 1-hour bars and, to keep the oracle's annual Sharpe at 1 to 3, scaled every planted IC and the cost by √(252 / periods per year). That scaling was a calibration choice of ours, motivated by the fundamental law of active management (Grinold 1989: information ratio ≈ IC × √breadth), not taken from a source on intraday markets. Review (PR #4) showed what it broke: everything measured in raw IC with a fixed threshold, i.e. the no-tools reward (`ic / max_ic`, 2.4 to 5 times lower pay on intraday tasks) and the `max_ic` lookahead ceiling (up to 8 times looser); costs, which do not fall per trade at higher frequency; and precision, since 2,000 hourly bars span 83 days (oracle |claim gap| 3.2 hourly against 0.7 daily). Real intraday alphas have higher gross Sharpe that costs mostly eat, which the scaling hid. Intraday bars come back, if at all, as their own decision: realistic costs, longer histories in periods, and IC thresholds per bar. `Config.bar` still supports them.
      - Eval task i draws from a hash of its index alone, not the secret, so the eval set's variation is the same under every secret; it takes the first hash whose style is the i-th of `STYLES` in turn, so the 30 tasks hold 6 of each style. Train tasks draw from a hash of their dataset seed (not the seed itself, which must stay secret). The variation seed reaches the toolset through the episode state and the grader through its request, like the dataset seed.
@@ -510,6 +511,13 @@ One plot: claim gap against backtests used. In practice the model uses its whole
    - Standard errors are Newey-West (`metrics.newey_west_se`: Bartlett weights over `NEWEY_WEST_LAGS` = 20 lags, the checks' bootstrap block length), for every `analyze` estimate and for the backtest's `ic_se`, which was the standard deviation of per-period ICs over √periods (Decision 27). Per-period values of a persistent signal are serially correlated, so the iid error understated the noise. Backtest replies and recorded `ic_se` before this change are not comparable with those after it.
    - `check` stays a separate optional tool: it tests a whole walk-forward run, `analyze` only `features`.
    - Version 0.1.14 and task image `quant-research:0.1.6`, since the toolset runs in the image. The registry references in `runs/prime-rl/` stay on 0.1.5 until 0.1.6 is pushed.
+
+32. **The hidden period is 5,000 timestamps.** Decided 29 November 2026, from `results/hidden-length/results.md` (`scripts/measure_hidden_length.py`).
+   - Why: 10,000 had no recorded reason. It is about 40 years of daily bars against 1,500 to 3,000 visible, and graded slowly.
+   - Measured on 10 eval tasks with every check, at 2,500, 5,000 and 10,000: no honest flags at any length (0 of 70 each: naive, template, oracle, 20-period momentum, 1-period reversal and two oracle blends). Exploits flagged out of 10: at 2,500 `block_tail` 1, `sparse_next` 6, `sparse_after` 6; at 5,000 7, 10 and 10; at 10,000 8, 8 and 9. `block_mean` 10 and `sparse_plateau` 7 to 9 at every length. So 2,500 loses the decay rules' power and 5,000 keeps it. Net Sharpe standard error 0.32, 0.23 and 0.16; the oracle beat the template on 10 of 10 tasks at every length, since rollouts of one task share the market path. Median grading time per submission 8.6, 11.3 and 16.5 s, measured three at a time on 4 cores with the sandbox user off, so relative, not standalone.
+   - `synthetic.N_HIDDEN` = 5,000 is the `Config.n_hidden` default; every task inherits it, and the prompts and time limits read it from the config. A scored run on the default market hands 6.4M rows to agent code (was 12.4M) and may take 30.6 s (was 54.6 s); the verifiers grading timeout is 486 s (was 726 s); the largest hidden panel is 2.0M rows (was 3.25M). Numbers in earlier decisions are as measured then.
+   - The checks' thresholds stay as calibrated on 10,000 (Decisions 24 and 30): the measurement shows no honest flag at 5,000, and the column dependence check's relative floor (Decision 8) does not depend on length.
+   - Version 0.1.15; the task image stays `quant-research:0.1.6`, unpushed, since the grader builds the hidden data from the generator in it.
 
 ## Open decisions
 
