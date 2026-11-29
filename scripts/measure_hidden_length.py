@@ -30,6 +30,8 @@ import time
 
 import polars as pl
 
+# The exploit builders of the decay-check calibration, private to that script:
+# rename them there and this breaks.
 from measure_decay_checks import AFTER, NEXT, PAST_RETURN, PLATEAU, _block_tail, _gated, _predict
 from quantenv import baselines, reward, scoring
 from quantenv.sources import synthetic

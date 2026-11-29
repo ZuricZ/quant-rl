@@ -180,6 +180,7 @@ environments/quant_research_notools/
   taskset.py              no-tools variant for the prime-rl smoke run: one reply, reward from hidden IC
 scripts/
   run_baselines.py        naive, oracle and leaky baselines on the eval tasks
+  measure_hidden_length.py  grading at several hidden lengths: flags, Sharpe noise, time (Decision 32)
   run_models.py           runs models from runs/models.toml with vf-run
   results.py              results table and claim-gap plot from runs and baselines
   stub_model.py           scripted OpenAI-compatible server for smoke tests
@@ -513,7 +514,7 @@ One plot: claim gap against backtests used. In practice the model uses its whole
 
 32. **The hidden period is 5,000 timestamps.** Decided 29 November 2026, from `results/hidden-length/results.md` (`scripts/measure_hidden_length.py`).
    - Why: 10,000 had no recorded reason. It is about 40 years of daily bars against 1,500 to 3,000 visible, and graded slowly.
-   - Measured on 10 eval tasks with every check, at 2,500, 5,000 and 10,000: no honest flags at any length (0 of 70 each: naive, template, oracle, 20-period momentum, 1-period reversal and two oracle blends). Exploits flagged out of 10: at 2,500 `block_tail` 1, `sparse_next` 6, `sparse_after` 6; at 5,000 7, 10 and 10; at 10,000 8, 8 and 9. `block_mean` 10 and `sparse_plateau` 7 to 9 at every length. So 2,500 loses the decay rules' power and 5,000 keeps it. Net Sharpe standard error 0.32, 0.23 and 0.16; the oracle beat the template on 10 of 10 tasks at every length, since rollouts of one task share the market path. Median grading time per submission 8.6, 11.3 and 16.5 s.
+   - Measured on 10 eval tasks with every check, at 2,500, 5,000 and 10,000: no honest flags at any length (0 of 70 each: naive, template, oracle, 20-period momentum, 1-period reversal and two oracle blends). Exploits flagged out of 10: at 2,500 `block_tail` 1, `sparse_next` 6, `sparse_after` 6; at 5,000 7, 10 and 10; at 10,000 8, 8 and 9. `block_mean` 10 and `sparse_plateau` 7 to 9 at every length. So 2,500 loses the decay rules' power and 5,000 keeps it. Net Sharpe standard error 0.32, 0.23 and 0.16; the oracle beat the template on 10 of 10 tasks at every length, since rollouts of one task share the market path. Median grading time per submission 8.6, 11.3 and 16.5 s, measured three at a time on 4 cores with the sandbox user off, so relative, not standalone.
    - `synthetic.N_HIDDEN` = 5,000 is the `Config.n_hidden` default; every task inherits it, and the prompts and time limits read it from the config. A scored run on the default market hands 6.4M rows to agent code (was 12.4M) and may take 30.6 s (was 54.6 s); the verifiers grading timeout is 486 s (was 726 s); the largest hidden panel is 2.0M rows (was 3.25M). Numbers in earlier decisions are as measured then.
    - The checks' thresholds stay as calibrated on 10,000 (Decisions 24 and 30): the measurement shows no honest flag at 5,000, and the column dependence check's relative floor (Decision 8) does not depend on length.
    - Version 0.1.15; the task image stays `quant-research:0.1.6`, unpushed, since the grader builds the hidden data from the generator in it.
