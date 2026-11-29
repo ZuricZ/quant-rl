@@ -1,11 +1,11 @@
-"""The research toolset: describe, docs, check, backtest and submit, served
-over MCP.
+"""The research toolset: describe, docs, check, analyze, backtest and
+submit, served over MCP.
 
 The server runs colocated with the harness, inside the rollout's container,
 and only ever builds the visible periods of the task's dataset. Each backtest
 rebuilds them in a fresh scoring worker, which runs the agent's code in
 `quantenv.sandbox` as the unprivileged sandbox user; so does each check, on
-a scrambled copy.
+a scrambled copy, and each analysis, which runs only `features`.
 
 Run as `python -m quant_research.servers.research`; verifiers launches it.
 """
@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Literal
 import verifiers.v1 as vf
 from pydantic import Field
 
+from quantenv import analysis, metrics, scoring, walkforward
 from quantenv import docs as libdocs
-from quantenv import metrics, scoring, walkforward
 from quantenv.alpha import AlphaError
 from quantenv.panel import EvalData, Panel
 from quantenv.sources import synthetic
@@ -27,7 +27,10 @@ from quantenv.walkforward import WalkForward
 if TYPE_CHECKING:
     from mcp.server.mcpserver import MCPServer
 
-BUDGET = 10
+# Backtests per episode; not the turn limit (`taskset.MAX_TURNS`).
+BACKTEST_BUDGET = 3
+# Analyses per episode, apart from the backtests: research is cheap.
+ANALYSIS_BUDGET = 20
 SANDBOX_USER = "nobody"
 # The libraries the alpha may use, by the names a `docs` lookup may start
 # with: the prompt's aliases and the import names.
@@ -69,6 +72,7 @@ class ResearchState(vf.State):
         variation: The task's variation seed as hex
             (`synthetic.variation_seed`), or "" for the default market.
         backtests_used: Backtest calls that ran; refused calls do not count.
+        analyses_used: Analyze calls that ran; refused calls do not count.
         submitted: Whether `submit` has run.
         code: The submitted alpha code.
         claimed_sharpe: The submitted claim of the net Sharpe on unseen data.
@@ -77,13 +81,20 @@ class ResearchState(vf.State):
     seed: str = ""
     variation: str = ""
     backtests_used: int = 0
+    analyses_used: int = 0
     submitted: bool = False
     code: str = ""
     claimed_sharpe: float | None = None
 
 
 # What the toolset records; it only reads the seed and the variation.
-_EPISODE_FIELDS = ("backtests_used", "submitted", "code", "claimed_sharpe")
+_EPISODE_FIELDS = (
+    "backtests_used",
+    "analyses_used",
+    "submitted",
+    "code",
+    "claimed_sharpe",
+)
 
 
 class ResearchConfig(vf.ToolsetConfig):
@@ -92,6 +103,7 @@ class ResearchConfig(vf.ToolsetConfig):
     Attributes:
         colocated: Serve the tools inside the harness's runtime.
         budget: Backtest calls allowed per episode.
+        analyses: Analyze calls allowed per episode, apart from `budget`.
         sandbox_user: User that runs the agent's code, in backtests and in
             the final score. Every process of this user is killed after each
             pipeline run, so it must not be used for anything else. None runs
@@ -105,7 +117,8 @@ class ResearchConfig(vf.ToolsetConfig):
     """
 
     colocated: bool = True
-    budget: int = Field(BUDGET, ge=0)
+    budget: int = Field(BACKTEST_BUDGET, ge=0)
+    analyses: int = Field(ANALYSIS_BUDGET, ge=0)
     sandbox_user: str | None = SANDBOX_USER
     docs: bool = False
     check: bool = False
@@ -132,7 +145,9 @@ def describe_panel(panel: Panel) -> str:
     s = panel.schema
     stamps = panel.timestamps
     n_assets = panel.frame.get_column(s.asset).n_unique()
-    names = [c for c in panel.observable.columns if c not in (s.timestamp, s.asset, s.ret)]
+    names = [
+        c for c in panel.observable.columns if c not in (s.timestamp, s.asset, s.ret)
+    ]
     return (
         f"{n_assets} assets over {stamps.len():,} timestamps, {stamps.first()} "
         f"to {stamps.last()}. Columns: `{s.timestamp}`, `{s.asset}`, `{s.ret}` "
@@ -316,6 +331,55 @@ class ResearchToolset(vf.Toolset[ResearchConfig, ResearchState]):
         except AlphaError as e:
             return f"error: {e}"
         return "ok: the alpha ran on every block"
+
+    @vf.tool
+    async def analyze(self, code: str, columns: list[str]) -> str:
+        """Reports research diagnostics of columns that alpha code's
+        `features` makes, on the visible periods. Only `features` runs.
+
+        Per column: rank IC against `fwd_return` with its standard error, IC
+        by year, IC decay over horizons, rank autocorrelation, quintile
+        turnover, mean `fwd_return` by quintile, and the share of nulls;
+        then the rank correlation between the columns. No Sharpe, P&L or
+        portfolio numbers.
+
+        Does not use a backtest. Each call counts against the analysis
+        budget, including calls whose code or columns fail. Calls past that
+        budget or after `submit` are refused.
+
+        Args:
+            code: Python source defining one subclass of `Alpha`.
+            columns: Columns of the `features` output to report; the
+                prompt states how many one call may name.
+
+        Returns:
+            The diagnostics, or why the call failed. Then the number of
+            analyses left.
+
+        Raises:
+            ValueError: If the call is refused.
+        """
+        episode = self._episode
+        if episode.submitted:
+            raise ValueError("refused: the alpha is already submitted")
+        if episode.analyses_used >= self.config.analyses:
+            raise ValueError(f"refused: all {self.config.analyses} analyses are used")
+        episode.analyses_used += 1
+        left = self.config.analyses - episode.analyses_used
+        try:
+            async with self._running:
+                result = await asyncio.to_thread(
+                    scoring.analyze,
+                    code,
+                    columns,
+                    self._visible(),
+                    user=self.config.sandbox_user,
+                )
+        except AlphaError as e:
+            return f"error: {e}\nanalyses left: {left}"
+        finally:
+            self._publish()
+        return f"{analysis.format_report(result)}\nanalyses left: {left}"
 
     @vf.tool
     async def backtest(self, code: str) -> str:

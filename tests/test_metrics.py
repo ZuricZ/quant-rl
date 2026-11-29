@@ -115,7 +115,15 @@ def test_standard_errors_of_ic_and_sharpe():
     assert perf.periods == 3
     ics = [0.5, 0.5, 1.0]
     assert perf.ic == pytest.approx(statistics.mean(ics))
-    assert perf.ic_se == pytest.approx(statistics.stdev(ics) / math.sqrt(3))
+    # Newey-West: variance plus Bartlett-weighted autocovariances.
+    mean = statistics.mean(ics)
+    d = [v - mean for v in ics]
+    lags = metrics.NEWEY_WEST_LAGS
+    variance = sum(v * v for v in d) / 3 + 2 * sum(
+        (1 - k / (lags + 1)) * sum(d[i] * d[i - k] for i in range(k, 3)) / 3
+        for k in (1, 2)
+    )
+    assert perf.ic_se == pytest.approx(math.sqrt(variance / 3))
     per_period = perf.sharpe / math.sqrt(252)
     expected = math.sqrt(252 * (1 + per_period**2 / 2) / 3)
     assert perf.sharpe_se == pytest.approx(expected)

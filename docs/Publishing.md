@@ -18,5 +18,5 @@ Prime builds the task image remotely from the Dockerfile, so push it again
 after any change to the code the grader runs, and bump its tag:
 
 ```bash
-prime images push quant-research:0.1.5 --context .
+prime images push quant-research:0.1.6 --context .
 ```
