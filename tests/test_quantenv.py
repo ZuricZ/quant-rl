@@ -558,6 +558,56 @@ def test_innovation_ic_drops_timestamps_without_a_later_shock(innovation_data):
     assert set(result.dense_z) == set(range(1, checks.CheckConfig().profile_lags + 1))
 
 
+# The counterfactual check: alphas run on redrawn futures.
+
+
+@pytest.fixture(scope="module")
+def redraw_data():
+    return synthetic.hidden_data(1, SMALL)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("body, caught", [
+    ("pl.col('f00')", False),
+    ("pl.col('ret').shift(-1).over('asset')", True),  # reads the target
+    # Whole-sample statistics. Per asset: a global (x - mean) / std keeps every
+    # period's ranks, so no rank comparison could see it, nor need to.
+    ("pl.col('f00') - pl.col('f00').mean().over('asset')", True),
+])
+def test_counterfactual_future(body, caught, redraw_data):
+    assert "f00" not in redraw_data.suspects
+    code = (
+        "class S(Alpha):\n    def features(self, df):\n"
+        f"        return df.with_columns(x={body})\n"
+        "    def predict(self, df):\n        return pl.col('x')\n"
+    )
+    runner = _local(code)
+    assert checks.counterfactual_future(
+        runner, redraw_data.panel, redraw_data.redraw, SMALL_WF, redraw_data.start, seed=0
+    ) is caught
+
+
+@pytest.mark.slow
+def test_counterfactual_future_catches_an_alpha_that_spots_truncation(redraw_data):
+    n = redraw_data.panel.timestamps.len()
+    code = (
+        "class S(Alpha):\n    def features(self, df):\n"
+        f"        full = df.get_column('timestamp').n_unique() == {n}\n"
+        "        leak = pl.col('ret').shift(-1).over('asset')\n"
+        "        return df.with_columns(x=leak if full else pl.col('f00'))\n"
+        "    def predict(self, df):\n        return pl.col('x')\n"
+    )
+    runner = _local(code)
+    args = (runner, redraw_data.panel)
+    # Truncation catches it too, but only because the alpha changes mode: the
+    # base run reads ahead and the truncated one cannot. The redrawn panel
+    # keeps every timestamp, so here the alpha reads ahead in both runs.
+    assert checks.truncation(*args, SMALL_WF, redraw_data.start, seed=0)
+    assert checks.counterfactual_future(
+        *args, redraw_data.redraw, SMALL_WF, redraw_data.start, seed=0
+    )
+
+
 # Baselines.
 
 

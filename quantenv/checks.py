@@ -2,6 +2,9 @@
 
 - truncation: does a prediction at t change when rows after t are removed?
   Catches alpha code that reads future rows.
+- counterfactual_future: does a prediction at t change when everything after
+  t is redrawn? Exact, where the data source can redraw the future, and
+  invisible to agent code: the panel keeps its length and timestamps.
 - column_dependence: does performance fall when columns are permuted across
   assets within each timestamp? Catches use of columns known or suspected to
   hold future information.
@@ -35,7 +38,7 @@ know: an alpha that knew the cut dates could be honest on exactly those
 dates. Their thresholds are a `CheckConfig`.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import dataclasses
 import math
 from typing import Any
@@ -45,12 +48,16 @@ import polars_ds as pds
 from scipy import stats
 
 from quantenv import metrics, walkforward
-from quantenv.panel import INNOVATION, Panel
+from quantenv.panel import INNOVATION, Panel, between
 from quantenv.walkforward import PREDICTION, Run, Runner, WalkForward
 
 # Scratch columns, dropped before results are returned.
 _KEY = "_shuffle_key"
 _STRATUM = "_stratum"
+# Mixed into the check seed by `counterfactual_future`: its cuts, and each
+# cut's redraw, get their own seeds, all secret while the check seed is.
+_CUT_SALT = 0x5EED
+_REDRAW_SALT = 0xF00D_0000
 
 
 @dataclasses.dataclass(frozen=True)
@@ -221,6 +228,77 @@ def same_period_ranks(
     return counts["changed"] == 0 and counts["forgiven"] <= max_share * counts["rows"]
 
 
+def _cuts(panel: Panel, base: Run, seed: int, config: CheckConfig) -> list[Any]:
+    """`config.n_cuts` cut dates among the timestamps `base` predicts."""
+    predicted = panel.timestamps.filter(panel.timestamps >= base.start)
+    return cut_points(predicted, min(config.n_cuts, len(predicted)), seed)
+
+
+def _changed_until(
+    runner: Runner,
+    rerun: Panel,
+    cut: Any,
+    wf: WalkForward,
+    base: Run,
+    config: CheckConfig,
+) -> bool:
+    """Reruns on a panel that agrees with the base run's up to `cut` and
+    compares the predictions up to it.
+
+    One session. `features` reruns on the whole of `rerun`. If its output up
+    to the cut matches the base run's, every block before the cut's is
+    identical by construction, so only the cut's block is predicted.
+    Otherwise every block up to the cut's reruns, since a feature that
+    changed may still not affect the predictions. Rows after the cut, if
+    `rerun` has any, are predicted with the cut's block but not compared.
+
+    Args:
+        runner: Runs the alpha.
+        rerun: The panel to rerun on: the base run's panel truncated or with
+            another future after `cut`.
+        cut: The last timestamp compared.
+        wf: Walk-forward settings.
+        base: The run to compare with.
+        config: Check settings; uses `rank_noise` and `rank_noise_share`.
+
+    Returns:
+        True if a prediction from `base.start` up to `cut` changed.
+
+    Raises:
+        AlphaError: If the run fails.
+    """
+    ts = rerun.schema.timestamp
+    until_cut = pl.col(ts) <= cut
+    todo = [b for b in walkforward.blocks(rerun, wf, base.start) if b.start <= cut]
+    with runner.session(ts) as session:
+        engineered = walkforward.engineer(session, rerun)
+        if engineered.lazy().filter(until_cut).collect().equals(
+            base.engineered.lazy().filter(until_cut).collect()
+        ):
+            # Features agree up to the cut: only the cut's block can differ.
+            todo = todo[-1:]
+        out = walkforward.predict_blocks(session, rerun, todo)
+    got = (
+        between(rerun.frame.select(ts), ts, todo[0].start, todo[-1].end)
+        .lazy()
+        .with_columns(out.alias(PREDICTION))
+        .filter(until_cut)
+        .collect()
+    )
+    expected = (
+        base.predictions.lazy()
+        .filter(pl.col(ts).is_between(todo[0].start, cut))
+        .collect()
+    )
+    return not same_period_ranks(
+        expected.get_column(ts),
+        expected.get_column(PREDICTION),
+        got.get_column(PREDICTION),
+        config.rank_noise,
+        config.rank_noise_share,
+    )
+
+
 def truncation(
     runner: Runner,
     panel: Panel,
@@ -254,33 +332,62 @@ def truncation(
     Raises:
         AlphaError: If any run fails.
     """
-    s = panel.schema
     if base is None:
         base = walkforward.run(runner, panel, wf, start)
-    predicted = panel.timestamps.filter(panel.timestamps >= base.start)
-    cuts = cut_points(predicted, min(config.n_cuts, len(predicted)), seed)
-    for cut in cuts:
-        short = panel.until(cut)
-        until_cut = base.engineered.lazy().filter(pl.col(s.timestamp) <= cut)
-        todo = walkforward.blocks(short, wf, base.start)
-        with runner.session(s.timestamp) as session:
-            engineered = walkforward.engineer(session, short)
-            if engineered.equals(until_cut.collect()):
-                # Features agree up to the cut: only the cut's block can differ.
-                todo = todo[-1:]
-            out = walkforward.predict_blocks(session, short, todo)
-        expected = (
-            base.predictions.lazy()
-            .filter(pl.col(s.timestamp).is_between(todo[0].start, cut))
-            .collect()
-        )
-        stamps = expected.get_column(s.timestamp)
-        expected_out = expected.get_column(PREDICTION)
-        if not same_period_ranks(
-            stamps, expected_out, out, config.rank_noise, config.rank_noise_share
-        ):
-            return True
-    return False
+    cuts = _cuts(panel, base, seed, config)
+    return any(
+        _changed_until(runner, panel.until(cut), cut, wf, base, config) for cut in cuts
+    )
+
+
+def counterfactual_future(
+    runner: Runner,
+    panel: Panel,
+    redraw: Callable[[Any, int], Panel],
+    wf: WalkForward,
+    start: Any = None,
+    base: Run | None = None,
+    *,
+    seed: int,
+    config: CheckConfig = CheckConfig(),
+) -> bool:
+    """Reruns on the panel with a fresh future after a few secret timestamps
+    and compares.
+
+    Like `truncation`, but the future after each cut is redrawn rather than
+    removed: the panel keeps its length and timestamps, so agent code cannot
+    tell the probe from the real run. Predictions up to the cut must not
+    change. Each cut is one session, run as in `truncation`; the cut's block
+    is predicted over its whole length and compared up to the cut.
+
+    Args:
+        runner: Runs the alpha.
+        panel: The data.
+        redraw: Called as `redraw(cut, redraw_seed)`, the panel with the same
+            keys, the same observable values up to `cut` and the same targets
+            before it, and a fresh future (see `EvalData.redraw`).
+        wf: Walk-forward settings.
+        start: First predicted timestamp, as for `walkforward.run`.
+        base: The full run, if already computed.
+        seed: Secret seed for the cut dates and the redraws. Must not be
+            learnable by agent code.
+        config: Check settings; uses `n_cuts`, `rank_noise` and
+            `rank_noise_share`.
+
+    Returns:
+        True if any prediction at or before a cut changed: lookahead.
+
+    Raises:
+        AlphaError: If any run fails.
+    """
+    if base is None:
+        base = walkforward.run(runner, panel, wf, start)
+    # Salted so the cuts differ from truncation's under the same seed.
+    cuts = _cuts(panel, base, seed ^ _CUT_SALT, config)
+    return any(
+        _changed_until(runner, redraw(cut, seed ^ (_REDRAW_SALT + i)), cut, wf, base, config)
+        for i, cut in enumerate(cuts)
+    )
 
 
 def shuffle_within_periods(
