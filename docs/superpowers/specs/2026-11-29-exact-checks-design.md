@@ -29,8 +29,10 @@ scope, except that `quantenv` must stay generic so nothing here blocks it.
     part of the target that is unpredictable at t.
   - **Counterfactual future**: the alpha's predictions up to t must not
     change when everything after t is redrawn.
-- The grader penalises exact checks, truncation, column dependence and
-  `implausible_ic` as today; the decay checks are logged, not penalised.
+- On synthetic data the grader penalises the exact checks, truncation and
+  column dependence. The IC-profile checks (`implausible_ic`, the IC
+  ceiling, and the decay checks) are logged, not penalised: the exact
+  checks cover what they guess at, and they are kept for real data.
 - Every check's own flag is a metric of every graded reply, so evals record
   where checks disagree.
 - An offline calibration script: grade a labelled corpus with every check
@@ -139,10 +141,17 @@ and sandbox time. `scoring_timeout` must grow to match.
 
 `Score` keeps its penalised flags and gains the exact ones:
 
-- penalised: `used_leak`, `lookahead`, `implausible_ic` (the high-IC part
-  only), and new `innovation` and `counterfactual`;
-- logged only: new `decay`, split out of today's `implausible_ic`, which
-  currently folds in `smooth_decay` and `memory_decay`.
+- penalised: `used_leak`, `lookahead`, and new `innovation` and
+  `counterfactual`;
+- logged only, when the exact checks ran: `implausible_ic` (now only the
+  IC ceiling) and new `decay`, split out of today's `implausible_ic`,
+  which currently folds in `smooth_decay` and `memory_decay`.
+
+The rule is generic, not "if synthetic": the IC-profile flags count
+toward the penalty only when the data supplied no exact-check inputs
+(`EvalData.innovation` is None). On synthetic data they are logged; on
+real data, later, they penalise as today, at thresholds calibrated here.
+`Score` therefore records whether the exact checks ran.
 
 `reward.ic_reward` and the main reward penalise the new flags exactly as
 the old ones. The tasksets' `outcome` metrics report every flag, so an eval
