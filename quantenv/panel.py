@@ -10,7 +10,7 @@ lazy timestamp filters, which polars runs fast on the sorted timestamp column.
 import dataclasses
 import functools
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Self
 
 import polars as pl
 
@@ -124,12 +124,12 @@ class Panel:
         """Distinct timestamps, ascending."""
         return self.frame.get_column(self.schema.timestamp).unique(maintain_order=True)
 
-    def until(self, cut: Any) -> "Panel":
+    def until(self, cut: Any) -> Self:
         """The rows at or before `cut`."""
         ts = pl.col(self.schema.timestamp)
         return Panel(self.frame.lazy().filter(ts <= cut).collect(), self.schema)
 
-    def with_frame(self, frame: pl.DataFrame) -> "Panel":
+    def with_frame(self, frame: pl.DataFrame) -> Self:
         """The same schema over another frame."""
         return Panel(frame, self.schema)
 

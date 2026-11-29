@@ -1,7 +1,6 @@
 """Edge cases of the panel, generator, walk-forward, checks and scoring."""
 
 import dataclasses
-import importlib.metadata
 import datetime as dt
 import functools
 import math
@@ -14,7 +13,6 @@ import pytest
 from quantenv import baselines, checks, metrics, reward, scoring, walkforward
 from quantenv.panel import INNOVATION, Panel, Schema, between, scrambled
 from quantenv.alpha import Alpha, AlphaError, AlphaTimeout, compile_alpha
-from quantenv.sandbox import SandboxError
 from quantenv.sources import synthetic
 
 SMALL = synthetic.Config(

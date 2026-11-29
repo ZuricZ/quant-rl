@@ -14,6 +14,7 @@ Quant research eval: an agent researches an alpha on simulated data and is score
   - Write the obvious idiom first; optimise past it only with a measured reason.
 - **Google Python style** and Google docstrings (Args/Returns/Raises).
 - **Banned:** `from __future__ import annotations` and `math.nan` (use `float("nan")`).
+- **Modern annotations (Python 3.12):** `X | None`, `list[int]`, `dict[str, Any]`, not `Optional`, `Union`, `List` or `Dict`. `Callable`, `Iterable` and the like come from `collections.abc`, not `typing`. A method returning its own class returns `typing.Self`, never a quoted class name. Type aliases use `type Name = ...` (PEP 695). Import the types used in annotations at runtime rather than quoting them under `TYPE_CHECKING`. `uvx ruff check --select UP` must report nothing.
 - No placeholder or dead code: no stubs, no `if False:` helpers.
 - The timestamp column is Date (daily bars) or Datetime (intraday). Never hardcode a date column or assume daily bars.
 

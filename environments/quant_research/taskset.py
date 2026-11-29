@@ -450,7 +450,7 @@ def _reveal(secret: SecretStr | None) -> str | None:
 
 # A secret whose repr is masked but whose dumps hold the value: prime-rl dumps
 # the env config and validates it again in each env worker.
-Secret = Annotated[SecretStr | None, PlainSerializer(_reveal)]
+type Secret = Annotated[SecretStr | None, PlainSerializer(_reveal)]
 
 
 class QuantResearchTaskConfig(vf.TaskConfig):
