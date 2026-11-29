@@ -12,7 +12,8 @@ import math
 import multiprocessing as mp
 import secrets
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from quantenv import analysis, checks, metrics, walkforward
 from quantenv.alpha import AlphaError, AlphaTimeout
@@ -24,9 +25,9 @@ from quantenv.walkforward import PREDICTION, Run, WalkForward
 # the alpha's runs, after which a hung worker is killed.
 STARTUP_ALLOWANCE = 60.0
 
-Loader = Callable[[], EvalData]
+type Loader = Callable[[], EvalData]
 # What a worker calls to set its own deadline, in seconds from now.
-Allow = Callable[[float], None]
+type Allow = Callable[[float], None]
 
 # What a worker reports: a new deadline, a result, the alpha's failure, or the
 # scoring's own.
@@ -268,12 +269,12 @@ def score_submission(
     )
 
 
-def run_isolated(
-    target: Callable[..., Any],
-    args: tuple,
+def run_isolated[*Ts, R](
+    target: Callable[[Allow, *Ts], R],
+    args: tuple[*Ts],
     timeout: float,
     max_allow: float = float("inf"),
-) -> Any:
+) -> R:
     """Runs a function in a fresh process and returns its result.
 
     The process is killed if it runs past its deadline: `timeout` seconds
@@ -333,7 +334,7 @@ def run_isolated(
     return payload
 
 
-def _child(conn, target: Callable[..., Any], args: tuple) -> None:
+def _child[*Ts](conn, target: Callable[[Allow, *Ts], object], args: tuple[*Ts]) -> None:
     def allow(seconds: float) -> None:
         conn.send((_ALLOW, seconds))
 

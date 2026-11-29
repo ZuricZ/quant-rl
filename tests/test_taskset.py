@@ -41,7 +41,6 @@ from quant_research_notools.taskset import (  # noqa: E402
     NoToolsConfig,
     NoToolsTaskset,
 )
-from quantenv.alpha import AlphaError  # noqa: E402
 from quantenv.sources import synthetic  # noqa: E402
 
 COLUMN = baselines.column_code("f00")
