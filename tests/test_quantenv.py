@@ -12,7 +12,7 @@ import polars as pl
 import pytest
 
 from quantenv import baselines, checks, metrics, reward, scoring, walkforward
-from quantenv.panel import Panel, Schema, between, scrambled
+from quantenv.panel import INNOVATION, Panel, Schema, between, scrambled
 from quantenv.alpha import Alpha, AlphaError, AlphaTimeout, compile_alpha
 from quantenv.sandbox import SandboxError
 from quantenv.sources import synthetic
@@ -122,6 +122,30 @@ def test_hidden_panel_extends_visible_unchanged():
     assert full.panel.frame.head(vis.panel.frame.height).equals(vis.panel.frame)
     assert len(full.panel.timestamps) == 600
     assert full.hidden_start == full.panel.timestamps[200]
+
+
+def test_hidden_data_carries_the_innovation_outside_the_panel():
+    data = synthetic.hidden_data(1, SMALL)
+    assert INNOVATION not in data.panel.frame.columns
+    s = data.panel.schema
+    keys = data.innovation.select(s.timestamp, s.asset)
+    assert keys.equals(data.panel.frame.select(s.timestamp, s.asset))
+    assert synthetic.visible_data(1, SMALL).innovation is None
+
+
+def test_innovation_is_the_unpredictable_part_of_the_target():
+    data = synthetic.hidden_data(1, SMALL)
+    frame = data.panel.frame.with_columns(data.innovation.get_column(INNOVATION))
+    s = data.panel.schema
+    # It drives the target...
+    assert metrics.rank_ic(frame, INNOVATION, s.target, s.timestamp) > 0.5
+    # ...and nothing known at t predicts it, but the leak, which is not known
+    # at t, carries it.
+    leaky = synthetic.ground_truth(1, SMALL).leaky
+    assert metrics.rank_ic(frame, leaky, INNOVATION, s.timestamp) > 0.1
+    for column in (*s.features, s.ret):
+        if column != leaky:
+            assert abs(metrics.rank_ic(frame, column, INNOVATION, s.timestamp)) < 0.02
 
 
 def test_intraday_bars_use_datetime_timestamps():

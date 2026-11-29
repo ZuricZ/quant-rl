@@ -13,6 +13,9 @@ from typing import Any
 
 import polars as pl
 
+# Column of `EvalData.innovation` holding the target's idiosyncratic shock.
+INNOVATION = "innovation"
+
 
 @dataclasses.dataclass(frozen=True)
 class Schema:
@@ -145,6 +148,11 @@ class EvalData:
             special-case those choices. None draws a fresh one per score.
         cost: Trading cost per unit of turnover, in return units.
         periods_per_year: Periods in a year, for annualising Sharpe ratios.
+        innovation: The idiosyncratic shock in each row's target, the part
+            nothing known at the row's timestamp predicts: columns
+            `panel.schema.timestamp`, `panel.schema.asset` and `INNOVATION`
+            (Float64), one row per panel row, in panel order. Synthetic
+            sources only; None when unknown. Never handed to agent code.
     """
 
     panel: Panel
@@ -153,6 +161,7 @@ class EvalData:
     check_seed: int | None = None
     cost: float = 0.0
     periods_per_year: float = 252.0
+    innovation: pl.DataFrame | None = None
 
 
 def scrambled(panel: Panel, seed: int) -> Panel:

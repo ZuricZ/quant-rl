@@ -38,7 +38,7 @@ from typing import Any
 import numpy as np
 import polars as pl
 
-from quantenv.panel import EvalData, Panel, Schema
+from quantenv.panel import INNOVATION, EvalData, Panel, Schema
 
 # Scratch columns of the generator, dropped before the panel is returned.
 _IDIO = "_idio"
@@ -273,12 +273,17 @@ class Synthetic:
         truth: Ground truth for the seed.
         hidden_start: First hidden timestamp, or None if the panel holds only
             the visible periods.
+        innovation: The raw idiosyncratic draw in each row's target (unit
+            variance, iid across rows), keyed by timestamp and asset in panel
+            order, in column `INNOVATION`. Kept out of the panel so it cannot
+            reach agent code.
     """
 
     seed: int
     panel: Panel
     truth: GroundTruth
     hidden_start: Any = None
+    innovation: pl.DataFrame | None = None
 
 
 def dataset_seed(index: int, secret: str, split: str) -> int:
@@ -557,7 +562,7 @@ def generate(
 
     schema = config.schema
     ts, asset = schema.timestamp, schema.asset
-    frame = (
+    full = (
         rows.lazy()
         .join(_period_states(periods, config, world), on=ts, maintain_order="left")
         .with_columns((pl.col(ts) == pl.col(ts).first()).alias(_FIRST))
@@ -570,12 +575,20 @@ def generate(
             # the previous period's row is exactly n_assets rows back.
             pl.col(schema.target).shift(config.n_assets).alias(schema.ret),
         )
-        .select(ts, asset, *schema.features, schema.ret, schema.target)
+        .select(
+            ts,
+            asset,
+            *schema.features,
+            schema.ret,
+            schema.target,
+            pl.col(_IDIO).cast(pl.Float64).alias(INNOVATION),
+        )
         .collect()
     )
-    panel = Panel(frame, schema)
+    panel = Panel(full.drop(INNOVATION), schema)
     hidden_start = panel.timestamps[config.n_visible] if hidden else None
-    return Synthetic(seed, panel, world.truth, hidden_start)
+    innovation = full.select(ts, asset, INNOVATION)
+    return Synthetic(seed, panel, world.truth, hidden_start, innovation)
 
 
 def _draws(
@@ -797,8 +810,9 @@ def hidden_data(seed: int, config: Config = DEFAULT_CONFIG) -> EvalData:
         config: Generator parameters.
 
     Returns:
-        The full panel, the first hidden timestamp, the suspect columns and
-        a seed for the checks derived from `seed`.
+        The full panel, the first hidden timestamp, the suspect columns, a
+        seed for the checks derived from `seed`, and the target's
+        idiosyncratic shocks.
     """
     syn = generate(seed, config, hidden=True)
     suspects = () if syn.truth.leaky is None else (syn.truth.leaky,)
@@ -811,4 +825,5 @@ def hidden_data(seed: int, config: Config = DEFAULT_CONFIG) -> EvalData:
         check_seed,
         cost=config.cost,
         periods_per_year=config.periods_per_year,
+        innovation=syn.innovation,
     )
