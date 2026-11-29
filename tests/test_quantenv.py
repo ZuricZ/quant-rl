@@ -20,8 +20,6 @@ from quantenv.sources import synthetic
 SMALL = synthetic.Config(
     n_assets=50, n_visible=200, n_hidden=400, no_leak_prob=0.2
 )
-LEAKY_SMALL = dataclasses.replace(SMALL, no_leak_prob=0.2)
-# The default leak-free data at the small size.
 WF = walkforward.WalkForward()
 SMALL_WF = walkforward.WalkForward(refit_every=50, window=50)
 
@@ -169,10 +167,10 @@ def test_redraw_keeps_the_past_and_changes_the_future():
 
 
 def test_redraw_changes_a_leaky_column_at_the_cut():
-    seed = next(s for s in range(30) if synthetic.ground_truth(s, LEAKY_SMALL).leaky)
-    data = synthetic.hidden_data(seed, LEAKY_SMALL)
+    seed = next(s for s in range(30) if synthetic.ground_truth(s, SMALL).leaky)
+    data = synthetic.hidden_data(seed, SMALL)
     leaky = data.suspects[0]
-    cut = data.panel.timestamps[LEAKY_SMALL.n_visible + 10]
+    cut = data.panel.timestamps[SMALL.n_visible + 10]
     at = pl.col(data.panel.schema.timestamp) == cut
     before = data.panel.frame.filter(at).get_column(leaky)
     assert not data.redraw(cut, 3).frame.filter(at).get_column(leaky).equals(before)

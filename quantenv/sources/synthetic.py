@@ -655,6 +655,11 @@ def _seeded_draws(
     """The seed's draws of the visible periods, then of the hidden ones if
     `hidden`, each from its own stream.
 
+    Args:
+        seed: Dataset seed.
+        config: Generator parameters.
+        hidden: Whether to draw the hidden periods too.
+
     Returns:
         Per-row and per-period draws, as `_draws` gives them.
     """
