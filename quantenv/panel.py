@@ -9,6 +9,7 @@ lazy timestamp filters, which polars runs fast on the sorted timestamp column.
 
 import dataclasses
 import functools
+from collections.abc import Callable
 from typing import Any
 
 import polars as pl
@@ -153,6 +154,14 @@ class EvalData:
             `panel.schema.timestamp`, `panel.schema.asset` and `INNOVATION`
             (Float64), one row per panel row, in panel order. Synthetic
             sources only; None when unknown. Never handed to agent code.
+        redraw: Called as `redraw(cut, seed)`, the panel with the same keys
+            in the same order, the same past and a fresh future: every
+            random draw of a timestamp after `cut` is redrawn from `seed`,
+            and so are the shocks in the target at `cut` itself, so the
+            target at `cut`, and whatever carries it, changes too. What is
+            known at or before `cut` is unchanged. Synthetic sources only;
+            None when unknown. Never handed to agent code, and `seed` must
+            not be learnable by it (derive it like `check_seed`).
     """
 
     panel: Panel
@@ -162,6 +171,7 @@ class EvalData:
     cost: float = 0.0
     periods_per_year: float = 252.0
     innovation: pl.DataFrame | None = None
+    redraw: Callable[[Any, int], Panel] | None = None
 
 
 def scrambled(panel: Panel, seed: int) -> Panel:

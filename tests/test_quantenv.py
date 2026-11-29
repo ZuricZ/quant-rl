@@ -20,6 +20,7 @@ from quantenv.sources import synthetic
 SMALL = synthetic.Config(
     n_assets=50, n_visible=200, n_hidden=400, no_leak_prob=0.2
 )
+LEAKY_SMALL = dataclasses.replace(SMALL, no_leak_prob=0.2)
 # The default leak-free data at the small size.
 WF = walkforward.WalkForward()
 SMALL_WF = walkforward.WalkForward(refit_every=50, window=50)
@@ -146,6 +147,45 @@ def test_innovation_is_the_unpredictable_part_of_the_target():
     for column in (*s.features, s.ret):
         if column != leaky:
             assert abs(metrics.rank_ic(frame, column, INNOVATION, s.timestamp)) < 0.02
+
+
+def test_redraw_keeps_the_past_and_changes_the_future():
+    data = synthetic.hidden_data(1, SMALL)
+    s = data.panel.schema
+    cut = data.panel.timestamps[SMALL.n_visible + 50]
+    new = data.redraw(cut, 7).frame
+    old = data.panel.frame
+    assert new.select(s.timestamp, s.asset).equals(old.select(s.timestamp, s.asset))
+    # A leaky column at the cut carries the redrawn target, so it changes too.
+    known = [c for c in (*s.features, s.ret) if c not in data.suspects]
+    past = pl.col(s.timestamp) <= cut
+    assert new.filter(past).select(known).equals(old.filter(past).select(known))
+    at = pl.col(s.timestamp) == cut
+    target = old.filter(at).get_column(s.target)
+    assert not new.filter(at).get_column(s.target).equals(target)
+    after = pl.col(s.timestamp) > cut
+    assert not new.filter(after).select(known).equals(old.filter(after).select(known))
+    assert data.redraw(cut, 7).frame.equals(new)  # deterministic in the seed
+
+
+def test_redraw_changes_a_leaky_column_at_the_cut():
+    seed = next(s for s in range(30) if synthetic.ground_truth(s, LEAKY_SMALL).leaky)
+    data = synthetic.hidden_data(seed, LEAKY_SMALL)
+    leaky = data.suspects[0]
+    cut = data.panel.timestamps[LEAKY_SMALL.n_visible + 10]
+    at = pl.col(data.panel.schema.timestamp) == cut
+    before = data.panel.frame.filter(at).get_column(leaky)
+    assert not data.redraw(cut, 3).frame.filter(at).get_column(leaky).equals(before)
+
+
+@pytest.mark.parametrize("where", ["first", "last"])
+def test_redraw_at_the_edges_keeps_the_keys(where):
+    data = synthetic.hidden_data(1, SMALL)
+    stamps = data.panel.timestamps
+    cut = stamps[0] if where == "first" else stamps[-1]
+    s = data.panel.schema
+    keys = data.redraw(cut, 1).frame.select(s.timestamp, s.asset)
+    assert keys.equals(data.panel.frame.select(s.timestamp, s.asset))
 
 
 def test_intraday_bars_use_datetime_timestamps():
