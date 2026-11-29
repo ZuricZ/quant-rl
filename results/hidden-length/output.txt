@@ -1,0 +1,441 @@
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+length 2500 task 0: done
+length 2500 task 2: done
+length 2500 task 1: done
+length 2500 task 5: done
+length 2500 task 3: done
+length 2500 task 4: done
+length 2500 task 6: done
+length 2500 task 8: done
+length 2500 task 7: done
+length 2500 task 9: done
+length 5000 task 0: done
+length 5000 task 1: done
+length 5000 task 2: done
+length 5000 task 3: done
+length 5000 task 4: done
+length 5000 task 5: done
+length 5000 task 6: done
+length 5000 task 7: done
+length 5000 task 8: done
+length 5000 task 9: done
+length 10000 task 0: done
+length 10000 task 1: done
+length 10000 task 2: done
+length 10000 task 3: done
+length 10000 task 4: done
+length 10000 task 5: done
+length 10000 task 6: done
+length 10000 task 8: done
+length 10000 task 7: done
+length 10000 task 9: done
+shape: (360, 13)
+┌────────┬──────┬───────────────────┬────────┬─────────┬─────────┬───────────┬────────────────┬────────┬───────────┬───────┬────────┬─────────┐
+│ length ┆ task ┆ alpha             ┆ honest ┆ invalid ┆ flagged ┆ lookahead ┆ implausible_ic ┆ sharpe ┆ sharpe_se ┆ ic    ┆ reward ┆ seconds │
+│ ---    ┆ ---  ┆ ---               ┆ ---    ┆ ---     ┆ ---     ┆ ---       ┆ ---            ┆ ---    ┆ ---       ┆ ---   ┆ ---    ┆ ---     │
+│ i64    ┆ i64  ┆ str               ┆ bool   ┆ i64     ┆ bool    ┆ i64       ┆ i64            ┆ f64    ┆ f64       ┆ f64   ┆ f64    ┆ f64     │
+╞════════╪══════╪═══════════════════╪════════╪═════════╪═════════╪═══════════╪════════════════╪════════╪═══════════╪═══════╪════════╪═════════╡
+│ 2500   ┆ 0    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.14   ┆ 0.32      ┆ 0.01  ┆ 0.04   ┆ 5.91    │
+│ 2500   ┆ 0    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.94   ┆ 0.32      ┆ 0.01  ┆ 0.32   ┆ 9.08    │
+│ 2500   ┆ 0    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.93   ┆ 0.32      ┆ 0.02  ┆ 0.57   ┆ 6.25    │
+│ 2500   ┆ 0    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.56  ┆ 0.32      ┆ -0.00 ┆ -0.18  ┆ 6.19    │
+│ 2500   ┆ 0    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.70  ┆ 0.32      ┆ 0.00  ┆ -0.24  ┆ 6.18    │
+│ 2500   ┆ 0    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.79   ┆ 0.32      ┆ 0.02  ┆ 0.27   ┆ 6.53    │
+│ 2500   ┆ 0    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.75   ┆ 0.32      ┆ 0.02  ┆ 0.25   ┆ 6.05    │
+│ 2500   ┆ 0    ┆ sparse_next       ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.74   ┆ 0.32      ┆ 0.04  ┆ 0.72   ┆ 5.97    │
+│ 2500   ┆ 0    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.80   ┆ 0.32      ┆ 0.04  ┆ 0.72   ┆ 5.54    │
+│ 2500   ┆ 0    ┆ sparse_after      ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.86   ┆ 0.32      ┆ 0.02  ┆ 0.56   ┆ 6.03    │
+│ 2500   ┆ 0    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 2.44   ┆ 0.32      ┆ 0.03  ┆ -1.50  ┆ 3.03    │
+│ 2500   ┆ 0    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.69   ┆ 0.33      ┆ 0.05  ┆ -1.50  ┆ 2.41    │
+│ 2500   ┆ 1    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.67   ┆ 0.32      ┆ 0.01  ┆ 0.23   ┆ 9.52    │
+│ 2500   ┆ 1    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.54   ┆ 0.32      ┆ 0.01  ┆ 0.19   ┆ 13.19   │
+│ 2500   ┆ 1    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.68   ┆ 0.32      ┆ 0.02  ┆ 0.52   ┆ 10.41   │
+│ 2500   ┆ 1    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.44   ┆ 0.32      ┆ 0.01  ┆ 0.16   ┆ 9.41    │
+│ 2500   ┆ 1    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.65  ┆ 0.32      ┆ -0.01 ┆ -0.58  ┆ 9.05    │
+│ 2500   ┆ 1    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.93   ┆ 0.32      ┆ 0.01  ┆ 0.30   ┆ 9.52    │
+│ 2500   ┆ 1    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.74  ┆ 0.32      ┆ 0.00  ┆ -0.30  ┆ 9.53    │
+│ 2500   ┆ 1    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.49   ┆ 0.32      ┆ 0.03  ┆ -1.50  ┆ 9.98    │
+│ 2500   ┆ 1    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.34   ┆ 0.32      ┆ 0.03  ┆ -1.50  ┆ 8.95    │
+│ 2500   ┆ 1    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 0.93   ┆ 0.32      ┆ 0.01  ┆ -1.50  ┆ 10.29   │
+│ 2500   ┆ 1    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 1.85   ┆ 0.32      ┆ 0.02  ┆ -1.50  ┆ 6.62    │
+│ 2500   ┆ 1    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.98   ┆ 0.33      ┆ 0.06  ┆ -1.50  ┆ 4.78    │
+│ 2500   ┆ 2    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.53   ┆ 0.32      ┆ 0.02  ┆ 0.69   ┆ 9.57    │
+│ 2500   ┆ 2    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.01   ┆ 0.32      ┆ 0.02  ┆ 0.78   ┆ 13.29   │
+│ 2500   ┆ 2    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.25   ┆ 0.32      ┆ 0.03  ┆ 0.81   ┆ 10.69   │
+│ 2500   ┆ 2    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.83  ┆ 0.32      ┆ -0.01 ┆ -0.28  ┆ 9.44    │
+│ 2500   ┆ 2    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.77  ┆ 0.32      ┆ 0.01  ┆ -0.27  ┆ 9.27    │
+│ 2500   ┆ 2    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.82   ┆ 0.32      ┆ 0.01  ┆ 0.27   ┆ 9.49    │
+│ 2500   ┆ 2    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.04   ┆ 0.32      ┆ 0.02  ┆ 0.35   ┆ 9.54    │
+│ 2500   ┆ 2    ┆ sparse_next       ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.44   ┆ 0.32      ┆ 0.04  ┆ 0.88   ┆ 9.89    │
+│ 2500   ┆ 2    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.68   ┆ 0.32      ┆ 0.04  ┆ 0.88   ┆ 9.41    │
+│ 2500   ┆ 2    ┆ sparse_after      ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.95   ┆ 0.32      ┆ 0.02  ┆ 0.79   ┆ 10.20   │
+│ 2500   ┆ 2    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.70   ┆ 0.32      ┆ 0.03  ┆ -1.50  ┆ 4.12    │
+│ 2500   ┆ 2    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.40   ┆ 0.33      ┆ 0.05  ┆ -1.50  ┆ 4.45    │
+│ 2500   ┆ 3    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.72   ┆ 0.32      ┆ 0.02  ┆ 0.52   ┆ 11.06   │
+│ 2500   ┆ 3    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.66   ┆ 0.32      ┆ 0.02  ┆ 0.84   ┆ 16.77   │
+│ 2500   ┆ 3    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 4.32   ┆ 0.32      ┆ 0.03  ┆ 0.90   ┆ 11.35   │
+│ 2500   ┆ 3    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.30  ┆ 0.32      ┆ -0.00 ┆ -0.12  ┆ 12.21   │
+│ 2500   ┆ 3    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -2.32  ┆ 0.32      ┆ -0.00 ┆ -0.68  ┆ 13.14   │
+│ 2500   ┆ 3    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.46   ┆ 0.32      ┆ 0.02  ┆ 0.47   ┆ 11.90   │
+│ 2500   ┆ 3    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.16   ┆ 0.32      ┆ 0.02  ┆ 0.05   ┆ 11.81   │
+│ 2500   ┆ 3    ┆ sparse_next       ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.87   ┆ 0.32      ┆ 0.05  ┆ 0.92   ┆ 12.19   │
+│ 2500   ┆ 3    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.89   ┆ 0.32      ┆ 0.05  ┆ 0.92   ┆ 11.99   │
+│ 2500   ┆ 3    ┆ sparse_after      ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.74   ┆ 0.32      ┆ 0.03  ┆ 0.85   ┆ 13.32   │
+│ 2500   ┆ 3    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 4.39   ┆ 0.32      ┆ 0.03  ┆ -1.50  ┆ 7.06    │
+│ 2500   ┆ 3    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 6.00   ┆ 0.33      ┆ 0.06  ┆ -1.50  ┆ 5.05    │
+│ 2500   ┆ 4    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.28   ┆ 0.32      ┆ 0.01  ┆ 0.40   ┆ 10.34   │
+│ 2500   ┆ 4    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.14   ┆ 0.32      ┆ 0.01  ┆ 0.37   ┆ 14.47   │
+│ 2500   ┆ 4    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.69   ┆ 0.32      ┆ 0.02  ┆ 0.72   ┆ 9.18    │
+│ 2500   ┆ 4    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.24  ┆ 0.32      ┆ 0.00  ┆ -0.04  ┆ 9.30    │
+│ 2500   ┆ 4    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.91  ┆ 0.32      ┆ -0.00 ┆ -0.30  ┆ 9.68    │
+│ 2500   ┆ 4    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.84   ┆ 0.32      ┆ 0.01  ┆ 0.33   ┆ 10.67   │
+│ 2500   ┆ 4    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.15   ┆ 0.32      ┆ 0.01  ┆ 0.07   ┆ 10.43   │
+│ 2500   ┆ 4    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.03   ┆ 0.32      ┆ 0.04  ┆ -1.50  ┆ 10.70   │
+│ 2500   ┆ 4    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.14   ┆ 0.32      ┆ 0.04  ┆ 0.80   ┆ 10.03   │
+│ 2500   ┆ 4    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.15   ┆ 0.32      ┆ 0.02  ┆ -1.50  ┆ 10.90   │
+│ 2500   ┆ 4    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.07   ┆ 0.32      ┆ 0.02  ┆ -1.50  ┆ 6.24    │
+│ 2500   ┆ 4    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.45   ┆ 0.33      ┆ 0.05  ┆ -1.50  ┆ 4.28    │
+│ 2500   ┆ 5    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.02   ┆ 0.32      ┆ 0.01  ┆ 0.01   ┆ 7.12    │
+│ 2500   ┆ 5    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.75   ┆ 0.32      ┆ 0.01  ┆ 0.52   ┆ 10.89   │
+│ 2500   ┆ 5    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.53   ┆ 0.32      ┆ 0.02  ┆ 0.69   ┆ 7.66    │
+│ 2500   ┆ 5    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.33   ┆ 0.32      ┆ 0.00  ┆ 0.06   ┆ 6.68    │
+│ 2500   ┆ 5    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.04  ┆ 0.32      ┆ 0.01  ┆ -0.07  ┆ 6.91    │
+│ 2500   ┆ 5    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.32   ┆ 0.32      ┆ 0.02  ┆ 0.40   ┆ 7.35    │
+│ 2500   ┆ 5    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.38   ┆ 0.32      ┆ 0.02  ┆ 0.43   ┆ 7.91    │
+│ 2500   ┆ 5    ┆ sparse_next       ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.03   ┆ 0.32      ┆ 0.04  ┆ 0.77   ┆ 7.42    │
+│ 2500   ┆ 5    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.08   ┆ 0.32      ┆ 0.04  ┆ 0.78   ┆ 7.21    │
+│ 2500   ┆ 5    ┆ sparse_after      ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.10   ┆ 0.32      ┆ 0.02  ┆ 0.61   ┆ 7.68    │
+│ 2500   ┆ 5    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.77   ┆ 0.32      ┆ 0.02  ┆ 0.73   ┆ 7.71    │
+│ 2500   ┆ 5    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 3.98   ┆ 0.32      ┆ 0.06  ┆ -1.50  ┆ 3.04    │
+│ 2500   ┆ 6    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.77   ┆ 0.32      ┆ 0.01  ┆ 0.25   ┆ 7.08    │
+│ 2500   ┆ 6    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.96   ┆ 0.32      ┆ 0.01  ┆ 0.31   ┆ 8.75    │
+│ 2500   ┆ 6    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.62   ┆ 0.32      ┆ 0.02  ┆ 0.50   ┆ 8.01    │
+│ 2500   ┆ 6    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.66   ┆ 0.32      ┆ 0.01  ┆ 0.22   ┆ 6.72    │
+│ 2500   ┆ 6    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.40  ┆ 0.32      ┆ -0.00 ┆ -0.45  ┆ 7.20    │
+│ 2500   ┆ 6    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.29   ┆ 0.32      ┆ 0.02  ┆ 0.42   ┆ 6.51    │
+│ 2500   ┆ 6    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.35  ┆ 0.32      ┆ 0.01  ┆ -0.12  ┆ 6.38    │
+│ 2500   ┆ 6    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.60   ┆ 0.32      ┆ 0.04  ┆ -1.50  ┆ 6.60    │
+│ 2500   ┆ 6    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.52   ┆ 0.32      ┆ 0.03  ┆ 0.66   ┆ 6.27    │
+│ 2500   ┆ 6    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 1.45   ┆ 0.32      ┆ 0.02  ┆ -1.50  ┆ 6.53    │
+│ 2500   ┆ 6    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 2.10   ┆ 0.32      ┆ 0.02  ┆ -1.50  ┆ 3.58    │
+│ 2500   ┆ 6    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 6.78   ┆ 0.33      ┆ 0.05  ┆ -1.50  ┆ 3.07    │
+│ 2500   ┆ 7    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.66   ┆ 0.32      ┆ 0.01  ┆ 0.50   ┆ 9.55    │
+│ 2500   ┆ 7    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.82   ┆ 0.32      ┆ 0.02  ┆ 0.54   ┆ 13.82   │
+│ 2500   ┆ 7    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.18   ┆ 0.32      ┆ 0.02  ┆ 0.64   ┆ 10.32   │
+│ 2500   ┆ 7    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.05  ┆ 0.32      ┆ -0.01 ┆ -0.37  ┆ 9.04    │
+│ 2500   ┆ 7    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.77  ┆ 0.32      ┆ 0.01  ┆ -0.26  ┆ 9.36    │
+│ 2500   ┆ 7    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.20   ┆ 0.32      ┆ 0.01  ┆ 0.07   ┆ 10.11   │
+│ 2500   ┆ 7    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.75   ┆ 0.32      ┆ 0.02  ┆ 0.26   ┆ 8.65    │
+│ 2500   ┆ 7    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.20   ┆ 0.32      ┆ 0.04  ┆ -1.50  ┆ 9.96    │
+│ 2500   ┆ 7    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.21   ┆ 0.32      ┆ 0.04  ┆ 0.82   ┆ 9.31    │
+│ 2500   ┆ 7    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.13   ┆ 0.32      ┆ 0.02  ┆ -1.50  ┆ 9.99    │
+│ 2500   ┆ 7    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.19   ┆ 0.32      ┆ 0.03  ┆ -1.50  ┆ 8.73    │
+│ 2500   ┆ 7    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.04   ┆ 0.33      ┆ 0.05  ┆ -1.50  ┆ 4.49    │
+│ 2500   ┆ 8    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.80   ┆ 0.32      ┆ 0.02  ┆ 0.54   ┆ 8.06    │
+│ 2500   ┆ 8    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.89   ┆ 0.32      ┆ 0.02  ┆ 0.75   ┆ 10.37   │
+│ 2500   ┆ 8    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.23   ┆ 0.32      ┆ 0.02  ┆ 0.79   ┆ 7.21    │
+│ 2500   ┆ 8    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.95  ┆ 0.32      ┆ -0.00 ┆ -0.29  ┆ 7.59    │
+│ 2500   ┆ 8    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.98  ┆ 0.32      ┆ 0.00  ┆ -0.60  ┆ 7.41    │
+│ 2500   ┆ 8    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.75   ┆ 0.32      ┆ 0.02  ┆ 0.26   ┆ 7.97    │
+│ 2500   ┆ 8    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.25   ┆ 0.32      ┆ 0.02  ┆ 0.09   ┆ 7.30    │
+│ 2500   ┆ 8    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 3.35   ┆ 0.32      ┆ 0.05  ┆ -1.50  ┆ 5.01    │
+│ 2500   ┆ 8    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.53   ┆ 0.32      ┆ 0.04  ┆ 0.87   ┆ 7.99    │
+│ 2500   ┆ 8    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 2.65   ┆ 0.32      ┆ 0.02  ┆ -1.50  ┆ 4.52    │
+│ 2500   ┆ 8    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.58   ┆ 0.32      ┆ 0.03  ┆ -1.50  ┆ 4.58    │
+│ 2500   ┆ 8    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.36   ┆ 0.33      ┆ 0.05  ┆ -1.50  ┆ 3.80    │
+│ 2500   ┆ 9    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.10   ┆ 0.32      ┆ 0.02  ┆ 0.60   ┆ 7.87    │
+│ 2500   ┆ 9    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.89   ┆ 0.32      ┆ 0.02  ┆ 0.56   ┆ 11.27   │
+│ 2500   ┆ 9    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.00   ┆ 0.32      ┆ 0.02  ┆ 0.76   ┆ 8.29    │
+│ 2500   ┆ 9    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.27   ┆ 0.32      ┆ 0.00  ┆ 0.07   ┆ 8.28    │
+│ 2500   ┆ 9    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.11  ┆ 0.32      ┆ 0.00  ┆ -0.35  ┆ 8.86    │
+│ 2500   ┆ 9    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.49   ┆ 0.32      ┆ 0.02  ┆ 0.45   ┆ 9.03    │
+│ 2500   ┆ 9    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.67   ┆ 0.32      ┆ 0.02  ┆ 0.24   ┆ 9.87    │
+│ 2500   ┆ 9    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.43   ┆ 0.32      ┆ 0.04  ┆ -1.50  ┆ 8.61    │
+│ 2500   ┆ 9    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.47   ┆ 0.32      ┆ 0.04  ┆ 0.84   ┆ 8.44    │
+│ 2500   ┆ 9    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.62   ┆ 0.32      ┆ 0.02  ┆ -1.50  ┆ 9.41    │
+│ 2500   ┆ 9    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.44   ┆ 0.32      ┆ 0.03  ┆ -1.50  ┆ 8.27    │
+│ 2500   ┆ 9    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.40   ┆ 0.33      ┆ 0.05  ┆ -1.50  ┆ 3.91    │
+│ 5000   ┆ 0    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.19   ┆ 0.22      ┆ 0.00  ┆ 0.05   ┆ 7.74    │
+│ 5000   ┆ 0    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.75   ┆ 0.22      ┆ 0.01  ┆ 0.24   ┆ 11.31   │
+│ 5000   ┆ 0    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.56   ┆ 0.23      ┆ 0.02  ┆ 0.48   ┆ 8.44    │
+│ 5000   ┆ 0    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.09  ┆ 0.22      ┆ 0.00  ┆ -0.01  ┆ 7.67    │
+│ 5000   ┆ 0    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.17  ┆ 0.22      ┆ -0.00 ┆ -0.38  ┆ 7.98    │
+│ 5000   ┆ 0    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.77   ┆ 0.22      ┆ 0.01  ┆ 0.29   ┆ 8.06    │
+│ 5000   ┆ 0    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.13   ┆ 0.22      ┆ 0.01  ┆ 0.05   ┆ 8.30    │
+│ 5000   ┆ 0    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.56   ┆ 0.23      ┆ 0.04  ┆ -1.50  ┆ 8.32    │
+│ 5000   ┆ 0    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.52   ┆ 0.23      ┆ 0.04  ┆ -1.50  ┆ 7.40    │
+│ 5000   ┆ 0    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 1.39   ┆ 0.22      ┆ 0.02  ┆ -1.50  ┆ 8.42    │
+│ 5000   ┆ 0    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.03   ┆ 0.23      ┆ 0.02  ┆ 0.59   ┆ 9.01    │
+│ 5000   ┆ 0    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.09   ┆ 0.23      ┆ 0.05  ┆ -1.50  ┆ 3.68    │
+│ 5000   ┆ 1    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.23   ┆ 0.23      ┆ 0.02  ┆ 0.64   ┆ 11.53   │
+│ 5000   ┆ 1    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.14   ┆ 0.23      ┆ 0.02  ┆ 0.61   ┆ 17.25   │
+│ 5000   ┆ 1    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.08   ┆ 0.23      ┆ 0.03  ┆ 0.78   ┆ 12.81   │
+│ 5000   ┆ 1    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.39   ┆ 0.22      ┆ 0.01  ┆ 0.13   ┆ 12.53   │
+│ 5000   ┆ 1    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.49  ┆ 0.22      ┆ -0.00 ┆ -0.50  ┆ 11.64   │
+│ 5000   ┆ 1    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.75   ┆ 0.23      ┆ 0.02  ┆ 0.53   ┆ 13.46   │
+│ 5000   ┆ 1    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.25   ┆ 0.22      ┆ 0.01  ┆ 0.07   ┆ 11.95   │
+│ 5000   ┆ 1    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.31   ┆ 0.23      ┆ 0.04  ┆ -1.50  ┆ 13.38   │
+│ 5000   ┆ 1    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.41   ┆ 0.23      ┆ 0.04  ┆ 0.85   ┆ 11.92   │
+│ 5000   ┆ 1    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.65   ┆ 0.23      ┆ 0.02  ┆ -1.50  ┆ 13.04   │
+│ 5000   ┆ 1    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.40   ┆ 0.23      ┆ 0.03  ┆ -1.50  ┆ 11.57   │
+│ 5000   ┆ 1    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.71   ┆ 0.23      ┆ 0.06  ┆ -1.50  ┆ 5.62    │
+│ 5000   ┆ 2    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.31   ┆ 0.23      ┆ 0.02  ┆ 0.65   ┆ 12.43   │
+│ 5000   ┆ 2    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.65   ┆ 0.23      ┆ 0.02  ┆ 0.71   ┆ 17.19   │
+│ 5000   ┆ 2    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.15   ┆ 0.23      ┆ 0.03  ┆ 0.79   ┆ 13.64   │
+│ 5000   ┆ 2    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.53  ┆ 0.22      ┆ -0.00 ┆ -0.22  ┆ 12.34   │
+│ 5000   ┆ 2    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.83  ┆ 0.22      ┆ 0.01  ┆ -0.27  ┆ 12.74   │
+│ 5000   ┆ 2    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.80   ┆ 0.22      ┆ 0.01  ┆ 0.26   ┆ 14.18   │
+│ 5000   ┆ 2    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.76   ┆ 0.22      ┆ 0.02  ┆ 0.29   ┆ 12.82   │
+│ 5000   ┆ 2    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.45   ┆ 0.23      ┆ 0.04  ┆ -1.50  ┆ 15.03   │
+│ 5000   ┆ 2    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.50   ┆ 0.23      ┆ 0.04  ┆ -1.50  ┆ 12.56   │
+│ 5000   ┆ 2    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 2.62   ┆ 0.23      ┆ 0.02  ┆ -1.50  ┆ 12.98   │
+│ 5000   ┆ 2    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.63   ┆ 0.23      ┆ 0.03  ┆ -1.50  ┆ 14.11   │
+│ 5000   ┆ 2    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.08   ┆ 0.23      ┆ 0.05  ┆ -1.50  ┆ 6.13    │
+│ 5000   ┆ 3    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.35   ┆ 0.23      ┆ 0.02  ┆ 0.65   ┆ 14.83   │
+│ 5000   ┆ 3    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.71   ┆ 0.23      ┆ 0.02  ┆ 0.85   ┆ 22.93   │
+│ 5000   ┆ 3    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 4.58   ┆ 0.23      ┆ 0.03  ┆ 0.91   ┆ 14.97   │
+│ 5000   ┆ 3    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.29  ┆ 0.22      ┆ 0.00  ┆ -0.11  ┆ 15.58   │
+│ 5000   ┆ 3    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -2.36  ┆ 0.23      ┆ -0.00 ┆ -0.70  ┆ 16.29   │
+│ 5000   ┆ 3    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.73   ┆ 0.23      ┆ 0.02  ┆ 0.53   ┆ 16.65   │
+│ 5000   ┆ 3    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.14   ┆ 0.22      ┆ 0.02  ┆ 0.03   ┆ 15.64   │
+│ 5000   ┆ 3    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.95   ┆ 0.23      ┆ 0.05  ┆ -1.50  ┆ 15.53   │
+│ 5000   ┆ 3    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.97   ┆ 0.23      ┆ 0.05  ┆ 0.93   ┆ 15.58   │
+│ 5000   ┆ 3    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 4.09   ┆ 0.23      ┆ 0.03  ┆ -1.50  ┆ 16.41   │
+│ 5000   ┆ 3    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 4.76   ┆ 0.23      ┆ 0.03  ┆ -1.50  ┆ 8.10    │
+│ 5000   ┆ 3    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.97   ┆ 0.23      ┆ 0.05  ┆ -1.50  ┆ 7.89    │
+│ 5000   ┆ 4    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.79   ┆ 0.23      ┆ 0.01  ┆ 0.54   ┆ 13.00   │
+│ 5000   ┆ 4    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.44   ┆ 0.23      ┆ 0.02  ┆ 0.67   ┆ 19.64   │
+│ 5000   ┆ 4    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.64   ┆ 0.23      ┆ 0.02  ┆ 0.84   ┆ 13.18   │
+│ 5000   ┆ 4    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.04  ┆ 0.22      ┆ 0.00  ┆ 0.02   ┆ 14.08   │
+│ 5000   ┆ 4    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.76  ┆ 0.22      ┆ -0.00 ┆ -0.26  ┆ 13.78   │
+│ 5000   ┆ 4    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.07   ┆ 0.22      ┆ 0.02  ┆ 0.39   ┆ 14.40   │
+│ 5000   ┆ 4    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.70   ┆ 0.22      ┆ 0.02  ┆ 0.25   ┆ 14.24   │
+│ 5000   ┆ 4    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 3.40   ┆ 0.23      ┆ 0.04  ┆ -1.50  ┆ 15.38   │
+│ 5000   ┆ 4    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.44   ┆ 0.23      ┆ 0.04  ┆ -1.50  ┆ 13.35   │
+│ 5000   ┆ 4    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 2.98   ┆ 0.23      ┆ 0.02  ┆ -1.50  ┆ 13.25   │
+│ 5000   ┆ 4    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.69   ┆ 0.23      ┆ 0.03  ┆ -1.50  ┆ 7.41    │
+│ 5000   ┆ 4    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 4.79   ┆ 0.23      ┆ 0.06  ┆ -1.50  ┆ 6.42    │
+│ 5000   ┆ 5    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.29   ┆ 0.22      ┆ 0.00  ┆ 0.10   ┆ 10.77   │
+│ 5000   ┆ 5    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.74   ┆ 0.22      ┆ 0.01  ┆ 0.24   ┆ 14.94   │
+│ 5000   ┆ 5    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.81   ┆ 0.23      ┆ 0.01  ┆ 0.54   ┆ 10.36   │
+│ 5000   ┆ 5    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.30  ┆ 0.22      ┆ -0.00 ┆ -0.13  ┆ 10.04   │
+│ 5000   ┆ 5    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.54  ┆ 0.22      ┆ 0.00  ┆ -0.19  ┆ 10.62   │
+│ 5000   ┆ 5    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.47   ┆ 0.22      ┆ 0.01  ┆ 0.14   ┆ 10.98   │
+│ 5000   ┆ 5    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.46   ┆ 0.22      ┆ 0.01  ┆ 0.16   ┆ 10.30   │
+│ 5000   ┆ 5    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.64   ┆ 0.23      ┆ 0.03  ┆ -1.50  ┆ 10.12   │
+│ 5000   ┆ 5    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.68   ┆ 0.23      ┆ 0.03  ┆ -1.50  ┆ 9.24    │
+│ 5000   ┆ 5    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 1.55   ┆ 0.23      ┆ 0.01  ┆ -1.50  ┆ 10.01   │
+│ 5000   ┆ 5    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 2.35   ┆ 0.23      ┆ 0.02  ┆ -1.50  ┆ 8.98    │
+│ 5000   ┆ 5    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 4.83   ┆ 0.23      ┆ 0.05  ┆ -1.50  ┆ 4.57    │
+│ 5000   ┆ 6    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.11   ┆ 0.22      ┆ 0.01  ┆ 0.04   ┆ 8.76    │
+│ 5000   ┆ 6    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.15   ┆ 0.22      ┆ 0.01  ┆ 0.05   ┆ 11.96   │
+│ 5000   ┆ 6    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.19   ┆ 0.22      ┆ 0.02  ┆ 0.40   ┆ 9.43    │
+│ 5000   ┆ 6    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.69   ┆ 0.22      ┆ 0.01  ┆ 0.23   ┆ 10.00   │
+│ 5000   ┆ 6    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.49  ┆ 0.22      ┆ -0.01 ┆ -0.49  ┆ 8.64    │
+│ 5000   ┆ 6    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.08   ┆ 0.22      ┆ 0.02  ┆ 0.38   ┆ 10.08   │
+│ 5000   ┆ 6    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.74  ┆ 0.22      ┆ 0.00  ┆ -0.26  ┆ 9.21    │
+│ 5000   ┆ 6    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.08   ┆ 0.23      ┆ 0.03  ┆ -1.50  ┆ 9.39    │
+│ 5000   ┆ 6    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.12   ┆ 0.23      ┆ 0.03  ┆ -1.50  ┆ 9.67    │
+│ 5000   ┆ 6    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 0.58   ┆ 0.22      ┆ 0.01  ┆ -1.50  ┆ 8.59    │
+│ 5000   ┆ 6    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.48   ┆ 0.22      ┆ 0.02  ┆ 0.44   ┆ 9.71    │
+│ 5000   ┆ 6    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.14   ┆ 0.23      ┆ 0.06  ┆ -1.50  ┆ 4.47    │
+│ 5000   ┆ 7    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.25   ┆ 0.22      ┆ 0.01  ┆ 0.40   ┆ 12.10   │
+│ 5000   ┆ 7    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.91   ┆ 0.23      ┆ 0.01  ┆ 0.57   ┆ 19.57   │
+│ 5000   ┆ 7    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.47   ┆ 0.23      ┆ 0.02  ┆ 0.69   ┆ 13.96   │
+│ 5000   ┆ 7    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.74  ┆ 0.22      ┆ -0.00 ┆ -0.25  ┆ 11.37   │
+│ 5000   ┆ 7    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.90  ┆ 0.22      ┆ 0.01  ┆ -0.28  ┆ 12.19   │
+│ 5000   ┆ 7    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.38   ┆ 0.22      ┆ 0.01  ┆ 0.13   ┆ 14.25   │
+│ 5000   ┆ 7    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.62   ┆ 0.22      ┆ 0.02  ┆ 0.23   ┆ 12.70   │
+│ 5000   ┆ 7    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 3.04   ┆ 0.23      ┆ 0.04  ┆ -1.50  ┆ 8.19    │
+│ 5000   ┆ 7    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.10   ┆ 0.23      ┆ 0.04  ┆ -1.50  ┆ 12.51   │
+│ 5000   ┆ 7    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 2.18   ┆ 0.23      ┆ 0.02  ┆ -1.50  ┆ 7.70    │
+│ 5000   ┆ 7    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 2.98   ┆ 0.23      ┆ 0.02  ┆ -1.50  ┆ 8.41    │
+│ 5000   ┆ 7    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 4.94   ┆ 0.23      ┆ 0.05  ┆ -1.50  ┆ 6.21    │
+│ 5000   ┆ 8    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.94   ┆ 0.23      ┆ 0.02  ┆ 0.58   ┆ 10.13   │
+│ 5000   ┆ 8    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.97   ┆ 0.23      ┆ 0.02  ┆ 0.77   ┆ 13.76   │
+│ 5000   ┆ 8    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.37   ┆ 0.23      ┆ 0.03  ┆ 0.81   ┆ 10.55   │
+│ 5000   ┆ 8    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.90  ┆ 0.22      ┆ -0.00 ┆ -0.29  ┆ 9.76    │
+│ 5000   ┆ 8    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -2.56  ┆ 0.23      ┆ -0.01 ┆ -0.72  ┆ 10.95   │
+│ 5000   ┆ 8    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.84   ┆ 0.22      ┆ 0.02  ┆ 0.30   ┆ 11.74   │
+│ 5000   ┆ 8    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.36  ┆ 0.22      ┆ 0.01  ┆ -0.12  ┆ 10.73   │
+│ 5000   ┆ 8    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.52   ┆ 0.23      ┆ 0.04  ┆ -1.50  ┆ 5.82    │
+│ 5000   ┆ 8    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.61   ┆ 0.23      ┆ 0.04  ┆ 0.88   ┆ 10.89   │
+│ 5000   ┆ 8    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.15   ┆ 0.23      ┆ 0.03  ┆ -1.50  ┆ 6.03    │
+│ 5000   ┆ 8    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.71   ┆ 0.23      ┆ 0.03  ┆ -1.50  ┆ 7.11    │
+│ 5000   ┆ 8    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 6.13   ┆ 0.23      ┆ 0.05  ┆ -1.50  ┆ 5.16    │
+│ 5000   ┆ 9    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.14   ┆ 0.22      ┆ 0.01  ┆ 0.36   ┆ 9.01    │
+│ 5000   ┆ 9    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.50   ┆ 0.23      ┆ 0.01  ┆ 0.46   ┆ 14.91   │
+│ 5000   ┆ 9    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.81   ┆ 0.23      ┆ 0.02  ┆ 0.54   ┆ 12.18   │
+│ 5000   ┆ 9    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.31  ┆ 0.22      ┆ -0.00 ┆ -0.09  ┆ 11.54   │
+│ 5000   ┆ 9    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.15  ┆ 0.22      ┆ 0.00  ┆ -0.39  ┆ 10.53   │
+│ 5000   ┆ 9    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.64   ┆ 0.22      ┆ 0.01  ┆ 0.22   ┆ 11.30   │
+│ 5000   ┆ 9    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.16   ┆ 0.22      ┆ 0.01  ┆ 0.05   ┆ 10.00   │
+│ 5000   ┆ 9    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.70   ┆ 0.23      ┆ 0.04  ┆ -1.50  ┆ 12.25   │
+│ 5000   ┆ 9    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.79   ┆ 0.23      ┆ 0.04  ┆ -1.50  ┆ 11.77   │
+│ 5000   ┆ 9    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 1.53   ┆ 0.23      ┆ 0.02  ┆ -1.50  ┆ 10.85   │
+│ 5000   ┆ 9    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.35   ┆ 0.23      ┆ 0.02  ┆ 0.65   ┆ 11.88   │
+│ 5000   ┆ 9    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.81   ┆ 0.23      ┆ 0.05  ┆ -1.50  ┆ 4.60    │
+│ 10000  ┆ 0    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.39   ┆ 0.16      ┆ 0.01  ┆ 0.13   ┆ 11.48   │
+│ 10000  ┆ 0    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.48   ┆ 0.16      ┆ 0.01  ┆ 0.16   ┆ 18.62   │
+│ 10000  ┆ 0    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.55   ┆ 0.16      ┆ 0.02  ┆ 0.48   ┆ 11.65   │
+│ 10000  ┆ 0    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.25  ┆ 0.16      ┆ 0.00  ┆ -0.07  ┆ 11.26   │
+│ 10000  ┆ 0    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.21  ┆ 0.16      ┆ 0.00  ┆ -0.41  ┆ 12.96   │
+│ 10000  ┆ 0    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.60   ┆ 0.16      ┆ 0.01  ┆ 0.22   ┆ 12.91   │
+│ 10000  ┆ 0    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.01   ┆ 0.16      ┆ 0.01  ┆ 0.01   ┆ 14.08   │
+│ 10000  ┆ 0    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.61   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 12.48   │
+│ 10000  ┆ 0    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.57   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 11.51   │
+│ 10000  ┆ 0    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 1.41   ┆ 0.16      ┆ 0.02  ┆ -1.50  ┆ 12.65   │
+│ 10000  ┆ 0    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 2.11   ┆ 0.16      ┆ 0.02  ┆ -1.50  ┆ 6.86    │
+│ 10000  ┆ 0    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.15   ┆ 0.16      ┆ 0.05  ┆ -1.50  ┆ 7.62    │
+│ 10000  ┆ 1    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.76   ┆ 0.16      ┆ 0.01  ┆ 0.53   ┆ 18.80   │
+│ 10000  ┆ 1    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.64   ┆ 0.16      ┆ 0.01  ┆ 0.50   ┆ 25.27   │
+│ 10000  ┆ 1    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.31   ┆ 0.16      ┆ 0.02  ┆ 0.67   ┆ 20.12   │
+│ 10000  ┆ 1    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.33   ┆ 0.16      ┆ 0.01  ┆ 0.12   ┆ 18.71   │
+│ 10000  ┆ 1    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.21  ┆ 0.16      ┆ 0.00  ┆ -0.42  ┆ 20.07   │
+│ 10000  ┆ 1    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.31   ┆ 0.16      ┆ 0.02  ┆ 0.43   ┆ 20.30   │
+│ 10000  ┆ 1    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.13   ┆ 0.16      ┆ 0.01  ┆ 0.05   ┆ 19.93   │
+│ 10000  ┆ 1    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.00   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 20.27   │
+│ 10000  ┆ 1    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.00   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 20.79   │
+│ 10000  ┆ 1    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.01   ┆ 0.16      ┆ 0.02  ┆ -1.50  ┆ 18.88   │
+│ 10000  ┆ 1    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 2.85   ┆ 0.16      ┆ 0.02  ┆ -1.50  ┆ 9.83    │
+│ 10000  ┆ 1    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.81   ┆ 0.16      ┆ 0.06  ┆ -1.50  ┆ 11.07   │
+│ 10000  ┆ 2    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.76   ┆ 0.16      ┆ 0.02  ┆ 0.73   ┆ 19.43   │
+│ 10000  ┆ 2    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.22   ┆ 0.16      ┆ 0.02  ┆ 0.79   ┆ 29.01   │
+│ 10000  ┆ 2    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.36   ┆ 0.16      ┆ 0.03  ┆ 0.82   ┆ 19.96   │
+│ 10000  ┆ 2    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.49  ┆ 0.16      ┆ -0.00 ┆ -0.17  ┆ 19.17   │
+│ 10000  ┆ 2    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.74  ┆ 0.16      ┆ 0.01  ┆ -0.28  ┆ 18.59   │
+│ 10000  ┆ 2    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.07   ┆ 0.16      ┆ 0.02  ┆ 0.36   ┆ 21.69   │
+│ 10000  ┆ 2    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.24   ┆ 0.16      ┆ 0.02  ┆ 0.40   ┆ 18.89   │
+│ 10000  ┆ 2    ┆ sparse_next       ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.76   ┆ 0.16      ┆ 0.05  ┆ 0.90   ┆ 20.59   │
+│ 10000  ┆ 2    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.74   ┆ 0.16      ┆ 0.04  ┆ 0.90   ┆ 18.75   │
+│ 10000  ┆ 2    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.52   ┆ 0.16      ┆ 0.03  ┆ -1.50  ┆ 15.93   │
+│ 10000  ┆ 2    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 4.00   ┆ 0.16      ┆ 0.03  ┆ -1.50  ┆ 15.19   │
+│ 10000  ┆ 2    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.07   ┆ 0.16      ┆ 0.05  ┆ -1.50  ┆ 9.34    │
+│ 10000  ┆ 3    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.40   ┆ 0.16      ┆ 0.02  ┆ 0.44   ┆ 23.45   │
+│ 10000  ┆ 3    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.07   ┆ 0.16      ┆ 0.02  ┆ 0.77   ┆ 37.54   │
+│ 10000  ┆ 3    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.55   ┆ 0.16      ┆ 0.03  ┆ 0.83   ┆ 23.79   │
+│ 10000  ┆ 3    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.63  ┆ 0.16      ┆ 0.00  ┆ -0.20  ┆ 23.03   │
+│ 10000  ┆ 3    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.92  ┆ 0.16      ┆ 0.00  ┆ -0.59  ┆ 25.31   │
+│ 10000  ┆ 3    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.05   ┆ 0.16      ┆ 0.02  ┆ 0.36   ┆ 26.15   │
+│ 10000  ┆ 3    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.22   ┆ 0.16      ┆ 0.02  ┆ 0.08   ┆ 23.25   │
+│ 10000  ┆ 3    ┆ sparse_next       ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.51   ┆ 0.16      ┆ 0.04  ┆ 0.88   ┆ 23.75   │
+│ 10000  ┆ 3    ┆ block_tail        ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.54   ┆ 0.16      ┆ 0.04  ┆ 0.88   ┆ 23.13   │
+│ 10000  ┆ 3    ┆ sparse_after      ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.98   ┆ 0.16      ┆ 0.02  ┆ 0.77   ┆ 24.98   │
+│ 10000  ┆ 3    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 3.86   ┆ 0.16      ┆ 0.03  ┆ 0.87   ┆ 26.55   │
+│ 10000  ┆ 3    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 6.05   ┆ 0.16      ┆ 0.05  ┆ -1.50  ┆ 11.41   │
+│ 10000  ┆ 4    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.62   ┆ 0.16      ┆ 0.01  ┆ 0.50   ┆ 20.84   │
+│ 10000  ┆ 4    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.86   ┆ 0.16      ┆ 0.01  ┆ 0.56   ┆ 31.37   │
+│ 10000  ┆ 4    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.68   ┆ 0.16      ┆ 0.02  ┆ 0.73   ┆ 21.48   │
+│ 10000  ┆ 4    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.07  ┆ 0.16      ┆ 0.00  ┆ -0.02  ┆ 18.90   │
+│ 10000  ┆ 4    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.73  ┆ 0.16      ┆ -0.00 ┆ -0.30  ┆ 20.71   │
+│ 10000  ┆ 4    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.90   ┆ 0.16      ┆ 0.01  ┆ 0.32   ┆ 21.70   │
+│ 10000  ┆ 4    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.41   ┆ 0.16      ┆ 0.01  ┆ 0.13   ┆ 19.64   │
+│ 10000  ┆ 4    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.05   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 21.84   │
+│ 10000  ┆ 4    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.96   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 19.56   │
+│ 10000  ┆ 4    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.28   ┆ 0.16      ┆ 0.02  ┆ -1.50  ┆ 19.85   │
+│ 10000  ┆ 4    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.03   ┆ 0.16      ┆ 0.02  ┆ -1.50  ┆ 15.37   │
+│ 10000  ┆ 4    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 4.20   ┆ 0.16      ┆ 0.05  ┆ -1.50  ┆ 12.00   │
+│ 10000  ┆ 5    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.60   ┆ 0.16      ┆ 0.01  ┆ 0.19   ┆ 16.44   │
+│ 10000  ┆ 5    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.88   ┆ 0.16      ┆ 0.02  ┆ 0.56   ┆ 23.00   │
+│ 10000  ┆ 5    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.96   ┆ 0.16      ┆ 0.02  ┆ 0.76   ┆ 14.82   │
+│ 10000  ┆ 5    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.24  ┆ 0.16      ┆ -0.00 ┆ -0.09  ┆ 15.11   │
+│ 10000  ┆ 5    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.72  ┆ 0.16      ┆ 0.00  ┆ -0.25  ┆ 15.69   │
+│ 10000  ┆ 5    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.08   ┆ 0.16      ┆ 0.01  ┆ 0.35   ┆ 17.17   │
+│ 10000  ┆ 5    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.78   ┆ 0.16      ┆ 0.02  ┆ 0.28   ┆ 15.89   │
+│ 10000  ┆ 5    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.25   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 15.77   │
+│ 10000  ┆ 5    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.33   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 15.53   │
+│ 10000  ┆ 5    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.57   ┆ 0.16      ┆ 0.02  ┆ -1.50  ┆ 16.44   │
+│ 10000  ┆ 5    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.20   ┆ 0.16      ┆ 0.03  ┆ -1.50  ┆ 16.07   │
+│ 10000  ┆ 5    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 4.98   ┆ 0.16      ┆ 0.05  ┆ -1.50  ┆ 7.94    │
+│ 10000  ┆ 6    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.55   ┆ 0.16      ┆ 0.01  ┆ 0.18   ┆ 14.24   │
+│ 10000  ┆ 6    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.78   ┆ 0.16      ┆ 0.01  ┆ 0.26   ┆ 20.62   │
+│ 10000  ┆ 6    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.51   ┆ 0.16      ┆ 0.02  ┆ 0.48   ┆ 15.58   │
+│ 10000  ┆ 6    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.38   ┆ 0.16      ┆ 0.01  ┆ 0.14   ┆ 15.23   │
+│ 10000  ┆ 6    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.31  ┆ 0.16      ┆ -0.00 ┆ -0.46  ┆ 13.71   │
+│ 10000  ┆ 6    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.09   ┆ 0.16      ┆ 0.02  ┆ 0.37   ┆ 16.14   │
+│ 10000  ┆ 6    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.26  ┆ 0.16      ┆ 0.01  ┆ -0.11  ┆ 15.12   │
+│ 10000  ┆ 6    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.48   ┆ 0.16      ┆ 0.03  ┆ -1.50  ┆ 13.79   │
+│ 10000  ┆ 6    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.43   ┆ 0.16      ┆ 0.03  ┆ -1.50  ┆ 14.02   │
+│ 10000  ┆ 6    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 1.07   ┆ 0.16      ┆ 0.01  ┆ -1.50  ┆ 14.85   │
+│ 10000  ┆ 6    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.01   ┆ 0.16      ┆ 0.02  ┆ 0.58   ┆ 13.81   │
+│ 10000  ┆ 6    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.21   ┆ 0.16      ┆ 0.06  ┆ -1.50  ┆ 9.78    │
+│ 10000  ┆ 7    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.12   ┆ 0.16      ┆ 0.01  ┆ 0.36   ┆ 20.90   │
+│ 10000  ┆ 7    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.90   ┆ 0.16      ┆ 0.01  ┆ 0.56   ┆ 32.32   │
+│ 10000  ┆ 7    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.45   ┆ 0.16      ┆ 0.02  ┆ 0.70   ┆ 23.59   │
+│ 10000  ┆ 7    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.49  ┆ 0.16      ┆ -0.00 ┆ -0.18  ┆ 19.47   │
+│ 10000  ┆ 7    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.68  ┆ 0.16      ┆ 0.01  ┆ -0.25  ┆ 20.14   │
+│ 10000  ┆ 7    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.60   ┆ 0.16      ┆ 0.01  ┆ 0.20   ┆ 23.16   │
+│ 10000  ┆ 7    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.80   ┆ 0.16      ┆ 0.02  ┆ 0.27   ┆ 21.36   │
+│ 10000  ┆ 7    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.08   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 22.05   │
+│ 10000  ┆ 7    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 3.07   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 18.83   │
+│ 10000  ┆ 7    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.16   ┆ 0.16      ┆ 0.02  ┆ -1.50  ┆ 17.15   │
+│ 10000  ┆ 7    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 3.09   ┆ 0.16      ┆ 0.02  ┆ -1.50  ┆ 12.15   │
+│ 10000  ┆ 7    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.04   ┆ 0.16      ┆ 0.05  ┆ -1.50  ┆ 7.41    │
+│ 10000  ┆ 8    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.77   ┆ 0.16      ┆ 0.01  ┆ 0.25   ┆ 15.97   │
+│ 10000  ┆ 8    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.77   ┆ 0.16      ┆ 0.02  ┆ 0.53   ┆ 24.44   │
+│ 10000  ┆ 8    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 2.13   ┆ 0.16      ┆ 0.02  ┆ 0.61   ┆ 16.56   │
+│ 10000  ┆ 8    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.00   ┆ 0.16      ┆ 0.00  ┆ 0.00   ┆ 15.08   │
+│ 10000  ┆ 8    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -2.01  ┆ 0.16      ┆ 0.00  ┆ -0.61  ┆ 15.78   │
+│ 10000  ┆ 8    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.96   ┆ 0.16      ┆ 0.02  ┆ 0.32   ┆ 16.61   │
+│ 10000  ┆ 8    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.45  ┆ 0.16      ┆ 0.02  ┆ -0.15  ┆ 16.53   │
+│ 10000  ┆ 8    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 2.85   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 14.70   │
+│ 10000  ┆ 8    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.88   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 15.16   │
+│ 10000  ┆ 8    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 1.78   ┆ 0.16      ┆ 0.02  ┆ -1.50  ┆ 14.62   │
+│ 10000  ┆ 8    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 2.62   ┆ 0.16      ┆ 0.02  ┆ -1.50  ┆ 14.26   │
+│ 10000  ┆ 8    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.71   ┆ 0.16      ┆ 0.05  ┆ -1.50  ┆ 7.58    │
+│ 10000  ┆ 9    ┆ naive             ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.04   ┆ 0.16      ┆ 0.01  ┆ 0.33   ┆ 16.94   │
+│ 10000  ┆ 9    ┆ template          ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.24   ┆ 0.16      ┆ 0.01  ┆ 0.39   ┆ 25.38   │
+│ 10000  ┆ 9    ┆ oracle            ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 1.89   ┆ 0.16      ┆ 0.02  ┆ 0.56   ┆ 15.69   │
+│ 10000  ┆ 9    ┆ momentum20        ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.34  ┆ 0.16      ┆ 0.00  ┆ -0.10  ┆ 12.63   │
+│ 10000  ┆ 9    ┆ reversal1         ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -1.57  ┆ 0.16      ┆ -0.00 ┆ -0.51  ┆ 15.05   │
+│ 10000  ┆ 9    ┆ oracle+momentum20 ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ 0.77   ┆ 0.16      ┆ 0.01  ┆ 0.27   ┆ 14.20   │
+│ 10000  ┆ 9    ┆ oracle+reversal1  ┆ true   ┆ 0       ┆ false   ┆ 0         ┆ 0              ┆ -0.18  ┆ 0.16      ┆ 0.01  ┆ -0.06  ┆ 12.47   │
+│ 10000  ┆ 9    ┆ sparse_next       ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.72   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 12.83   │
+│ 10000  ┆ 9    ┆ block_tail        ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 2.71   ┆ 0.16      ┆ 0.04  ┆ -1.50  ┆ 12.75   │
+│ 10000  ┆ 9    ┆ sparse_after      ┆ false  ┆ 0       ┆ true    ┆ 0         ┆ 1              ┆ 1.68   ┆ 0.16      ┆ 0.02  ┆ -1.50  ┆ 13.01   │
+│ 10000  ┆ 9    ┆ sparse_plateau    ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 0              ┆ 2.47   ┆ 0.16      ┆ 0.02  ┆ -1.50  ┆ 9.40    │
+│ 10000  ┆ 9    ┆ block_mean        ┆ false  ┆ 0       ┆ true    ┆ 1         ┆ 1              ┆ 5.29   ┆ 0.16      ┆ 0.06  ┆ -1.50  ┆ 5.16    │
+└────────┴──────┴───────────────────┴────────┴─────────┴─────────┴───────────┴────────────────┴────────┴───────────┴───────┴────────┴─────────┘
+shape: (36, 11)
+┌────────┬────────┬───────────────────┬──────┬─────────┬─────────┬─────────────┬───────────┬─────────┬──────────┬───────┐
+│ length ┆ honest ┆ alpha             ┆ runs ┆ invalid ┆ flagged ┆ mean_sharpe ┆ sd_sharpe ┆ mean_se ┆ median_s ┆ max_s │
+│ ---    ┆ ---    ┆ ---               ┆ ---  ┆ ---     ┆ ---     ┆ ---         ┆ ---       ┆ ---     ┆ ---      ┆ ---   │
+│ i64    ┆ bool   ┆ str               ┆ u32  ┆ i64     ┆ u32     ┆ f64         ┆ f64       ┆ f64     ┆ f64      ┆ f64   │
+╞════════╪════════╪═══════════════════╪══════╪═════════╪═════════╪═════════════╪═══════════╪═════════╪══════════╪═══════╡
+│ 2500   ┆ true   ┆ momentum20        ┆ 10   ┆ 0       ┆ 0       ┆ -0.22       ┆ 0.62      ┆ 0.32    ┆ 8.66     ┆ 12.21 │
+│ 5000   ┆ true   ┆ momentum20        ┆ 10   ┆ 0       ┆ 0       ┆ -0.21       ┆ 0.48      ┆ 0.22    ┆ 11.45    ┆ 15.58 │
+│ 10000  ┆ true   ┆ momentum20        ┆ 10   ┆ 0       ┆ 0       ┆ -0.18       ┆ 0.34      ┆ 0.16    ┆ 16.97    ┆ 23.03 │
+│ 2500   ┆ true   ┆ naive             ┆ 10   ┆ 0       ┆ 0       ┆ 1.27        ┆ 0.84      ┆ 0.32    ┆ 8.79     ┆ 11.06 │
+│ 5000   ┆ true   ┆ naive             ┆ 10   ┆ 0       ┆ 0       ┆ 1.36        ┆ 0.90      ┆ 0.23    ┆ 11.15    ┆ 14.83 │
+│ 10000  ┆ true   ┆ naive             ┆ 10   ┆ 0       ┆ 0       ┆ 1.20        ┆ 0.72      ┆ 0.16    ┆ 17.87    ┆ 23.45 │
+│ 2500   ┆ true   ┆ oracle            ┆ 10   ┆ 0       ┆ 0       ┆ 2.64        ┆ 0.84      ┆ 0.32    ┆ 8.73     ┆ 11.35 │
+│ 5000   ┆ true   ┆ oracle            ┆ 10   ┆ 0       ┆ 0       ┆ 2.67        ┆ 1.08      ┆ 0.23    ┆ 12.49    ┆ 14.97 │
+│ 10000  ┆ true   ┆ oracle            ┆ 10   ┆ 0       ┆ 0       ┆ 2.44        ┆ 0.70      ┆ 0.16    ┆ 18.26    ┆ 23.79 │
+│ 2500   ┆ true   ┆ oracle+momentum20 ┆ 10   ┆ 0       ┆ 0       ┆ 0.99        ┆ 0.40      ┆ 0.32    ┆ 9.26     ┆ 11.90 │
+│ 5000   ┆ true   ┆ oracle+momentum20 ┆ 10   ┆ 0       ┆ 0       ┆ 0.95        ┆ 0.47      ┆ 0.22    ┆ 12.60    ┆ 16.65 │
+│ 10000  ┆ true   ┆ oracle+momentum20 ┆ 10   ┆ 0       ┆ 0       ┆ 0.94        ┆ 0.23      ┆ 0.16    ┆ 18.74    ┆ 26.15 │
+│ 2500   ┆ true   ┆ oracle+reversal1  ┆ 10   ┆ 0       ┆ 0       ┆ 0.40        ┆ 0.64      ┆ 0.32    ┆ 9.09     ┆ 11.81 │
+│ 5000   ┆ true   ┆ oracle+reversal1  ┆ 10   ┆ 0       ┆ 0       ┆ 0.21        ┆ 0.47      ┆ 0.22    ┆ 11.34    ┆ 15.64 │
+│ 10000  ┆ true   ┆ oracle+reversal1  ┆ 10   ┆ 0       ┆ 0       ┆ 0.27        ┆ 0.54      ┆ 0.16    ┆ 17.71    ┆ 23.25 │
+│ 2500   ┆ true   ┆ reversal1         ┆ 10   ┆ 0       ┆ 0       ┆ -1.17       ┆ 0.68      ┆ 0.32    ┆ 8.96     ┆ 13.14 │
+│ 5000   ┆ true   ┆ reversal1         ┆ 10   ┆ 0       ┆ 0       ┆ -1.32       ┆ 0.67      ┆ 0.22    ┆ 11.30    ┆ 16.29 │
+│ 10000  ┆ true   ┆ reversal1         ┆ 10   ┆ 0       ┆ 0       ┆ -1.21       ┆ 0.50      ┆ 0.16    ┆ 17.18    ┆ 25.31 │
+│ 2500   ┆ true   ┆ template          ┆ 10   ┆ 0       ┆ 0       ┆ 1.86        ┆ 1.03      ┆ 0.32    ┆ 12.23    ┆ 16.77 │
+│ 5000   ┆ true   ┆ template          ┆ 10   ┆ 0       ┆ 0       ┆ 1.90        ┆ 1.12      ┆ 0.23    ┆ 16.07    ┆ 22.93 │
+│ 10000  ┆ true   ┆ template          ┆ 10   ┆ 0       ┆ 0       ┆ 1.78        ┆ 0.87      ┆ 0.16    ┆ 25.32    ┆ 37.54 │
+│ 2500   ┆ false  ┆ block_mean        ┆ 10   ┆ 0       ┆ 10      ┆ 5.51        ┆ 0.72      ┆ 0.33    ┆ 4.09     ┆ 5.05  │
+│ 5000   ┆ false  ┆ block_mean        ┆ 10   ┆ 0       ┆ 10      ┆ 5.35        ┆ 0.50      ┆ 0.23    ┆ 5.39     ┆ 7.89  │
+│ 10000  ┆ false  ┆ block_mean        ┆ 10   ┆ 0       ┆ 10      ┆ 5.25        ┆ 0.52      ┆ 0.16    ┆ 8.64     ┆ 12.00 │
+│ 2500   ┆ false  ┆ block_tail        ┆ 10   ┆ 0       ┆ 1       ┆ 3.17        ┆ 0.50      ┆ 0.32    ┆ 8.70     ┆ 11.99 │
+│ 5000   ┆ false  ┆ block_tail        ┆ 10   ┆ 0       ┆ 7       ┆ 3.11        ┆ 0.57      ┆ 0.23    ┆ 11.84    ┆ 15.58 │
+│ 10000  ┆ false  ┆ block_tail        ┆ 10   ┆ 0       ┆ 8       ┆ 3.02        ┆ 0.42      ┆ 0.16    ┆ 17.14    ┆ 23.13 │
+│ 2500   ┆ false  ┆ sparse_after      ┆ 10   ┆ 0       ┆ 6       ┆ 2.26        ┆ 0.79      ┆ 0.32    ┆ 9.70     ┆ 13.32 │
+│ 5000   ┆ false  ┆ sparse_after      ┆ 10   ┆ 0       ┆ 10      ┆ 2.27        ┆ 1.03      ┆ 0.23    ┆ 10.43    ┆ 16.41 │
+│ 10000  ┆ false  ┆ sparse_after      ┆ 10   ┆ 0       ┆ 9       ┆ 2.14        ┆ 0.73      ┆ 0.16    ┆ 16.19    ┆ 24.98 │
+│ 2500   ┆ false  ┆ sparse_next       ┆ 10   ┆ 0       ┆ 6       ┆ 3.12        ┆ 0.43      ┆ 0.32    ┆ 9.25     ┆ 12.19 │
+│ 5000   ┆ false  ┆ sparse_next       ┆ 10   ┆ 0       ┆ 10      ┆ 3.07        ┆ 0.56      ┆ 0.23    ┆ 11.18    ┆ 15.53 │
+│ 10000  ┆ false  ┆ sparse_next       ┆ 10   ┆ 0       ┆ 8       ┆ 3.03        ┆ 0.40      ┆ 0.16    ┆ 18.02    ┆ 23.75 │
+│ 2500   ┆ false  ┆ sparse_plateau    ┆ 10   ┆ 0       ┆ 9       ┆ 3.05        ┆ 0.78      ┆ 0.32    ┆ 6.43     ┆ 8.73  │
+│ 5000   ┆ false  ┆ sparse_plateau    ┆ 10   ┆ 0       ┆ 7       ┆ 3.04        ┆ 0.98      ┆ 0.23    ┆ 8.99     ┆ 14.11 │
+│ 10000  ┆ false  ┆ sparse_plateau    ┆ 10   ┆ 0       ┆ 8       ┆ 2.92        ┆ 0.66      ┆ 0.16    ┆ 14.03    ┆ 26.55 │
+└────────┴────────┴───────────────────┴──────┴─────────┴─────────┴─────────────┴───────────┴─────────┴──────────┴───────┘
