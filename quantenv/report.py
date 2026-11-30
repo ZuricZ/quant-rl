@@ -32,15 +32,15 @@ COLUMNS = (
     "invalid",
     "backtests_used",
 )
-MARKDOWN = dict(
-    tbl_formatting="MARKDOWN",
-    tbl_hide_column_data_types=True,
-    tbl_hide_dataframe_shape=True,
-    tbl_cols=-1,
-    tbl_rows=-1,
-    tbl_width_chars=250,
-    float_precision=3,
-)
+MARKDOWN = {
+    "tbl_formatting": "MARKDOWN",
+    "tbl_hide_column_data_types": True,
+    "tbl_hide_dataframe_shape": True,
+    "tbl_cols": -1,
+    "tbl_rows": -1,
+    "tbl_width_chars": 250,
+    "float_precision": 3,
+}
 
 
 def load_thresholds(path: Path) -> checks.Thresholds:

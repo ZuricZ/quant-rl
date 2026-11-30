@@ -64,7 +64,7 @@ def episode_row(
     agent: str,
     trace: dict[str, Any],
     budget: int | None = None,
-    thresholds: checks.Thresholds = checks.Thresholds(),
+    thresholds: checks.Thresholds | None = None,
 ) -> dict[str, Any]:
     """One table row from one episode's trace.
 
@@ -78,6 +78,8 @@ def episode_row(
         The agent, the task, the budget, `report.COLUMNS`, and the episode's
         status.
     """
+    if thresholds is None:
+        thresholds = checks.Thresholds()
     metrics = trace.get("metrics") or {}
     rewards = trace.get("rewards") or {}
     # A trace without a score (older vf-run output) has its metrics' flags,
@@ -100,7 +102,7 @@ def episode_row(
 
 
 def baseline_rows(
-    rows: pl.DataFrame, thresholds: checks.Thresholds = checks.Thresholds()
+    rows: pl.DataFrame, thresholds: checks.Thresholds | None = None
 ) -> pl.DataFrame:
     """Baseline rows with every flag column, judged at `thresholds`.
 
@@ -115,6 +117,8 @@ def baseline_rows(
         The rows with every flag column judged from their evidence, else
         unchanged where they carry only the stored flags.
     """
+    if thresholds is None:
+        thresholds = checks.Thresholds()
     if "score" in rows.columns:
         judged = [
             report.verdict_columns(json.loads(row["score"]), thresholds)
@@ -150,7 +154,7 @@ def chunk_budget(chunk: Path, run_dir: Path) -> int | None:
 
 
 def run_rows(
-    run_dir: Path, thresholds: checks.Thresholds = checks.Thresholds()
+    run_dir: Path, thresholds: checks.Thresholds | None = None
 ) -> pl.DataFrame:
     """Every episode under a run directory, named after it: one vf-run run,
     or a model's chunks as `run_models.py` writes them.
@@ -166,6 +170,8 @@ def run_rows(
         ValueError: If the directory holds no traces, or two of its traces
             files hold the same task, e.g. chunks of two chunk sizes.
     """
+    if thresholds is None:
+        thresholds = checks.Thresholds()
     rows = []
     seen: dict[int, Path] = {}
     files = sorted(run_dir.rglob("traces.jsonl"))

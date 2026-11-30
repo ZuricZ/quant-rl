@@ -44,9 +44,9 @@ with each check a pure `fires(evidence, thresholds)` and a finite
 the evidence is read.
 """
 
-from collections.abc import Callable, Iterable, Mapping
 import dataclasses
 import math
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Literal
 
 import polars as pl

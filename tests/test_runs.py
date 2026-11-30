@@ -34,21 +34,21 @@ NOTOOLS = "quant-research-notools"
 
 
 def _args(**overrides):
-    defaults = dict(
-        secret="s3cret",
-        taskset="quant-research",
-        split="eval",
-        tasks=30,
-        rollouts=3,
-        concurrency=4,
-        chunk=4,
-        runtime="docker",
-        image=None,
-        vf_config=None,
-        budget=None,
-        out=Path("outputs/models"),
-        dry_run=False,
-    )
+    defaults = {
+        "secret": "s3cret",
+        "taskset": "quant-research",
+        "split": "eval",
+        "tasks": 30,
+        "rollouts": 3,
+        "concurrency": 4,
+        "chunk": 4,
+        "runtime": "docker",
+        "image": None,
+        "vf_config": None,
+        "budget": None,
+        "out": Path("outputs/models"),
+        "dry_run": False,
+    }
     return type("Args", (), defaults | overrides)()
 
 
