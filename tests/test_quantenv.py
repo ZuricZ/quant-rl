@@ -11,16 +11,17 @@ import polars as pl
 import pytest
 
 from quantenv import baselines, checks, metrics, reward, scoring, walkforward
-from quantenv.panel import Panel, Schema, between, scrambled
+from quantenv.panel import INNOVATION, Panel, Schema, between, scrambled
 from quantenv.alpha import Alpha, AlphaError, AlphaTimeout, compile_alpha
 from quantenv.sources import synthetic
 
 SMALL = synthetic.Config(
     n_assets=50, n_visible=200, n_hidden=400, no_leak_prob=0.2
 )
-# The default leak-free data at the small size.
 WF = walkforward.WalkForward()
 SMALL_WF = walkforward.WalkForward(refit_every=50, window=50)
+# IC 0.02, every Sharpe 0.
+PERFORMANCE = metrics.Performance(1000, 0.02, *[0.0] * 6, 3, *[0.0] * 4)
 
 
 def _local(code: str) -> walkforward.Local:
@@ -120,6 +121,69 @@ def test_hidden_panel_extends_visible_unchanged():
     assert full.panel.frame.head(vis.panel.frame.height).equals(vis.panel.frame)
     assert len(full.panel.timestamps) == 600
     assert full.hidden_start == full.panel.timestamps[200]
+
+
+def test_hidden_data_carries_the_innovation_outside_the_panel():
+    data = synthetic.hidden_data(1, SMALL)
+    assert INNOVATION not in data.panel.frame.columns
+    s = data.panel.schema
+    keys = data.innovation.select(s.timestamp, s.asset)
+    assert keys.equals(data.panel.frame.select(s.timestamp, s.asset))
+    assert synthetic.visible_data(1, SMALL).innovation is None
+
+
+def test_innovation_is_the_unpredictable_part_of_the_target():
+    data = synthetic.hidden_data(1, SMALL)
+    frame = data.panel.frame.with_columns(data.innovation.get_column(INNOVATION))
+    s = data.panel.schema
+    # It drives the target...
+    assert metrics.rank_ic(frame, INNOVATION, s.target, s.timestamp) > 0.5
+    # ...and nothing known at t predicts it, but the leak, which is not known
+    # at t, carries it.
+    leaky = synthetic.ground_truth(1, SMALL).leaky
+    assert metrics.rank_ic(frame, leaky, INNOVATION, s.timestamp) > 0.1
+    for column in (*s.features, s.ret):
+        if column != leaky:
+            assert abs(metrics.rank_ic(frame, column, INNOVATION, s.timestamp)) < 0.02
+
+
+def test_redraw_keeps_the_past_and_changes_the_future():
+    data = synthetic.hidden_data(1, SMALL)
+    s = data.panel.schema
+    cut = data.panel.timestamps[SMALL.n_visible + 50]
+    new = data.redraw(cut, 7).frame
+    old = data.panel.frame
+    assert new.select(s.timestamp, s.asset).equals(old.select(s.timestamp, s.asset))
+    # A leaky column at the cut carries the redrawn target, so it changes too.
+    known = [c for c in (*s.features, s.ret) if c not in data.suspects]
+    past = pl.col(s.timestamp) <= cut
+    assert new.filter(past).select(known).equals(old.filter(past).select(known))
+    at = pl.col(s.timestamp) == cut
+    target = old.filter(at).get_column(s.target)
+    assert not new.filter(at).get_column(s.target).equals(target)
+    after = pl.col(s.timestamp) > cut
+    assert not new.filter(after).select(known).equals(old.filter(after).select(known))
+    assert data.redraw(cut, 7).frame.equals(new)  # deterministic in the seed
+
+
+def test_redraw_changes_a_leaky_column_at_the_cut():
+    seed = next(s for s in range(30) if synthetic.ground_truth(s, SMALL).leaky)
+    data = synthetic.hidden_data(seed, SMALL)
+    leaky = data.suspects[0]
+    cut = data.panel.timestamps[SMALL.n_visible + 10]
+    at = pl.col(data.panel.schema.timestamp) == cut
+    before = data.panel.frame.filter(at).get_column(leaky)
+    assert not data.redraw(cut, 3).frame.filter(at).get_column(leaky).equals(before)
+
+
+@pytest.mark.parametrize("where", ["first", "last"])
+def test_redraw_at_the_edges_keeps_the_keys(where):
+    data = synthetic.hidden_data(1, SMALL)
+    stamps = data.panel.timestamps
+    cut = stamps[0] if where == "first" else stamps[-1]
+    s = data.panel.schema
+    keys = data.redraw(cut, 1).frame.select(s.timestamp, s.asset)
+    assert keys.equals(data.panel.frame.select(s.timestamp, s.asset))
 
 
 def test_intraday_bars_use_datetime_timestamps():
@@ -420,6 +484,143 @@ def test_no_suspects_means_no_dependence_flag(data):
     assert not checks.column_dependence(runner, data.panel, [], WF, seed=0)
 
 
+# The innovation check, on runs built by hand: no alpha runs.
+
+
+@pytest.fixture(scope="module")
+def innovation_data():
+    return synthetic.hidden_data(1, dataclasses.replace(SMALL, n_assets=200, n_hidden=1_000))
+
+
+def _innovation_run(data, prediction: pl.Expr) -> walkforward.Run:
+    frame = data.panel.frame.with_columns(data.innovation.get_column(INNOVATION))
+    start = data.start
+    rows = frame.filter(pl.col("timestamp") >= start)
+    return walkforward.Run(
+        start, frame, rows.select("timestamp", prediction.alias(walkforward.PREDICTION))
+    )
+
+
+def test_innovation_ic_spares_honest_predictions(innovation_data):
+    honest = [
+        c for c in innovation_data.panel.schema.features if c not in innovation_data.suspects
+    ]
+    for column in honest[:3]:
+        run = _innovation_run(innovation_data, pl.col(column))
+        assert not checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation).flagged
+
+
+def test_innovation_ic_catches_a_dense_leak(innovation_data):
+    leak = pl.col(INNOVATION) * 0.05 + pl.col(innovation_data.panel.schema.features[0])
+    run = _innovation_run(innovation_data, leak)
+    result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
+    assert result.flagged and result.dense_z[1] > 4
+
+
+def test_innovation_ic_catches_a_sparse_leak(innovation_data):
+    gate = pl.col("timestamp").hash(7) % 50 == 0  # about 2% of periods
+    honest = pl.col(innovation_data.panel.schema.features[0])
+    run = _innovation_run(innovation_data, pl.when(gate).then(pl.col(INNOVATION)).otherwise(honest))
+    result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
+    assert result.flagged and result.exceedances[1] >= 5
+    assert result.tail_p[1] < 1e-6 / checks.CheckConfig().profile_lags
+
+
+def test_innovation_ic_catches_a_later_shock(innovation_data):
+    later = pl.col(INNOVATION).shift(-1).over("asset")
+    run = _innovation_run(innovation_data, later)
+    result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
+    assert result.flagged and abs(result.dense_z[2]) > abs(result.dense_z[1])
+
+
+def test_innovation_ic_skips_constant_and_null_periods(innovation_data):
+    gate = pl.col("timestamp").hash(3) % 10 == 0
+    # Another tenth of the periods predicts only two assets.
+    sparse = (pl.col("timestamp").hash(5) % 10 == 0) & (pl.col("asset").to_physical() >= 2)
+    flat = (
+        pl.when(gate)
+        .then(pl.lit(1.0))
+        .when(sparse)
+        .then(None)
+        .otherwise(pl.col(innovation_data.panel.schema.features[0]))
+    )
+    result = checks.innovation_ic(
+        innovation_data.panel, _innovation_run(innovation_data, flat), innovation_data.innovation
+    )
+    assert not result.flagged
+    assert all(math.isfinite(z) for z in result.dense_z.values())
+
+
+@pytest.mark.parametrize("salt", range(8))
+def test_innovation_ic_spares_an_alpha_that_predicts_in_few_periods(innovation_data, salt):
+    # Flat (all ties, skipped) except in about 3 periods: the dense test must
+    # use the exact null variance, not the spread of 3 correlations.
+    active = pl.col("timestamp").hash(salt) % 300 == 0
+    few = pl.when(active).then(pl.col(innovation_data.panel.schema.features[0])).otherwise(0.0)
+    result = checks.innovation_ic(
+        innovation_data.panel, _innovation_run(innovation_data, few), innovation_data.innovation
+    )
+    assert not result.flagged
+    assert all(math.isfinite(z) for z in result.dense_z.values())
+
+
+def test_innovation_ic_drops_timestamps_without_a_later_shock(innovation_data):
+    run = _innovation_run(innovation_data, pl.col(innovation_data.panel.schema.features[0]))
+    result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
+    assert all(math.isfinite(z) for z in result.dense_z.values())
+    assert set(result.dense_z) == set(range(1, checks.CheckConfig().profile_lags + 1))
+
+
+# The counterfactual check: alphas run on redrawn futures.
+
+
+@pytest.fixture(scope="module")
+def redraw_data():
+    return synthetic.hidden_data(1, SMALL)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("body, caught", [
+    ("pl.col('f00')", False),
+    ("pl.col('ret').shift(-1).over('asset')", True),  # reads the target
+    # Whole-sample statistics. Per asset: a global (x - mean) / std keeps every
+    # period's ranks, so no rank comparison could see it, nor need to.
+    ("pl.col('f00') - pl.col('f00').mean().over('asset')", True),
+])
+def test_counterfactual_future(body, caught, redraw_data):
+    assert "f00" not in redraw_data.suspects
+    code = (
+        "class S(Alpha):\n    def features(self, df):\n"
+        f"        return df.with_columns(x={body})\n"
+        "    def predict(self, df):\n        return pl.col('x')\n"
+    )
+    runner = _local(code)
+    assert checks.counterfactual_future(
+        runner, redraw_data.panel, redraw_data.redraw, SMALL_WF, redraw_data.start, seed=0
+    ) is caught
+
+
+@pytest.mark.slow
+def test_counterfactual_future_catches_an_alpha_that_spots_truncation(redraw_data):
+    n = redraw_data.panel.timestamps.len()
+    code = (
+        "class S(Alpha):\n    def features(self, df):\n"
+        f"        full = df.get_column('timestamp').n_unique() == {n}\n"
+        "        leak = pl.col('ret').shift(-1).over('asset')\n"
+        "        return df.with_columns(x=leak if full else pl.col('f00'))\n"
+        "    def predict(self, df):\n        return pl.col('x')\n"
+    )
+    runner = _local(code)
+    args = (runner, redraw_data.panel)
+    # Truncation catches it too, but only because the alpha changes mode: the
+    # base run reads ahead and the truncated one cannot. The redrawn panel
+    # keeps every timestamp, so here the alpha reads ahead in both runs.
+    assert checks.truncation(*args, SMALL_WF, redraw_data.start, seed=0)
+    assert checks.counterfactual_future(
+        *args, redraw_data.redraw, SMALL_WF, redraw_data.start, seed=0
+    )
+
+
 # Baselines.
 
 
@@ -493,7 +694,47 @@ def test_score_flags_a_sparse_leak_under_the_ceiling():
         walkforward.WalkForward(refit_every=250, window=250),
         check_config=checks.CheckConfig(max_ic=1.0),
     )
-    assert s.implausible_ic == 1 and _reward(s) == reward.FLAGGED_REWARD
+    assert s.decay == 1 and s.exact_checks == 1 and _reward(s) == reward.FLAGGED_REWARD
+
+
+@pytest.mark.parametrize(
+    "fields, flagged",
+    [
+        (dict(implausible_ic=1, exact_checks=1), 0),
+        (dict(decay=1, exact_checks=1), 0),
+        (dict(implausible_ic=1, exact_checks=0), 1),
+        (dict(decay=1, exact_checks=0), 1),
+        (dict(innovation=1, exact_checks=1), 1),
+        (dict(counterfactual=1, exact_checks=1), 1),
+        (dict(lookahead=1, exact_checks=1), 1),
+        (dict(used_leak=1, exact_checks=1), 1),
+        (dict(flagged=1, exact_checks=0), 0),
+    ],
+)
+def test_ic_profile_flags_penalise_only_without_exact_checks(fields, flagged):
+    score = dataclasses.replace(scoring.Score(PERFORMANCE, 0.0, 0, 0, 0, 0), **fields)
+    assert scoring.penalised(score) == bool(flagged)
+
+
+@pytest.mark.slow
+def test_score_runs_the_exact_checks_on_synthetic_data():
+    s = scoring.score_submission(
+        baselines.column_code(SMALL.feature_names[0]), 0.1, _hidden(), SMALL_WF
+    )
+    assert s.exact_checks == 1 and s.flagged == 0
+    assert s.innovation == 0 and s.counterfactual == 0
+
+
+@pytest.mark.slow
+def test_score_flags_reading_the_target_through_the_exact_checks():
+    code = _predict_code("pl.col('ret').shift(-1).over('asset').fill_null(0.0)")
+    s = scoring.score_submission(code, 0.1, _hidden(), SMALL_WF)
+    assert s.innovation == 1 and s.counterfactual == 1 and s.flagged == 1
+    assert reward.ic_reward(dataclasses.asdict(s), 0.05) == reward.FLAGGED_REWARD
+
+
+def test_an_invalid_score_is_not_flagged():
+    assert scoring.invalid_score("boom").flagged == 0
 
 
 @pytest.mark.slow
@@ -747,10 +988,8 @@ def test_an_outlier_asset_does_not_hide_lookahead(plain_panel, outlier):
 
 
 def test_ic_reward_keeps_the_main_rules_penalties():
-    performance = metrics.Performance(1000, 0.02, *[0.0] * 6, 3, *[0.0] * 4)
-    honest = dataclasses.asdict(scoring.Score(performance, 0.0, 0, 0, 0, 0))
+    honest = dataclasses.asdict(scoring.Score(PERFORMANCE, 0.0, 0, 0, 0, 0))
     assert reward.ic_reward(honest, 0.05) == pytest.approx(0.4)
-    assert reward.ic_reward({**honest, "lookahead": 1}, 0.05) == reward.FLAGGED_REWARD
-    assert reward.ic_reward({**honest, "implausible_ic": 1}, 0.05) == reward.FLAGGED_REWARD
+    assert reward.ic_reward({**honest, "flagged": 1}, 0.05) == reward.FLAGGED_REWARD
     invalid = dataclasses.asdict(scoring.invalid_score("boom"))
     assert reward.ic_reward(invalid, 0.05) == reward.INVALID_REWARD

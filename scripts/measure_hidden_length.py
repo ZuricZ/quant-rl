@@ -114,7 +114,6 @@ def measure(index: int, length: int, secret: str) -> list[dict]:
         score = scoring.score_submission(code, 0.0, hidden)
         seconds = time.perf_counter() - started
         p = score.performance
-        flagged = bool(score.used_leak or score.lookahead or score.implausible_ic)
         rows.append(
             {
                 "length": length,
@@ -122,9 +121,12 @@ def measure(index: int, length: int, secret: str) -> list[dict]:
                 "alpha": name,
                 "honest": honest,
                 "invalid": score.invalid,
-                "flagged": flagged,
+                "flagged": bool(score.flagged),
                 "lookahead": score.lookahead,
                 "implausible_ic": score.implausible_ic,
+                "decay": score.decay,
+                "innovation": score.innovation,
+                "counterfactual": score.counterfactual,
                 "sharpe": None if p is None else p.sharpe,
                 "sharpe_se": None if p is None else p.sharpe_se,
                 "ic": None if p is None else p.ic,

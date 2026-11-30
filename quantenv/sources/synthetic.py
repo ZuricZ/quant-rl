@@ -30,6 +30,7 @@ transformation is a polars expression.
 
 import dataclasses
 import datetime as dt
+import functools
 import hashlib
 import itertools
 import math
@@ -38,7 +39,7 @@ from typing import Any
 import numpy as np
 import polars as pl
 
-from quantenv.panel import EvalData, Panel, Schema
+from quantenv.panel import INNOVATION, EvalData, Panel, Schema
 
 # Scratch columns of the generator, dropped before the panel is returned.
 _IDIO = "_idio"
@@ -273,12 +274,17 @@ class Synthetic:
         truth: Ground truth for the seed.
         hidden_start: First hidden timestamp, or None if the panel holds only
             the visible periods.
+        innovation: The raw idiosyncratic draw in each row's target (unit
+            variance, iid across rows), keyed by timestamp and asset in panel
+            order, in column `INNOVATION`. Kept out of the panel so it cannot
+            reach agent code.
     """
 
     seed: int
     panel: Panel
     truth: GroundTruth
     hidden_start: Any = None
+    innovation: pl.DataFrame | None = None
 
 
 def dataset_seed(index: int, secret: str, split: str) -> int:
@@ -548,16 +554,142 @@ def generate(
         The panel and its ground truth.
     """
     world = _world(seed, config)
+    full = _build(*_seeded_draws(seed, config, hidden), config, world)
+    schema = config.schema
+    panel = Panel(full.drop(INNOVATION), schema)
+    hidden_start = panel.timestamps[config.n_visible] if hidden else None
+    innovation = full.select(schema.timestamp, schema.asset, INNOVATION)
+    return Synthetic(seed, panel, world.truth, hidden_start, innovation)
+
+
+def redraw(seed: int, config: Config, cut: Any, redraw_seed: int) -> Panel:
+    """The hidden panel of a seed with the same past and a fresh future.
+
+    Every random draw of a timestamp after `cut` is replaced by a fresh one
+    from `redraw_seed`, and so are the target's own shocks at `cut`: its
+    idiosyncratic draw, the period's return factors and the leak's noise.
+    Every other draw at or before `cut` (the features' shocks, the market
+    volatility shock, the regime switch) is kept, as is the world: roles,
+    signal weights, loadings and per-asset volatilities. Every recursion is
+    causal, so the features and `ret` up to `cut` are unchanged; the target
+    at `cut`, and a leaky column at `cut`, change.
+
+    Code that learns `redraw_seed` could tell a redrawn panel from the
+    original, so only trusted code calls this, with a seed derived like
+    `check_seed`.
+
+    Args:
+        seed: Dataset seed.
+        config: Generator parameters.
+        cut: A timestamp of the panel, or any value comparable with them.
+        redraw_seed: Non-negative integer seed for the fresh draws.
+
+    Returns:
+        A panel with the keys, row order and schema of
+        `hidden_data(seed, config).panel`.
+    """
+    world = _world(seed, config)
+    rows, periods = _seeded_draws(seed, config, hidden=True)
+    fresh_rows, fresh_periods = _draws(
+        np.random.SeedSequence([seed, redraw_seed]),
+        config,
+        0,
+        config.n_visible + config.n_hidden,
+    )
+    schema = config.schema
+    ts, asset = schema.timestamp, schema.asset
+    # The shocks in the target at t, which nothing known at t determines.
+    target_shocks = {
+        _IDIO,
+        _LEAK_NOISE,
+        *_factor_names(config.n_return_factors, "_F"),
+    }
+    rows = _splice(rows, fresh_rows, (ts, asset), cut, target_shocks)
+    periods = _splice(periods, fresh_periods, (ts,), cut, target_shocks)
+    return Panel(_build(rows, periods, config, world).drop(INNOVATION), schema)
+
+
+def _splice(
+    kept: pl.DataFrame,
+    fresh: pl.DataFrame,
+    keys: tuple[str, ...],
+    cut: Any,
+    at_cut: set[str],
+) -> pl.DataFrame:
+    """Draws from `kept` up to `cut` and from `fresh` after it.
+
+    Args:
+        kept: Draws with key columns `keys`, the timestamp first.
+        fresh: Draws with the same columns, keys and row order.
+        keys: Key columns, taken from `kept`.
+        cut: Last timestamp whose draws are kept.
+        at_cut: Columns whose draws at `cut` are fresh too.
+
+    Returns:
+        The spliced draws, with the columns and rows of `kept`.
+    """
+    ts = pl.col(keys[0])
+    drawn = [name for name in kept.columns if name not in keys]
+    suffix = "_fresh"
+    new = fresh.select(pl.col(drawn).name.suffix(suffix))
+    return (
+        pl.concat([kept, new], how="horizontal")
+        .lazy()
+        .select(
+            *keys,
+            *(
+                pl.when(ts >= cut if name in at_cut else ts > cut)
+                .then(pl.col(name + suffix))
+                .otherwise(pl.col(name))
+                .alias(name)
+                for name in drawn
+            ),
+        )
+        .collect()
+    )
+
+
+def _seeded_draws(
+    seed: int, config: Config, hidden: bool
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """The seed's draws of the visible periods, then of the hidden ones if
+    `hidden`, each from its own stream.
+
+    Args:
+        seed: Dataset seed.
+        config: Generator parameters.
+        hidden: Whether to draw the hidden periods too.
+
+    Returns:
+        Per-row and per-period draws, as `_draws` gives them.
+    """
     streams = _streams(seed)
     parts = [_draws(streams[1], config, 0, config.n_visible)]
     if hidden:
         parts.append(_draws(streams[2], config, config.n_visible, config.n_hidden))
     rows = pl.concat([p[0] for p in parts], rechunk=False)
     periods = pl.concat([p[1] for p in parts], rechunk=False)
+    return rows, periods
 
+
+def _build(
+    rows: pl.DataFrame, periods: pl.DataFrame, config: Config, world: _World
+) -> pl.DataFrame:
+    """The panel's columns and the innovation, from the draws.
+
+    Args:
+        rows: Per-row draws with the (timestamp, asset) keys, timestamp-major
+            with every asset in every period.
+        periods: Per-period draws with the timestamp.
+        config: Generator parameters.
+        world: The seed's world.
+
+    Returns:
+        The keys, features, `ret`, target and `INNOVATION` columns.
+    """
     schema = config.schema
     ts, asset = schema.timestamp, schema.asset
-    frame = (
+    return (
         rows.lazy()
         .join(_period_states(periods, config, world), on=ts, maintain_order="left")
         .with_columns((pl.col(ts) == pl.col(ts).first()).alias(_FIRST))
@@ -570,12 +702,16 @@ def generate(
             # the previous period's row is exactly n_assets rows back.
             pl.col(schema.target).shift(config.n_assets).alias(schema.ret),
         )
-        .select(ts, asset, *schema.features, schema.ret, schema.target)
+        .select(
+            ts,
+            asset,
+            *schema.features,
+            schema.ret,
+            schema.target,
+            pl.col(_IDIO).cast(pl.Float64).alias(INNOVATION),
+        )
         .collect()
     )
-    panel = Panel(frame, schema)
-    hidden_start = panel.timestamps[config.n_visible] if hidden else None
-    return Synthetic(seed, panel, world.truth, hidden_start)
 
 
 def _draws(
@@ -797,8 +933,9 @@ def hidden_data(seed: int, config: Config = DEFAULT_CONFIG) -> EvalData:
         config: Generator parameters.
 
     Returns:
-        The full panel, the first hidden timestamp, the suspect columns and
-        a seed for the checks derived from `seed`.
+        The full panel, the first hidden timestamp, the suspect columns, a
+        seed for the checks derived from `seed`, the target's
+        idiosyncratic shocks, and the redraw of its future.
     """
     syn = generate(seed, config, hidden=True)
     suspects = () if syn.truth.leaky is None else (syn.truth.leaky,)
@@ -811,4 +948,6 @@ def hidden_data(seed: int, config: Config = DEFAULT_CONFIG) -> EvalData:
         check_seed,
         cost=config.cost,
         periods_per_year=config.periods_per_year,
+        innovation=syn.innovation,
+        redraw=functools.partial(redraw, seed, config),
     )

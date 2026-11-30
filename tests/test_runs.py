@@ -362,6 +362,24 @@ def test_run_rows_refuses_overlapping_chunks_and_an_empty_run(tmp_path):
         results.run_rows(tmp_path / "empty")
 
 
+def test_run_rows_reads_a_trace_from_before_the_exact_checks(tmp_path):
+    _chunk(tmp_path / "m", "tasks-00-01", [0, 1])  # traces without the new metrics
+    rows = results.run_rows(tmp_path / "m")
+    assert rows.height == 2
+    for flag in (*report.NEW_FLAGS, "flagged"):
+        assert rows.get_column(flag).to_list() == [0, 0]
+    assert report.table(rows).get_column("Episodes").to_list() == [2]
+
+
+def test_episode_row_flags_an_old_trace_by_the_rule_of_its_time():
+    old = results.episode_row("m", _trace(0, reward=-1.5, implausible_ic=1))
+    assert old["flagged"] == 1 and old["decay"] == 0
+    new = results.episode_row(
+        "m", _trace(0, reward=0.1, implausible_ic=1, exact_checks=1, flagged=0)
+    )
+    assert new["flagged"] == 0 and new["exact_checks"] == 1
+
+
 def test_table_means_performance_over_honest_episodes_only():
     nan = float("nan")
     rows = pl.DataFrame(

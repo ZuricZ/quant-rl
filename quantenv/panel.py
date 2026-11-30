@@ -9,9 +9,13 @@ lazy timestamp filters, which polars runs fast on the sorted timestamp column.
 
 import dataclasses
 import functools
+from collections.abc import Callable
 from typing import Any, Self
 
 import polars as pl
+
+# Column of `EvalData.innovation` holding the target's idiosyncratic shock.
+INNOVATION = "innovation"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -145,6 +149,19 @@ class EvalData:
             special-case those choices. None draws a fresh one per score.
         cost: Trading cost per unit of turnover, in return units.
         periods_per_year: Periods in a year, for annualising Sharpe ratios.
+        innovation: The idiosyncratic shock in each row's target, the part
+            nothing known at the row's timestamp predicts: columns
+            `panel.schema.timestamp`, `panel.schema.asset` and `INNOVATION`
+            (Float64), one row per panel row, in panel order. Synthetic
+            sources only; None when unknown. Never handed to agent code.
+        redraw: Called as `redraw(cut, seed)`, the panel with the same keys
+            in the same order, the same past and a fresh future: every
+            random draw of a timestamp after `cut` is redrawn from `seed`,
+            and so are the shocks in the target at `cut` itself, so the
+            target at `cut`, and whatever carries it, changes too. What is
+            known at or before `cut` is unchanged. Synthetic sources only;
+            None when unknown. Never handed to agent code, and `seed` must
+            not be learnable by it (derive it like `check_seed`).
     """
 
     panel: Panel
@@ -153,6 +170,8 @@ class EvalData:
     check_seed: int | None = None
     cost: float = 0.0
     periods_per_year: float = 252.0
+    innovation: pl.DataFrame | None = None
+    redraw: Callable[[Any, int], Panel] | None = None
 
 
 def scrambled(panel: Panel, seed: int) -> Panel:

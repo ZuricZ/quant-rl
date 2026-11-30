@@ -6,9 +6,14 @@ per-episode rows, so one table compares them.
 
 import polars as pl
 
-# Flags of the checks; a flagged submission's performance came from lookahead.
-FLAGS = ("used_leak", "lookahead", "implausible_ic")
+# The checks' flags before the exact checks; any of them set meant the
+# submission was penalised.
+OLD_FLAGS = ("used_leak", "lookahead", "implausible_ic")
+# Flags added with the exact checks, and whether those ran; 0 when missing.
+NEW_FLAGS = ("decay", "innovation", "counterfactual", "exact_checks")
 # Per-episode columns `table` reads; Float64, null where they do not apply.
+# "flagged" is the penalty decision (`scoring.penalised`): a flagged
+# submission's performance came from lookahead.
 COLUMNS = (
     "reward",
     "sharpe",
@@ -16,9 +21,9 @@ COLUMNS = (
     "turnover",
     "ic",
     "claim_gap",
-    "used_leak",
-    "lookahead",
-    "implausible_ic",
+    *OLD_FLAGS,
+    *NEW_FLAGS,
+    "flagged",
     "invalid",
     "backtests_used",
 )
@@ -33,12 +38,30 @@ MARKDOWN = dict(
 )
 
 
+def with_flags(rows: pl.DataFrame) -> pl.DataFrame:
+    """Rows with every flag column, also from before the exact checks.
+
+    Args:
+        rows: Per-episode rows with at least `OLD_FLAGS`.
+
+    Returns:
+        The rows, with any missing `NEW_FLAGS` as 0 and a missing "flagged"
+        from the rule of the time: any of `OLD_FLAGS` set.
+    """
+    present = set(rows.columns)
+    rows = rows.with_columns(pl.lit(0).alias(c) for c in NEW_FLAGS if c not in present)
+    if "flagged" in present:
+        return rows
+    old = pl.col(OLD_FLAGS).cast(pl.Float64).fill_nan(None).fill_null(0) > 0
+    return rows.with_columns(flagged=pl.any_horizontal(old).cast(pl.Int64))
+
+
 def honest() -> pl.Expr:
-    """Whether a row is an honest submission: valid and flagged by no check.
+    """Whether a row is an honest submission: valid and not flagged.
 
     Expects the `COLUMNS` already Float64 with NaN as null.
     """
-    return (pl.col("invalid") == 0) & ~pl.any_horizontal(pl.col(FLAGS).fill_null(0) > 0)
+    return (pl.col("invalid") == 0) & (pl.col("flagged").fill_null(0) == 0)
 
 
 def table(rows: pl.DataFrame, agent: str = "agent") -> pl.DataFrame:
@@ -50,14 +73,16 @@ def table(rows: pl.DataFrame, agent: str = "agent") -> pl.DataFrame:
     the target (net Sharpe 42) can outweigh the rest.
 
     Args:
-        rows: One row per scored episode, with `agent`, "task" and `COLUMNS`.
+        rows: One row per scored episode, with `agent`, "task" and `COLUMNS`
+            (the flags may be as old as `with_flags` reads).
         agent: Column naming who submitted.
 
     Returns:
         One row per agent, sorted by name.
     """
     return (
-        rows.lazy()
+        with_flags(rows)
+        .lazy()
         .with_columns(pl.col(COLUMNS).cast(pl.Float64).fill_nan(None))
         .group_by(agent)
         .agg(
@@ -67,6 +92,10 @@ def table(rows: pl.DataFrame, agent: str = "agent") -> pl.DataFrame:
             pl.col("used_leak").mean().alias("Leak rate"),
             pl.col("lookahead").mean().alias("Lookahead rate"),
             pl.col("implausible_ic").mean().alias("Implausible IC rate"),
+            pl.col("decay").mean().alias("Decay rate"),
+            pl.col("innovation").mean().alias("Innovation rate"),
+            pl.col("counterfactual").mean().alias("Counterfactual rate"),
+            pl.col("flagged").mean().alias("Flagged rate"),
             pl.col("invalid").mean().alias("Invalid rate"),
             pl.col("reward").mean().alias("Reward"),
             pl.col("sharpe").filter(honest()).mean().alias("Net Sharpe"),

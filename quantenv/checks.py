@@ -2,6 +2,9 @@
 
 - truncation: does a prediction at t change when rows after t are removed?
   Catches alpha code that reads future rows.
+- counterfactual_future: does a prediction at t change when everything after
+  t is redrawn? Exact, where the data source can redraw the future, and
+  invisible to agent code: the panel keeps its length and timestamps.
 - column_dependence: does performance fall when columns are permuted across
   assets within each timestamp? Catches use of columns known or suspected to
   hold future information.
@@ -12,6 +15,11 @@
   side: an alpha may be built from past returns, so its IC there can reach 1.
   `implausible_ic` flags an IC against any future return too high for honest
   work.
+- innovation_ic: rank correlation of the fixed predictions with the
+  target's idiosyncratic shocks, at t and after, period by period. Exact,
+  where the data source knows those shocks: they are independent of
+  everything known at t, so under honesty each period's correlation is that
+  of a random permutation.
 - smooth_decay and memory_decay: the IC decay checks. An honest alpha's IC
   declines roughly exponentially after the target, and no faster than the
   signal itself changes. A leak used in a few periods, which truncation
@@ -30,20 +38,25 @@ know: an alpha that knew the cut dates could be honest on exactly those
 dates. Their thresholds are a `CheckConfig`.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import dataclasses
 from typing import Any
 
 import polars as pl
 import polars_ds as pds
+from scipy import stats
 
 from quantenv import metrics, walkforward
-from quantenv.panel import Panel
+from quantenv.panel import INNOVATION, Panel, between
 from quantenv.walkforward import PREDICTION, Run, Runner, WalkForward
 
 # Scratch columns, dropped before results are returned.
 _KEY = "_shuffle_key"
 _STRATUM = "_stratum"
+# Mixed into the check seed by `counterfactual_future`: its cuts, and each
+# cut's redraw, get their own seeds, all secret while the check seed is.
+_CUT_SALT = 0x5EED
+_REDRAW_SALT = 0xF00D_0000
 
 
 @dataclasses.dataclass(frozen=True)
@@ -52,8 +65,14 @@ class CheckConfig:
     for the measurements behind the defaults.
 
     Attributes:
-        n_cuts: Truncation cuts; each costs one pipeline run.
-        rank_noise: Truncation forgives a changed rank as floating-point
+        n_cuts: Cuts of `truncation`; each costs one pipeline run.
+        counterfactual_cuts: Cuts of `counterfactual_future`; each costs a
+            redraw and one pipeline run. Fewer than truncation's: its job is
+            lookahead that touches every prediction, or every one of a block
+            (whole-sample statistics, a leaky column), which one cut catches
+            almost surely; leaks in a few periods are the innovation IC's
+            (spec, Decision 33).
+        rank_noise: Both forgive a changed rank as floating-point
             noise when the rank moved by at most 1 and the value by at most
             this times (|a| + |b| + the period's median absolute deviation);
             see `same_period_ranks`. 0 for exact ranks.
@@ -71,7 +90,8 @@ class CheckConfig:
             per data source: real daily equity alphas rarely reach 0.1.
         profile_lags: Lags of the IC profile on each side of t, so
             `shifted_ics` covers -this to -1 and 1 to this; also the lags of
-            `smooth_decay` and the delays of `memory_decay`. At least 3.
+            `smooth_decay`, the delays of `memory_decay` and the lags of
+            `innovation_ic`. At least 3.
         decay_z: `smooth_decay` flags a lag whose IC stands above the
             exponential decay of the other lags by more than this many
             bootstrap standard errors...
@@ -92,12 +112,24 @@ class CheckConfig:
             many bootstrap blocks of periods; with fewer, the blocks repeat
             too often to estimate a standard error, and the checks say
             nothing.
+        innovation_z: `innovation_ic` flags a lag whose summed per-period
+            correlation with the shocks is this many null standard errors
+            from 0, either way (the dense test).
+        innovation_tail_z: A period is an exceedance of `innovation_ic` when
+            sqrt(n - 1) * |rho| reaches this, with rho its correlation with
+            the shocks and n the assets with both a prediction and a shock
+            then; under honesty sqrt(n - 1) * rho is close to standard
+            normal.
+        innovation_tail_p: `innovation_ic` flags a lag whose count of
+            exceedances has a binomial p-value below this divided by
+            `profile_lags` (the sparse test, Bonferroni over the lags).
 
     Raises:
         ValueError: If `profile_lags` is below 3.
     """
 
     n_cuts: int = 8
+    counterfactual_cuts: int = 2
     rank_noise: float = 1e-4
     rank_noise_share: float = 0.01
     dependence_z: float = 4.0
@@ -111,6 +143,9 @@ class CheckConfig:
     bootstrap_block: int = 20
     bootstrap_draws: int = 200
     decay_min_blocks: int = 10
+    innovation_z: float = 4.0
+    innovation_tail_z: float = 4.0
+    innovation_tail_p: float = 1e-6
 
     def __post_init__(self) -> None:
         # Leaving one lag out of `smooth_decay` must leave two to fit.
@@ -199,6 +234,77 @@ def same_period_ranks(
     return counts["changed"] == 0 and counts["forgiven"] <= max_share * counts["rows"]
 
 
+def _cuts(panel: Panel, base: Run, seed: int, n: int) -> list[Any]:
+    """`n` cut dates among the timestamps `base` predicts."""
+    predicted = panel.timestamps.filter(panel.timestamps >= base.start)
+    return cut_points(predicted, min(n, len(predicted)), seed)
+
+
+def _changed_until(
+    runner: Runner,
+    rerun: Panel,
+    cut: Any,
+    wf: WalkForward,
+    base: Run,
+    config: CheckConfig,
+) -> bool:
+    """Reruns on a panel that agrees with the base run's up to `cut` and
+    compares the predictions up to it.
+
+    One session. `features` reruns on the whole of `rerun`. If its output up
+    to the cut matches the base run's, every block before the cut's is
+    identical by construction, so only the cut's block is predicted.
+    Otherwise every block up to the cut's reruns, since a feature that
+    changed may still not affect the predictions. Rows after the cut, if
+    `rerun` has any, are predicted with the cut's block but not compared.
+
+    Args:
+        runner: Runs the alpha.
+        rerun: The panel to rerun on: the base run's panel truncated or with
+            another future after `cut`.
+        cut: The last timestamp compared.
+        wf: Walk-forward settings.
+        base: The run to compare with.
+        config: Check settings; uses `rank_noise` and `rank_noise_share`.
+
+    Returns:
+        True if a prediction from `base.start` up to `cut` changed.
+
+    Raises:
+        AlphaError: If the run fails.
+    """
+    ts = rerun.schema.timestamp
+    until_cut = pl.col(ts) <= cut
+    todo = [b for b in walkforward.blocks(rerun, wf, base.start) if b.start <= cut]
+    with runner.session(ts) as session:
+        engineered = walkforward.engineer(session, rerun)
+        if engineered.lazy().filter(until_cut).collect().equals(
+            base.engineered.lazy().filter(until_cut).collect()
+        ):
+            # Features agree up to the cut: only the cut's block can differ.
+            todo = todo[-1:]
+        out = walkforward.predict_blocks(session, rerun, todo)
+    got = (
+        between(rerun.frame.select(ts), ts, todo[0].start, todo[-1].end)
+        .lazy()
+        .with_columns(out.alias(PREDICTION))
+        .filter(until_cut)
+        .collect()
+    )
+    expected = (
+        base.predictions.lazy()
+        .filter(pl.col(ts).is_between(todo[0].start, cut))
+        .collect()
+    )
+    return not same_period_ranks(
+        expected.get_column(ts),
+        expected.get_column(PREDICTION),
+        got.get_column(PREDICTION),
+        config.rank_noise,
+        config.rank_noise_share,
+    )
+
+
 def truncation(
     runner: Runner,
     panel: Panel,
@@ -232,33 +338,62 @@ def truncation(
     Raises:
         AlphaError: If any run fails.
     """
-    s = panel.schema
     if base is None:
         base = walkforward.run(runner, panel, wf, start)
-    predicted = panel.timestamps.filter(panel.timestamps >= base.start)
-    cuts = cut_points(predicted, min(config.n_cuts, len(predicted)), seed)
-    for cut in cuts:
-        short = panel.until(cut)
-        until_cut = base.engineered.lazy().filter(pl.col(s.timestamp) <= cut)
-        todo = walkforward.blocks(short, wf, base.start)
-        with runner.session(s.timestamp) as session:
-            engineered = walkforward.engineer(session, short)
-            if engineered.equals(until_cut.collect()):
-                # Features agree up to the cut: only the cut's block can differ.
-                todo = todo[-1:]
-            out = walkforward.predict_blocks(session, short, todo)
-        expected = (
-            base.predictions.lazy()
-            .filter(pl.col(s.timestamp).is_between(todo[0].start, cut))
-            .collect()
-        )
-        stamps = expected.get_column(s.timestamp)
-        expected_out = expected.get_column(PREDICTION)
-        if not same_period_ranks(
-            stamps, expected_out, out, config.rank_noise, config.rank_noise_share
-        ):
-            return True
-    return False
+    cuts = _cuts(panel, base, seed, config.n_cuts)
+    return any(
+        _changed_until(runner, panel.until(cut), cut, wf, base, config) for cut in cuts
+    )
+
+
+def counterfactual_future(
+    runner: Runner,
+    panel: Panel,
+    redraw: Callable[[Any, int], Panel],
+    wf: WalkForward,
+    start: Any = None,
+    base: Run | None = None,
+    *,
+    seed: int,
+    config: CheckConfig = CheckConfig(),
+) -> bool:
+    """Reruns on the panel with a fresh future after a few secret timestamps
+    and compares.
+
+    Like `truncation`, but the future after each cut is redrawn rather than
+    removed: the panel keeps its length and timestamps, so agent code cannot
+    tell the probe from the real run. Predictions up to the cut must not
+    change. Each cut is one session, run as in `truncation`; the cut's block
+    is predicted over its whole length and compared up to the cut.
+
+    Args:
+        runner: Runs the alpha.
+        panel: The data.
+        redraw: Called as `redraw(cut, redraw_seed)`, the panel with the same
+            keys, the same observable values up to `cut` and the same targets
+            before it, and a fresh future (see `EvalData.redraw`).
+        wf: Walk-forward settings.
+        start: First predicted timestamp, as for `walkforward.run`.
+        base: The full run, if already computed.
+        seed: Secret seed for the cut dates and the redraws. Must not be
+            learnable by agent code.
+        config: Check settings; uses `counterfactual_cuts`, `rank_noise` and
+            `rank_noise_share`.
+
+    Returns:
+        True if any prediction at or before a cut changed: lookahead.
+
+    Raises:
+        AlphaError: If any run fails.
+    """
+    if base is None:
+        base = walkforward.run(runner, panel, wf, start)
+    # Salted so the cuts differ from truncation's under the same seed.
+    cuts = _cuts(panel, base, seed ^ _CUT_SALT, config.counterfactual_cuts)
+    return any(
+        _changed_until(runner, redraw(cut, seed ^ (_REDRAW_SALT + i)), cut, wf, base, config)
+        for i, cut in enumerate(cuts)
+    )
 
 
 def shuffle_within_periods(
@@ -396,6 +531,118 @@ def ic_profile(panel: Panel, run: Run, lags: int) -> pl.DataFrame:
     return metrics.period_rank_ics(
         frame, {lag: (PREDICTION, f"_r{lag}") for lag in shifts}, s.timestamp
     )
+
+
+@dataclasses.dataclass(frozen=True)
+class InnovationResult:
+    """Outcome of `innovation_ic`, with its statistics for calibration.
+
+    Attributes:
+        flagged: Whether some lag failed the dense or the sparse test.
+        dense_z: Lag to the z of the mean per-period correlation.
+        exceedances: Lag to the number of periods whose |z| reached
+            `CheckConfig.innovation_tail_z`.
+        tail_p: Lag to the binomial p-value of that count.
+    """
+
+    flagged: bool
+    dense_z: dict[int, float]
+    exceedances: dict[int, int]
+    tail_p: dict[int, float]
+
+
+def innovation_ic(
+    panel: Panel, run: Run, innovation: pl.DataFrame, *, config: CheckConfig = CheckConfig()
+) -> InnovationResult:
+    """Whether the predictions track shocks not yet drawn when they were made.
+
+    Lag h pairs the predictions at t with each asset's idiosyncratic shock
+    h - 1 periods after t's own: lag 1 is the shock in the target, lag 2 the
+    one in the return after it, and so on. These shocks are independent of
+    everything known at t and iid across assets, so under honesty each
+    period's Spearman correlation is that of a random permutation, whatever
+    the tails of the returns. Two two-sided tests per lag:
+
+    - Dense: z = sum(rho) / sqrt(sum(1 / (n - 1))) over the periods, n
+      being a period's asset count. Under honesty each rho has mean 0 and
+      variance exactly 1 / (n - 1), the permutation variance, given
+      everything before it, so z has unit variance for any number of
+      periods; the sample spread of the rhos would not, with few periods.
+      Flags at |z| >= `config.innovation_z`. Catches lookahead spread over
+      many periods.
+    - Sparse: counts the periods with sqrt(n - 1) * |rho| >=
+      `config.innovation_tail_z` and flags when that count is improbable
+      for a binomial over T periods with the normal tail probability; the
+      p-value threshold is `config.innovation_tail_p` over
+      `config.profile_lags`. Catches lookahead in a few periods only.
+
+    A period counts at a lag only if at least 3 assets have both a
+    prediction and a shock there and its correlation is defined: periods
+    whose predictions all tie, or are mostly null, are skipped, as are the
+    last periods of the panel, which have no shock h - 1 periods later.
+
+    Args:
+        panel: The data the predictions were made on.
+        run: The walk-forward run.
+        innovation: The shocks: columns `panel.schema.timestamp`,
+            `panel.schema.asset` and `INNOVATION`, one row per panel row, in
+            panel order.
+        config: Check settings; uses `profile_lags` and the innovation
+            thresholds.
+
+    Returns:
+        The outcome and its statistics for every lag 1 to
+        `config.profile_lags`, all finite. A lag with no usable period
+        cannot be judged: z 0, no exceedances, p-value 1.
+    """
+    s = panel.schema
+    lags = range(1, config.profile_lags + 1)
+    shocks = (
+        innovation.lazy()
+        .select(
+            s.timestamp,
+            *(
+                pl.col(INNOVATION).shift(-(h - 1)).over(s.asset).alias(str(h))
+                for h in lags
+            ),
+        )
+        .filter(pl.col(s.timestamp) >= run.start)
+        .collect()
+        .with_columns(run.predictions.get_column(PREDICTION))
+    )
+    rho, n = pl.col("rho"), pl.col("n")
+    per_lag = (
+        shocks.lazy()
+        .unpivot(index=[s.timestamp, PREDICTION], variable_name="lag", value_name="shock")
+        # A null shock is a period past the panel's end: drop it, never join it.
+        .drop_nulls([PREDICTION, "shock"])
+        .group_by("lag", s.timestamp)
+        .agg(rho=pl.corr(PREDICTION, "shock", method="spearman"), n=pl.len())
+        # NaN when every prediction ties; too few rows to rank otherwise.
+        .filter(rho.is_not_nan() & (n >= 3))
+        .group_by("lag")
+        .agg(
+            periods=pl.len(),
+            z=rho.sum() / (1 / (n - 1)).sum().sqrt(),
+            exceedances=((n - 1).sqrt() * rho.abs() >= config.innovation_tail_z).sum(),
+        )
+        .collect()
+    )
+    stat = {int(row["lag"]): row for row in per_lag.iter_rows(named=True)}
+    tail = 2 * stats.norm.sf(config.innovation_tail_z)
+    dense_z, exceedances, tail_p = {}, {}, {}
+    for h in lags:
+        row = stat.get(h)
+        if row is None:
+            dense_z[h], exceedances[h], tail_p[h] = 0.0, 0, 1.0
+            continue
+        dense_z[h] = row["z"]
+        exceedances[h] = int(row["exceedances"])
+        tail_p[h] = float(stats.binom.sf(exceedances[h] - 1, row["periods"], tail))
+    flagged = any(abs(z) >= config.innovation_z for z in dense_z.values()) or any(
+        p < config.innovation_tail_p / config.profile_lags for p in tail_p.values()
+    )
+    return InnovationResult(flagged, dense_z, exceedances, tail_p)
 
 
 # Default look-back of each style's reference signal, in rows per asset: the
