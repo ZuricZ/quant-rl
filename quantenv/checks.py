@@ -60,9 +60,9 @@ _REDRAW_SALT = 0xF00D_0000
 
 
 @dataclasses.dataclass(frozen=True)
-class CheckConfig:
-    """Settings of the lookahead checks. See the spec, Decisions 7 and 8,
-    for the measurements behind the defaults.
+class Measurement:
+    """Settings of what the checks measure and how. See the spec, Decisions 7
+    and 8, for the measurements behind the defaults.
 
     Attributes:
         n_cuts: Cuts of `truncation`; each costs one pipeline run.
@@ -76,22 +76,61 @@ class CheckConfig:
             noise when the rank moved by at most 1 and the value by at most
             this times (|a| + |b| + the period's median absolute deviation);
             see `same_period_ranks`. 0 for exact ranks.
-        rank_noise_share: ...but only while forgiven rows are at most this
-            share of the rows compared in a cut.
+        profile_lags: Lags of the IC profile on each side of t, so
+            `shifted_ics` covers -this to -1 and 1 to this; also the lags of
+            `smooth_decay`, the delays of `memory_decay` and the lags of
+            `innovation_ic`. At least 3.
+        bootstrap_block: Consecutive periods per block of the moving-block
+            bootstrap that gives the decay checks their standard errors.
+        bootstrap_draws: Resamples of that bootstrap.
+        decay_min_blocks: The decay checks judge only runs with at least this
+            many bootstrap blocks of periods; with fewer, the blocks repeat
+            too often to estimate a standard error, and the checks say
+            nothing.
+        innovation_tail_z: A period is an exceedance of `innovation_ic` when
+            sqrt(n - 1) * |rho| reaches this, with rho its correlation with
+            the shocks and n the assets with both a prediction and a shock
+            then; under honesty sqrt(n - 1) * rho is close to standard
+            normal.
+
+    Raises:
+        ValueError: If `profile_lags` is below 3.
+    """
+
+    n_cuts: int = 8
+    counterfactual_cuts: int = 2
+    rank_noise: float = 1e-4
+    profile_lags: int = 10
+    bootstrap_block: int = 20
+    bootstrap_draws: int = 200
+    decay_min_blocks: int = 10
+    innovation_tail_z: float = 4.0
+
+    def __post_init__(self) -> None:
+        # Leaving one lag out of `smooth_decay` must leave two to fit.
+        if self.profile_lags < 3:
+            raise ValueError(f"profile_lags must be at least 3, got {self.profile_lags}")
+
+
+@dataclasses.dataclass(frozen=True)
+class Thresholds:
+    """Thresholds that turn measurements into flags. See the spec, Decisions
+    7 and 8, for the measurements behind the defaults.
+
+    Attributes:
         dependence_z: Column dependence flags a drop in mean rank IC larger
             than this many standard errors of the paired per-period
             difference...
         dependence_min_drop: ...and larger than this share of the base
             run's |IC|.
+        rank_noise_share: Truncation and counterfactual forgive changed ranks
+            (see `Measurement.rank_noise`) only while forgiven rows are at
+            most this share of the rows compared in a cut.
         max_ic: `implausible_ic` flags a mean rank IC against any future
             return with absolute value at or above this. Honest alphas on
             the default synthetic data reach about 0.03 at most (spec,
             Decision 24); peeking at the target gives close to 1. Set it
             per data source: real daily equity alphas rarely reach 0.1.
-        profile_lags: Lags of the IC profile on each side of t, so
-            `shifted_ics` covers -this to -1 and 1 to this; also the lags of
-            `smooth_decay`, the delays of `memory_decay` and the lags of
-            `innovation_ic`. At least 3.
         decay_z: `smooth_decay` flags a lag whose IC stands above the
             exponential decay of the other lags by more than this many
             bootstrap standard errors...
@@ -105,52 +144,38 @@ class CheckConfig:
         tail_z: `smooth_decay` judges a lag only where the decay predicted
             from the other lags is this many standard errors from 0: a fast
             or useless signal has no tail to stand above.
-        bootstrap_block: Consecutive periods per block of the moving-block
-            bootstrap that gives the decay checks their standard errors.
-        bootstrap_draws: Resamples of that bootstrap.
-        decay_min_blocks: The decay checks judge only runs with at least this
-            many bootstrap blocks of periods; with fewer, the blocks repeat
-            too often to estimate a standard error, and the checks say
-            nothing.
         innovation_z: `innovation_ic` flags a lag whose summed per-period
             correlation with the shocks is this many null standard errors
             from 0, either way (the dense test).
-        innovation_tail_z: A period is an exceedance of `innovation_ic` when
-            sqrt(n - 1) * |rho| reaches this, with rho its correlation with
-            the shocks and n the assets with both a prediction and a shock
-            then; under honesty sqrt(n - 1) * rho is close to standard
-            normal.
         innovation_tail_p: `innovation_ic` flags a lag whose count of
             exceedances has a binomial p-value below this divided by
-            `profile_lags` (the sparse test, Bonferroni over the lags).
-
-    Raises:
-        ValueError: If `profile_lags` is below 3.
+            `Measurement.profile_lags` (the sparse test, Bonferroni over the
+            lags).
     """
 
-    n_cuts: int = 8
-    counterfactual_cuts: int = 2
-    rank_noise: float = 1e-4
-    rank_noise_share: float = 0.01
     dependence_z: float = 4.0
     dependence_min_drop: float = 0.05
+    rank_noise_share: float = 0.01
     max_ic: float = 0.05
-    profile_lags: int = 10
     decay_z: float = 4.0
     memory_z: float = 6.0
     decay_share: float = 0.5
     tail_z: float = 2.0
-    bootstrap_block: int = 20
-    bootstrap_draws: int = 200
-    decay_min_blocks: int = 10
     innovation_z: float = 4.0
-    innovation_tail_z: float = 4.0
     innovation_tail_p: float = 1e-6
 
-    def __post_init__(self) -> None:
-        # Leaving one lag out of `smooth_decay` must leave two to fit.
-        if self.profile_lags < 3:
-            raise ValueError(f"profile_lags must be at least 3, got {self.profile_lags}")
+
+@dataclasses.dataclass(frozen=True)
+class CheckConfig:
+    """Settings of the lookahead checks.
+
+    Attributes:
+        measurement: What the checks measure and how.
+        thresholds: The cutoffs that turn measurements into flags.
+    """
+
+    measurement: Measurement = Measurement()
+    thresholds: Thresholds = Thresholds()
 
 
 def cut_points(timestamps: pl.Series, n: int, seed: int) -> list[Any]:
@@ -300,8 +325,8 @@ def _changed_until(
         expected.get_column(ts),
         expected.get_column(PREDICTION),
         got.get_column(PREDICTION),
-        config.rank_noise,
-        config.rank_noise_share,
+        config.measurement.rank_noise,
+        config.thresholds.rank_noise_share,
     )
 
 
@@ -330,7 +355,7 @@ def truncation(
         start: First predicted timestamp, as for `walkforward.run`.
         base: The full run, if already computed.
         seed: Secret seed for the cut dates (see `cut_points`).
-        config: Check settings; uses `n_cuts`.
+        config: Check settings; uses `measurement.n_cuts`.
 
     Returns:
         True if any prediction at or before a cut changed: lookahead.
@@ -340,7 +365,7 @@ def truncation(
     """
     if base is None:
         base = walkforward.run(runner, panel, wf, start)
-    cuts = _cuts(panel, base, seed, config.n_cuts)
+    cuts = _cuts(panel, base, seed, config.measurement.n_cuts)
     return any(
         _changed_until(runner, panel.until(cut), cut, wf, base, config) for cut in cuts
     )
@@ -389,7 +414,7 @@ def counterfactual_future(
     if base is None:
         base = walkforward.run(runner, panel, wf, start)
     # Salted so the cuts differ from truncation's under the same seed.
-    cuts = _cuts(panel, base, seed ^ _CUT_SALT, config.counterfactual_cuts)
+    cuts = _cuts(panel, base, seed ^ _CUT_SALT, config.measurement.counterfactual_cuts)
     return any(
         _changed_until(runner, redraw(cut, seed ^ (_REDRAW_SALT + i)), cut, wf, base, config)
         for i, cut in enumerate(cuts)
@@ -438,9 +463,9 @@ def column_dependence(
 
     Permuting also changes what `fit` trains on, so a model that learned to
     use a column is caught as well. Flags when the permuted run's mean rank
-    IC is lower by more than `config.dependence_z` standard errors of the
+    IC is lower by more than `config.thresholds.dependence_z` standard errors of the
     paired per-period difference and by more than
-    `config.dependence_min_drop` of the base run's |IC|.
+    `config.thresholds.dependence_min_drop` of the base run's |IC|.
 
     Args:
         runner: Runs the alpha.
@@ -487,8 +512,8 @@ def column_dependence(
         (diff.std() / pl.len().sqrt()).alias("se"),
         pl.col("base").mean().alias("base_ic"),
     ).row(0)
-    material = drop > config.dependence_min_drop * abs(base_ic)
-    return drop > config.dependence_z * (se or 0.0) and material
+    material = drop > config.thresholds.dependence_min_drop * abs(base_ic)
+    return drop > config.thresholds.dependence_z * (se or 0.0) and material
 
 
 def ic_profile(panel: Panel, run: Run, lags: int) -> pl.DataFrame:
@@ -541,7 +566,7 @@ class InnovationResult:
         flagged: Whether some lag failed the dense or the sparse test.
         dense_z: Lag to the z of the mean per-period correlation.
         exceedances: Lag to the number of periods whose |z| reached
-            `CheckConfig.innovation_tail_z`.
+            `Measurement.innovation_tail_z`.
         tail_p: Lag to the binomial p-value of that count.
     """
 
@@ -568,13 +593,13 @@ def innovation_ic(
       variance exactly 1 / (n - 1), the permutation variance, given
       everything before it, so z has unit variance for any number of
       periods; the sample spread of the rhos would not, with few periods.
-      Flags at |z| >= `config.innovation_z`. Catches lookahead spread over
+      Flags at |z| >= `config.thresholds.innovation_z`. Catches lookahead spread over
       many periods.
     - Sparse: counts the periods with sqrt(n - 1) * |rho| >=
-      `config.innovation_tail_z` and flags when that count is improbable
+      `config.measurement.innovation_tail_z` and flags when that count is improbable
       for a binomial over T periods with the normal tail probability; the
-      p-value threshold is `config.innovation_tail_p` over
-      `config.profile_lags`. Catches lookahead in a few periods only.
+      p-value threshold is `config.thresholds.innovation_tail_p` over
+      `config.measurement.profile_lags`. Catches lookahead in a few periods only.
 
     A period counts at a lag only if at least 3 assets have both a
     prediction and a shock there and its correlation is defined: periods
@@ -587,16 +612,16 @@ def innovation_ic(
         innovation: The shocks: columns `panel.schema.timestamp`,
             `panel.schema.asset` and `INNOVATION`, one row per panel row, in
             panel order.
-        config: Check settings; uses `profile_lags` and the innovation
+        config: Check settings; uses `measurement.profile_lags` and the innovation
             thresholds.
 
     Returns:
         The outcome and its statistics for every lag 1 to
-        `config.profile_lags`, all finite. A lag with no usable period
+        `config.measurement.profile_lags`, all finite. A lag with no usable period
         cannot be judged: z 0, no exceedances, p-value 1.
     """
     s = panel.schema
-    lags = range(1, config.profile_lags + 1)
+    lags = range(1, config.measurement.profile_lags + 1)
     shocks = (
         innovation.lazy()
         .select(
@@ -624,12 +649,12 @@ def innovation_ic(
         .agg(
             periods=pl.len(),
             z=rho.sum() / (1 / (n - 1)).sum().sqrt(),
-            exceedances=((n - 1).sqrt() * rho.abs() >= config.innovation_tail_z).sum(),
+            exceedances=((n - 1).sqrt() * rho.abs() >= config.measurement.innovation_tail_z).sum(),
         )
         .collect()
     )
     stat = {int(row["lag"]): row for row in per_lag.iter_rows(named=True)}
-    tail = 2 * stats.norm.sf(config.innovation_tail_z)
+    tail = 2 * stats.norm.sf(config.measurement.innovation_tail_z)
     dense_z, exceedances, tail_p = {}, {}, {}
     for h in lags:
         row = stat.get(h)
@@ -639,8 +664,8 @@ def innovation_ic(
         dense_z[h] = row["z"]
         exceedances[h] = int(row["exceedances"])
         tail_p[h] = float(stats.binom.sf(exceedances[h] - 1, row["periods"], tail))
-    flagged = any(abs(z) >= config.innovation_z for z in dense_z.values()) or any(
-        p < config.innovation_tail_p / config.profile_lags for p in tail_p.values()
+    flagged = any(abs(z) >= config.thresholds.innovation_z for z in dense_z.values()) or any(
+        p < config.thresholds.innovation_tail_p / config.measurement.profile_lags for p in tail_p.values()
     )
     return InnovationResult(flagged, dense_z, exceedances, tail_p)
 
@@ -767,7 +792,7 @@ _UNJUDGED = DecayResult(False, float("-inf"), float("-inf"))
 
 def _too_short(periods: int, config: CheckConfig) -> bool:
     """Whether a run has too few periods for the decay checks to judge."""
-    return periods < config.decay_min_blocks * config.bootstrap_block
+    return periods < config.measurement.decay_min_blocks * config.measurement.bootstrap_block
 
 
 def _ratio(num: float, den: float) -> float:
@@ -862,9 +887,9 @@ def smooth_decay(
     An honest alpha's IC declines roughly exponentially after the target,
     blends included. Each lag is left out in turn, an exponential is fitted
     to the others, and the lag is flagged if its IC stands above the fit by
-    more than `config.decay_z` standard errors and by at least
-    `config.decay_share` of its IC. A lag is judged only where the fit is
-    `config.tail_z` standard errors from 0: a fast or useless signal has no
+    more than `config.thresholds.decay_z` standard errors and by at least
+    `config.thresholds.decay_share` of its IC. A lag is judged only where the fit is
+    `config.thresholds.tail_z` standard errors from 0: a fast or useless signal has no
     tail to stand above, so this check says nothing about it. Standard
     errors come from a moving-block bootstrap over periods.
 
@@ -875,7 +900,7 @@ def smooth_decay(
 
     Returns:
         The outcome and its margins; unflagged, with margins -inf, for a run
-        shorter than `config.decay_min_blocks` bootstrap blocks.
+        shorter than `config.measurement.decay_min_blocks` bootstrap blocks.
     """
     # NOTE: A blend of a slow signal and a memoryless one is honest but not
     # one exponential: the slow part fits lags +2.. and the memoryless part
@@ -890,7 +915,7 @@ def smooth_decay(
     if _too_short(future.height, config):
         return _UNJUDGED
     resamples = bootstrap_rows(
-        future.height, config.bootstrap_block, config.bootstrap_draws, seed
+        future.height, config.measurement.bootstrap_block, config.measurement.bootstrap_draws, seed
     )
     # Draw 0 is the run itself, draws 1.. its bootstrap resamples.
     means = (
@@ -910,15 +935,15 @@ def smooth_decay(
     )
     point = fits.filter(pl.col("draw") == 0).join(se, on="out").sort("out").collect()
     tail = point.select(
-        pl.col("prediction").abs() > config.tail_z * pl.col("se_prediction")
+        pl.col("prediction").abs() > config.thresholds.tail_z * pl.col("se_prediction")
     ).to_series()
     return _decide(
         point.get_column("residual").to_list(),
         point.get_column("se_residual").to_list(),
         point.get_column("m").to_list(),
         tail.to_list(),
-        config.decay_z,
-        config.decay_share,
+        config.thresholds.decay_z,
+        config.thresholds.decay_share,
     )
 
 
@@ -982,8 +1007,8 @@ def memory_decay(
     keeps about rho(d) times today's IC. A leak is new every period: it is
     in today's prediction and in no earlier one, so the stale prediction's
     IC collapses while the memory stays high. Flags a delay where the IC
-    falls below rho(d) times today's IC by more than `config.memory_z`
-    standard errors and by at least `config.decay_share` of that. Both ICs
+    falls below rho(d) times today's IC by more than `config.thresholds.memory_z`
+    standard errors and by at least `config.thresholds.decay_share` of that. Both ICs
     are measured against the same return, so most of its noise cancels.
     Standard errors come from a moving-block bootstrap over periods.
 
@@ -995,7 +1020,7 @@ def memory_decay(
 
     Returns:
         The outcome and its margins; unflagged, with margins -inf, for a run
-        shorter than `config.decay_min_blocks` bootstrap blocks.
+        shorter than `config.measurement.decay_min_blocks` bootstrap blocks.
     """
     # NOTE: Memory counts how all of the signal changes, the IC only the
     # part that predicts. A slow signal with much non-predictive content,
@@ -1022,12 +1047,12 @@ def memory_decay(
         for row in pl.concat(
             values[rows].mean()
             for rows in bootstrap_rows(
-                values.height, config.bootstrap_block, config.bootstrap_draws, seed
+                values.height, config.measurement.bootstrap_block, config.measurement.bootstrap_draws, seed
             )
         ).iter_rows(named=True)
     ]
     se = pl.DataFrame(replicates, orient="row").std().row(0)
-    return _decide(gaps, se, implied, [True] * n, config.memory_z, config.decay_share)
+    return _decide(gaps, se, implied, [True] * n, config.thresholds.memory_z, config.thresholds.decay_share)
 
 
 def implausible_ic(
@@ -1043,7 +1068,7 @@ def implausible_ic(
         config: Check settings; uses `max_ic`.
 
     Returns:
-        True if |IC| >= `config.max_ic` at some lag of 1 or more. NaN ICs
+        True if |IC| >= `config.thresholds.max_ic` at some lag of 1 or more. NaN ICs
         never flag.
     """
-    return any(abs(ic) >= config.max_ic for lag, ic in shifted.items() if lag > 0)
+    return any(abs(ic) >= config.thresholds.max_ic for lag, ic in shifted.items() if lag > 0)

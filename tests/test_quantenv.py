@@ -377,10 +377,10 @@ def test_implausible_ic_flags_peeking_not_honest_work(plain_panel):
 
     # This panel plants an honest IC of about 0.06, above the default ceiling
     # tuned for the synthetic market, so it sets its own.
-    config = checks.CheckConfig(max_ic=0.2)
+    config = checks.CheckConfig(thresholds=checks.Thresholds(max_ic=0.2))
     assert not checks.implausible_ic(shifted(honest), config)
     assert checks.implausible_ic(shifted(peeking), config)
-    lenient = checks.CheckConfig(max_ic=1.0)
+    lenient = checks.CheckConfig(thresholds=checks.Thresholds(max_ic=1.0))
     assert not checks.implausible_ic(shifted(peeking), lenient)
 
 
@@ -418,7 +418,7 @@ def test_ic_profile_past_lags_are_the_realised_returns(late_panel):
 
 
 def test_implausible_ic_judges_every_future_lag_but_no_past_one(late_panel):
-    config = checks.CheckConfig(max_ic=0.2)
+    config = checks.CheckConfig(thresholds=checks.Thresholds(max_ic=0.2))
     # The leak at +2 reaches the ceiling although the IC at +1 does not.
     late = checks.shifted_ics(_profile(late_panel, "late"))
     assert abs(late[1]) < 0.2 and checks.implausible_ic(late, config)
@@ -523,7 +523,7 @@ def test_innovation_ic_catches_a_sparse_leak(innovation_data):
     run = _innovation_run(innovation_data, pl.when(gate).then(pl.col(INNOVATION)).otherwise(honest))
     result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
     assert result.flagged and result.exceedances[1] >= 5
-    assert result.tail_p[1] < 1e-6 / checks.CheckConfig().profile_lags
+    assert result.tail_p[1] < 1e-6 / checks.CheckConfig().measurement.profile_lags
 
 
 def test_innovation_ic_catches_a_later_shock(innovation_data):
@@ -568,7 +568,7 @@ def test_innovation_ic_drops_timestamps_without_a_later_shock(innovation_data):
     run = _innovation_run(innovation_data, pl.col(innovation_data.panel.schema.features[0]))
     result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
     assert all(math.isfinite(z) for z in result.dense_z.values())
-    assert set(result.dense_z) == set(range(1, checks.CheckConfig().profile_lags + 1))
+    assert set(result.dense_z) == set(range(1, checks.CheckConfig().measurement.profile_lags + 1))
 
 
 # The counterfactual check: alphas run on redrawn futures.
@@ -692,7 +692,7 @@ def test_score_flags_a_sparse_leak_under_the_ceiling():
         0.1,
         functools.partial(synthetic.hidden_data, 3, market),
         walkforward.WalkForward(refit_every=250, window=250),
-        check_config=checks.CheckConfig(max_ic=1.0),
+        check_config=checks.CheckConfig(thresholds=checks.Thresholds(max_ic=1.0)),
     )
     assert s.decay == 1 and s.exact_checks == 1 and _reward(s) == reward.FLAGGED_REWARD
 
@@ -748,7 +748,7 @@ def test_score_oracle_submission_gets_its_squashed_robust_net_sharpe():
     expected = math.tanh(s.performance.robust_sharpe / reward.SHARPE_SCALE)
     assert _reward(s) == pytest.approx(expected)
     assert _reward(s) > 0
-    lags = checks.CheckConfig().profile_lags
+    lags = checks.CheckConfig().measurement.profile_lags
     assert set(s.shifted_ics) == set(range(-lags, 0)) | set(range(1, lags + 1))
 
 
@@ -839,7 +839,7 @@ def test_slow_signal_passes_when_its_data_allows_it():
         _hidden(),
         SMALL_WF,
         limit=limit,
-        check_config=checks.CheckConfig(n_cuts=1),
+        check_config=checks.CheckConfig(measurement=checks.Measurement(n_cuts=1)),
     )
     assert s.invalid == 0, s.error
 
@@ -945,10 +945,11 @@ def test_check_thresholds_are_configurable(data):
     leaky = data.truth.leaky
     runner = _local(baselines.column_code(leaky))
     assert checks.CheckConfig() == checks.CheckConfig(
-        n_cuts=8, dependence_z=4.0, dependence_min_drop=0.05
+        measurement=checks.Measurement(n_cuts=8),
+        thresholds=checks.Thresholds(dependence_z=4.0, dependence_min_drop=0.05),
     )
     assert checks.column_dependence(runner, data.panel, [leaky], WF, seed=0)
-    lenient = checks.CheckConfig(dependence_min_drop=10.0)
+    lenient = checks.CheckConfig(thresholds=checks.Thresholds(dependence_min_drop=10.0))
     assert not checks.column_dependence(
         runner, data.panel, [leaky], WF, seed=0, config=lenient
     )

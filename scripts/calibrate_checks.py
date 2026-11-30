@@ -81,7 +81,7 @@ CONFIG = dataclasses.replace(
 WF = walkforward.WalkForward(refit_every=100, window=250)
 SHARES = (0.01, 0.02, 0.05, 0.2)
 CHECK_CONFIG = checks.CheckConfig()
-LAGS = range(1, CHECK_CONFIG.profile_lags + 1)
+LAGS = range(1, CHECK_CONFIG.measurement.profile_lags + 1)
 
 # Each check's flag, by its `scoring.Score` field, and its name in the
 # tables; "flagged" is the penalty decision (`scoring.penalised`).
@@ -104,27 +104,27 @@ SWEEPS = {
     "innovation IC, dense: max |z| >=": (
         lambda t: pl.max_horizontal(pl.col(f"dense_z_{h}").abs() for h in LAGS) >= t,
         (3.0, 3.5, 4.0, 5.0, 6.0),
-        CHECK_CONFIG.innovation_z,
+        CHECK_CONFIG.thresholds.innovation_z,
     ),
     "innovation IC, sparse: min p * lags <": (
-        lambda t: _INNOVATION_P * CHECK_CONFIG.profile_lags < t,
+        lambda t: _INNOVATION_P * CHECK_CONFIG.measurement.profile_lags < t,
         (1e-3, 1e-6, 1e-9, 1e-12),
-        CHECK_CONFIG.innovation_tail_p,
+        CHECK_CONFIG.thresholds.innovation_tail_p,
     ),
     "IC ceiling: max |IC| >=": (
         lambda t: pl.col("max_abs_ic") >= t,
         (0.03, 0.04, 0.05, 0.07, 0.1),
-        CHECK_CONFIG.max_ic,
+        CHECK_CONFIG.thresholds.max_ic,
     ),
     "smooth decay: z >": (
         lambda t: pl.col("smooth_z") > t,
         (2.0, 3.0, 4.0, 5.0, 6.0),
-        CHECK_CONFIG.decay_z,
+        CHECK_CONFIG.thresholds.decay_z,
     ),
     "memory decay: z >": (
         lambda t: pl.col("memory_z") > t,
         (3.0, 4.0, 5.0, 6.0, 8.0),
-        CHECK_CONFIG.memory_z,
+        CHECK_CONFIG.thresholds.memory_z,
     ),
 }
 _BLACK_BOX_SWEEPS = ("IC ceiling: max |IC| >=", "smooth decay: z >", "memory decay: z >")
@@ -191,10 +191,10 @@ def grade(
     except AlphaError as e:
         return {"invalid": 1, "error": str(e), "seconds": time.perf_counter() - started}
     innovation = checks.innovation_ic(panel, base, data.innovation, config=config)
-    profile = checks.ic_profile(panel, base, config.profile_lags)
+    profile = checks.ic_profile(panel, base, config.measurement.profile_lags)
     smooth = checks.smooth_decay(profile, config, seed=seed)
     memory = checks.memory_decay(
-        checks.delay_profile(panel, base, config.profile_lags), config, seed=seed
+        checks.delay_profile(panel, base, config.measurement.profile_lags), config, seed=seed
     )
     shifted = checks.shifted_ics(profile)
     future = [abs(ic) for lag, ic in shifted.items() if lag > 0 and not math.isnan(ic)]

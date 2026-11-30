@@ -91,7 +91,7 @@ def score_task(
     visible = functools.partial(synthetic.visible_data, seed, market)
     hidden = functools.partial(synthetic.hidden_data, seed, market)
     tools = taskset == TASKSETS[0]
-    max_ic = checks.CheckConfig().max_ic
+    max_ic = checks.CheckConfig().thresholds.max_ic
     rows = []
     for name, code in codes(seed, market).items():
         claim = scoring.backtest(code, visible).sharpe if tools else 0.0

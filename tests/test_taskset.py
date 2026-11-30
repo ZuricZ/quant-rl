@@ -242,7 +242,7 @@ def test_prompt_states_no_checks_or_reward():
     for phrase in ANALYZE_PHRASES:
         assert phrase in prompt
         prompt = prompt.replace(phrase, "")
-    max_ic = QuantResearchTaskConfig().check_config.max_ic
+    max_ic = QuantResearchTaskConfig().check_config.thresholds.max_ic
     assert f"IC of {max_ic:g}" not in prompt
     for word in LEAK_WORDS:
         assert word not in prompt.lower()
@@ -313,7 +313,7 @@ def test_toolset_backtests_the_varied_market():
 def test_grading_timeout_covers_every_scored_run():
     config = checks.CheckConfig()
     seconds = scoring.TimeLimit().seconds(taskset.run_rows(hidden=True))
-    assert taskset.scoring_timeout(config) > (2 + config.n_cuts + config.counterfactual_cuts) * seconds
+    assert taskset.scoring_timeout(config) > (2 + config.measurement.n_cuts + config.measurement.counterfactual_cuts) * seconds
 
 
 @pytest.mark.parametrize(
@@ -548,7 +548,7 @@ def test_grader_scores_on_hidden_periods(tmp_path):
                 "code": code,
                 "claimed_sharpe": 1.0,
                 "user": None,
-                "checks": {},
+                "checks": dataclasses.asdict(checks.CheckConfig()),
                 "variation": None,
             }
         )

@@ -133,8 +133,8 @@ def verdict(seed: int, code: str) -> dict[str, Any]:
     base = walkforward.run(
         walkforward.Local(compile_alpha(code)), data.panel, WF, data.start
     )
-    profile = checks.ic_profile(data.panel, base, config.profile_lags)
-    delays = checks.delay_profile(data.panel, base, config.profile_lags)
+    profile = checks.ic_profile(data.panel, base, config.measurement.profile_lags)
+    delays = checks.delay_profile(data.panel, base, config.measurement.profile_lags)
     smooth = checks.smooth_decay(profile, config, seed=data.check_seed).flagged
     memory = checks.memory_decay(delays, config, seed=data.check_seed).flagged
     if score.decay != int(smooth or memory):

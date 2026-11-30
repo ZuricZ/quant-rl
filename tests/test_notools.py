@@ -119,7 +119,7 @@ def test_prompt_warns_of_the_polars_mistakes_models_make(task):
 
 def test_prompt_states_no_checks_or_reward(task):
     prompt = task.data.prompt
-    max_ic = checks.CheckConfig().max_ic
+    max_ic = checks.CheckConfig().thresholds.max_ic
     assert f"IC of {max_ic:g}" not in prompt and f"by {max_ic:g}" not in prompt
     for word in LEAK_WORDS:
         assert word not in prompt.lower()
@@ -160,7 +160,7 @@ def test_reward_is_the_hidden_ic_over_the_ceiling(tmp_path):
     hidden = functools.partial(synthetic.hidden_data, task.seed, task.market)
     expected = scoring.score_submission(COLUMN, 0.0, hidden)
     assert expected.invalid == 0 and expected.lookahead == 0
-    max_ic = checks.CheckConfig().max_ic
+    max_ic = checks.CheckConfig().thresholds.max_ic
     assert value == pytest.approx(expected.performance.ic / max_ic)
     # Graded once: the metric reuses the score kept on the trace.
     outcome = asyncio.run(task.outcome(trace, None))

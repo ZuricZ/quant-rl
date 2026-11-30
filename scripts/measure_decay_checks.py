@@ -1,6 +1,6 @@
 """Measures the IC decay checks on honest alphas and on known exploits.
 
-The calibration behind `CheckConfig.decay_z`, `memory_z` and `decay_share`
+The calibration behind `Thresholds.decay_z`, `memory_z` and `decay_share`
 (spec, Decision 30). On eval tasks 0..N-1 of `--secret`, every alpha runs
 walk-forward on the hidden periods, in process, and both decay checks score
 it with the task's check seed. Honest set:
@@ -87,14 +87,14 @@ def _score(name: str, task: int, style: str, data, run: walkforward.Run) -> dict
     """Both decay checks on one run, with their margins and timings."""
     started = time.perf_counter()
     b = checks.smooth_decay(
-        checks.ic_profile(data.panel, run, CONFIG.profile_lags),
+        checks.ic_profile(data.panel, run, CONFIG.measurement.profile_lags),
         CONFIG,
         seed=data.check_seed,
     )
     b_seconds = time.perf_counter() - started
     started = time.perf_counter()
     c = checks.memory_decay(
-        checks.delay_profile(data.panel, run, CONFIG.profile_lags),
+        checks.delay_profile(data.panel, run, CONFIG.measurement.profile_lags),
         CONFIG,
         seed=data.check_seed,
     )

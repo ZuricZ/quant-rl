@@ -46,7 +46,7 @@ The no-tools taskset has no backtests, so it takes no budget.
 `--vf-config` passes a TOML file of vf-run settings, for those its flags
 cannot set, e.g. the check settings:
 
-    [env.taskset.task.check_config]
+    [env.taskset.task.check_config.thresholds]
     max_ic = 0.1
 """
 

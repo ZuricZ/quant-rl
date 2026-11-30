@@ -285,8 +285,8 @@ def scoring_timeout(
     redraws.
 
     Args:
-        check_config: Settings of the checks; uses `n_cuts` and
-            `counterfactual_cuts`.
+        check_config: Settings of the checks; uses `measurement.n_cuts` and
+            `measurement.counterfactual_cuts`.
         config: The task's generator parameters.
 
     Returns:

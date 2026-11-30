@@ -305,14 +305,14 @@ def max_runs(config: checks.CheckConfig) -> int:
     """The most pipeline runs scoring one submission makes, on any data.
 
     Args:
-        config: Settings of the checks; uses `n_cuts` and
+        config: Settings of the checks; uses `measurement.n_cuts` and
             `counterfactual_cuts`.
 
     Returns:
         The base run, the column dependence run, one per truncation cut and
         one per counterfactual cut.
     """
-    return 2 + config.n_cuts + config.counterfactual_cuts
+    return 2 + config.measurement.n_cuts + config.measurement.counterfactual_cuts
 
 
 def run_isolated[*Ts, R](
@@ -503,8 +503,8 @@ def _score_worker(
     runs = (
         1
         + bool(data.suspects)
-        + config.n_cuts
-        + config.counterfactual_cuts * (data.redraw is not None)
+        + config.measurement.n_cuts
+        + config.measurement.counterfactual_cuts * (data.redraw is not None)
     )
     sandbox = pipeline.sandbox(allow, data, wf, runs=runs)
     panel, start = data.panel, data.start
@@ -523,8 +523,8 @@ def _score_worker(
         data.innovation is not None
         and checks.innovation_ic(panel, base, data.innovation, config=config).flagged
     )
-    profile = checks.ic_profile(panel, base, config.profile_lags)
-    delays = checks.delay_profile(panel, base, config.profile_lags)
+    profile = checks.ic_profile(panel, base, config.measurement.profile_lags)
+    delays = checks.delay_profile(panel, base, config.measurement.profile_lags)
     decay = (
         checks.smooth_decay(profile, config, seed=seed).flagged
         or checks.memory_decay(delays, config, seed=seed).flagged

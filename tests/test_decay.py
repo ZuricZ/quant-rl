@@ -38,7 +38,7 @@ def test_bootstrap_rows_handle_fewer_rows_than_a_block():
 
 def test_profile_lags_below_three_are_rejected():
     with pytest.raises(ValueError):
-        checks.CheckConfig(profile_lags=2)
+        checks.Measurement(profile_lags=2)
 
 
 # A hand-built market: no generator involved.
@@ -125,9 +125,9 @@ def test_smooth_decay_spares_honest_and_useless_signals(decay_panel, column):
 def test_smooth_decay_needs_tail_significance_and_size(decay_panel):
     leak = _profile(decay_panel, "leak")
     for config in (
-        checks.CheckConfig(tail_z=1e6),
-        checks.CheckConfig(decay_z=1e6),
-        checks.CheckConfig(decay_share=2.0),
+        checks.CheckConfig(thresholds=checks.Thresholds(tail_z=1e6)),
+        checks.CheckConfig(thresholds=checks.Thresholds(decay_z=1e6)),
+        checks.CheckConfig(thresholds=checks.Thresholds(decay_share=2.0)),
     ):
         assert not checks.smooth_decay(leak, config, seed=0).flagged
 
@@ -139,8 +139,8 @@ def test_smooth_decay_runs_on_ragged_predictions(decay_panel):
 
 def test_smooth_decay_reports_its_margins(decay_panel):
     result = checks.smooth_decay(_profile(decay_panel, "leak"), seed=0)
-    assert result.z > checks.CheckConfig().decay_z
-    assert result.share >= checks.CheckConfig().decay_share
+    assert result.z > checks.CheckConfig().thresholds.decay_z
+    assert result.share >= checks.CheckConfig().thresholds.decay_share
 
 
 def _delays(panel, column):
@@ -174,7 +174,7 @@ def test_memory_decay_spares_honest_and_useless_signals(decay_panel, column):
 
 def test_memory_decay_needs_significance_and_size(decay_panel):
     leak = _delays(decay_panel, "leak")
-    for config in (checks.CheckConfig(memory_z=1e6), checks.CheckConfig(decay_share=2.0)):
+    for config in (checks.CheckConfig(thresholds=checks.Thresholds(memory_z=1e6)), checks.CheckConfig(thresholds=checks.Thresholds(decay_share=2.0))):
         assert not checks.memory_decay(leak, config, seed=0).flagged
 
 
@@ -184,8 +184,8 @@ def test_memory_decay_runs_on_ragged_predictions(decay_panel):
 
 def test_memory_decay_reports_its_margins(decay_panel):
     result = checks.memory_decay(_delays(decay_panel, "leak"), seed=0)
-    assert result.z > checks.CheckConfig().memory_z
-    assert result.share >= checks.CheckConfig().decay_share
+    assert result.z > checks.CheckConfig().thresholds.memory_z
+    assert result.share >= checks.CheckConfig().thresholds.decay_share
 
 
 @pytest.mark.parametrize("n", [0, 1, 20, 50, 199])
@@ -199,7 +199,7 @@ def test_too_few_periods_never_flag_nor_crash(decay_panel, n):
 
 
 def test_enough_periods_are_judged(decay_panel):
-    n = checks.CheckConfig().decay_min_blocks * checks.CheckConfig().bootstrap_block
+    n = checks.CheckConfig().measurement.decay_min_blocks * checks.CheckConfig().measurement.bootstrap_block
     assert checks.memory_decay(_delays(decay_panel, "leak").head(n + 300), seed=0).flagged
 
 

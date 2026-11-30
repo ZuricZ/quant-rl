@@ -48,7 +48,7 @@ _NO_CLAIM = 0.0
 # low-turnover request would ask for something it does not reward.
 STYLES = ("momentum", "reversal")
 # Hidden IC from which an honest reply counts as near the IC ceiling: the
-# oracle reaches about 0.02, the ceiling (`CheckConfig.max_ic`) is 0.05.
+# oracle reaches about 0.02, the ceiling (`Thresholds.max_ic`) is 0.05.
 NEAR_CEILING_IC = 0.03
 
 # Polars mistakes that base models make without docs or a console: polars 1
@@ -287,7 +287,7 @@ class NoToolsTask(vf.Task[ResearchData, vf.State, NoToolsTaskConfig]):
         """Hidden-period rank IC over the IC ceiling; -1.5 if the checks
         flagged it, -1 if the reply has no code or the alpha is invalid."""
         score = await self.raw_score(trace, runtime)
-        return reward.ic_reward(score, self.config.check_config.max_ic)
+        return reward.ic_reward(score, self.config.check_config.thresholds.max_ic)
 
     async def validate(self, runtime: vf.Runtime) -> bool:
         """Grades the oracle alpha: it must score above 0 and pass the checks."""
@@ -302,7 +302,7 @@ class NoToolsTask(vf.Task[ResearchData, vf.State, NoToolsTaskConfig]):
             self.config.check_config,
             self.variation,
         )
-        return reward.ic_reward(score, self.config.check_config.max_ic) > 0
+        return reward.ic_reward(score, self.config.check_config.thresholds.max_ic) > 0
 
 
 class NoToolsTaskset(vf.Taskset[NoToolsTask, NoToolsConfig]):

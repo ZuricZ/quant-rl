@@ -44,7 +44,10 @@ def main(argv: list[str]) -> None:
             synthetic.task_config(request["variation"]),
         ),
         user=request["user"],
-        check_config=checks.CheckConfig(**request["checks"]),
+        check_config=checks.CheckConfig(
+            measurement=checks.Measurement(**request["checks"]["measurement"]),
+            thresholds=checks.Thresholds(**request["checks"]["thresholds"]),
+        ),
     )
     Path(result_path).write_text(json.dumps(dataclasses.asdict(score)))
 
