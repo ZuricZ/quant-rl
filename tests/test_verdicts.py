@@ -63,6 +63,14 @@ def test_the_golden_set_fires_every_check():
 def test_regrading_gives_the_pinned_verdict(pinned):
     regraded = pin.verdict(pinned["seed"], pinned["code"])
     assert {f: regraded[f] for f in FLAGS} == {f: pinned[f] for f in FLAGS}
-    tolerance = {"rel": 1e-5} if pinned["name"] in UNORDERED else {"abs": 1e-12}
     for stat in ("robust_sharpe", "ic"):
+        if pinned["name"] in UNORDERED:
+            tolerance = {"rel": 1e-5}
+        elif stat == "robust_sharpe":
+            # robust_sharpe reaches tens, so an absolute 1e-12 demands ~13
+            # significant digits; a relative tolerance (as test_analysis uses)
+            # still catches real changes while allowing float reordering.
+            tolerance = {"rel": 1e-9, "abs": 1e-12}
+        else:
+            tolerance = {"abs": 1e-12}
         assert regraded[stat] == pytest.approx(pinned[stat], **tolerance), stat
