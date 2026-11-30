@@ -1,7 +1,8 @@
 # The grader measures, the host judges
 
-Status: proposed 29 November 2026, for review. Stacked on
-`checks/exact` (PR #36); to land before task image 0.1.7 is built.
+Status: agreed 30 November 2026 (open questions answered by the owner:
+split `decay`, nested config, fold into 0.1.16). Follows PR #36, now on
+`main`; to land before task image 0.1.7 is built.
 
 ## Intent
 
@@ -213,8 +214,8 @@ def judge(score: Mapping[str, Any], thresholds: Thresholds) -> Verdict: ...
 - `CLAUDE.md`: polars, Google style, modern annotations, no dead code;
   checks stay generic (`Inputs` holds `EvalData`, never simulator code).
 - A spec decision (34) superseding the relevant parts of Decisions 16, 24,
-  30 and 33; environment version 0.1.17 or folded into 0.1.16 with #36, and
-  the image tag stays 0.1.7 if nothing has been pushed under it.
+  30 and 33. Folded into environment 0.1.16 and image 0.1.7, neither of
+  which has been pushed.
 - Slow tests marked as today.
 
 ## Approaches considered
@@ -228,10 +229,9 @@ def judge(score: Mapping[str, Any], thresholds: Thresholds) -> Verdict: ...
 3. **Move all checks to the host.** Impossible: they need the hidden data
    and the sandbox, which exist only in the image.
 
-## Open questions for review
+## Decided in review
 
-1. Split `decay` into `smooth_decay` and `memory_decay` flags (proposed), or
-   keep one `decay` flag with both checks' evidence?
-2. The nested TOML path for thresholds (`check_config.thresholds.max_ic`),
-   or a flat `CheckConfig` with the split kept as documentation only?
-3. Fold the version into 0.1.16 with #36, or 0.1.17?
+1. `decay` is split into `smooth_decay` and `memory_decay` flags.
+2. Thresholds sit in a nested config: `check_config.thresholds.max_ic`,
+   and measurement settings in `check_config.measurement`.
+3. No new version: 0.1.16 and image 0.1.7 are still unpushed.
