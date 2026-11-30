@@ -33,6 +33,7 @@ import argparse
 import concurrent.futures
 import dataclasses
 import functools
+import json
 
 import polars as pl
 
@@ -116,6 +117,9 @@ def score_task(
                 **report.verdict_columns(raw, thresholds),
                 "invalid": score.invalid,
                 "error": score.error,
+                "score": json.dumps(
+                    {"schema": raw["schema"], "evidence": raw["evidence"]}
+                ),
                 "backtests_used": 1 if tools else None,
             }
         )

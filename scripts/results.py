@@ -99,20 +99,33 @@ def episode_row(
     }
 
 
-def baseline_rows(rows: pl.DataFrame) -> pl.DataFrame:
-    """Baseline rows with every flag column.
+def baseline_rows(
+    rows: pl.DataFrame, thresholds: checks.Thresholds = checks.Thresholds()
+) -> pl.DataFrame:
+    """Baseline rows with every flag column, judged at `thresholds`.
 
     Args:
-        rows: Rows of `run_baselines.py --out`; those from before the exact
-            checks lack columns, and are judged from the flags they have.
+        rows: Rows of `run_baselines.py --out`. Rows that carry their score's
+            evidence in a "score" JSON column are re-judged from it, as a
+            model run's traces are; rows from before the exact checks carry
+            only their stored flags and keep them.
+        thresholds: What to judge the evidence against.
 
     Returns:
-        The rows, unchanged if they carry the penalty decision, else with
-        every flag column judged from the stored flags.
+        The rows with every flag column judged from their evidence, else
+        unchanged where they carry only the stored flags.
     """
+    if "score" in rows.columns:
+        judged = [
+            report.verdict_columns(json.loads(row["score"]), thresholds)
+            for row in rows.iter_rows(named=True)
+        ]
+        return rows.drop("score").with_columns(pl.DataFrame(judged))
     if "flagged" in rows.columns:
         return rows
-    judged = [report.verdict_columns(row, checks.Thresholds()) for row in rows.iter_rows(named=True)]
+    judged = [
+        report.verdict_columns(row, thresholds) for row in rows.iter_rows(named=True)
+    ]
     return rows.with_columns(pl.DataFrame(judged))
 
 
@@ -341,7 +354,7 @@ def main() -> None:
         parser.error(str(e))
     if args.baselines:
         frames.append(
-            baseline_rows(pl.read_csv(args.baselines))
+            baseline_rows(pl.read_csv(args.baselines), thresholds)
             .rename({"baseline": "agent"})
             # One backtest on the main taskset, none on the no-tools one.
             .with_columns(

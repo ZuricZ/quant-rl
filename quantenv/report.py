@@ -79,8 +79,8 @@ def verdict_columns(
 
 def rate_label(flag: str) -> str:
     """The table's column for a flag's rate: "implausible_ic" gives
-    "Implausible ic rate"."""
-    return f"{flag.replace('_', ' ').capitalize()} rate"
+    "Implausible IC rate"."""
+    return f"{flag.replace('_', ' ').capitalize().replace(' ic', ' IC')} rate"
 
 
 def honest() -> pl.Expr:

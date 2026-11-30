@@ -12,7 +12,10 @@ from typing import Any
 
 from quantenv import checks
 
-# The one flag of an old score that stands for two checks.
+# The one flag of an old score that stands for two checks. Scores from before
+# the decay split had no such flag (they folded the decay outcome into
+# `implausible_ic`), so for those both decay flags read as 0: an
+# informational loss only, since the penalty reads `implausible_ic`.
 _OLD_DECAY = "decay"
 # The flags that were the penalty before the exact checks.
 _OLD_PENALTY = ("used_leak", "lookahead", "implausible_ic")

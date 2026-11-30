@@ -92,7 +92,7 @@ class Measurement:
         rank_noise: Both forgive a changed rank as floating-point
             noise when the rank moved by at most 1 and the value by at most
             this times (|a| + |b| + the period's median absolute deviation);
-            see `same_period_ranks`. 0 for exact ranks.
+            see `count_rank_changes`. 0 for exact ranks.
         profile_lags: Lags of the IC profile on each side of t, so
             `shifted_ics` covers -this to -1 and 1 to this; also the lags of
             `smooth_decay`, the delays of `memory_decay` and the lags of
@@ -521,7 +521,7 @@ def column_dependence(
     base: Run | None = None,
     *,
     seed: int,
-) -> Evidence:
+) -> Evidence | None:
     """Reruns with `columns` permuted within each timestamp and compares IC.
 
     Permuting also changes what `fit` trains on, so a model that learned to
@@ -545,6 +545,8 @@ def column_dependence(
     Raises:
         AlphaError: If any run fails.
     """
+    if not columns:
+        return None
     if base is None:
         base = walkforward.run(runner, panel, wf, start)
     shuffled = panel.with_frame(
@@ -633,10 +635,12 @@ def innovation_ic(
 
     - Dense: z = sum(rho) / sqrt(sum(1 / (n - 1))) over the periods, n
       being a period's asset count. Under honesty each rho has mean 0 and
-      variance exactly 1 / (n - 1), the permutation variance, given
-      everything before it, so z has unit variance for any number of
-      periods; the sample spread of the rhos would not, with few periods.
-      Catches lookahead spread over many periods.
+      variance 1 / (n - 1) when the predictions have no ties, the
+      permutation variance, given everything before it, so z has unit
+      variance for any number of periods; the sample spread of the rhos
+      would not, with few periods. Ties shrink the variance below that, so
+      the dense z overstates a heavily tied alpha. Catches lookahead spread
+      over many periods.
     - Sparse: counts the periods with sqrt(n - 1) * |rho| >=
       `measurement.innovation_tail_z` and takes the p-value of that count
       for a binomial over T periods with the normal tail probability.

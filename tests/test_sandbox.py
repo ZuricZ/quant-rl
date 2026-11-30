@@ -268,8 +268,8 @@ def test_concurrent_sessions_of_one_user_do_not_kill_each_other():
         "        from quantenv import checks\n",
         "        from quantenv.sources import synthetic\n",
         "        import quant_research.grade\n",
-        "        import os, quantenv\n",
-        "        open(os.path.join(os.path.dirname(quantenv.__file__), 'checks.py'))\n",
+        ("        import os, quantenv\n"
+         "        open(os.path.join(os.path.dirname(quantenv.__file__), 'checks.py'))\n"),
     ],
 )
 def test_sandbox_user_cannot_read_the_checks_or_the_generator(body):
