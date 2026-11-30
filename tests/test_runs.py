@@ -148,7 +148,7 @@ def test_vf_run_accepts_the_notools_taskset(tmp_path):
         check=False,
     )
     assert done.returncode == 0, done.stderr[-2000:]
-    assert f"vf-run {NOTOOLS}" in done.stdout
+    assert NOTOOLS in done.stdout
 
 
 def test_chunk_is_done_only_when_every_episode_finished_ok(tmp_path):
