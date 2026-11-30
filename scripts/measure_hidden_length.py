@@ -26,13 +26,23 @@ import argparse
 import concurrent.futures
 import dataclasses
 import functools
+import multiprocessing as mp
 import time
 
 import polars as pl
 
 # The exploit builders of the decay-check calibration, private to that script:
 # rename them there and this breaks.
-from measure_decay_checks import AFTER, NEXT, PAST_RETURN, PLATEAU, _block_tail, _gated, _predict
+from measure_decay_checks import (
+    AFTER,
+    NEXT,
+    PAST_RETURN,
+    PLATEAU,
+    _block_tail,
+    _gated,
+    _predict,
+)
+
 from quantenv import baselines, checks, judge, reward, scoring
 from quantenv.sources import synthetic
 
@@ -147,7 +157,9 @@ def main() -> None:
     parser.add_argument("--out", help="write the per-alpha rows to this CSV")
     args = parser.parse_args()
     jobs = [(i, length) for length in args.lengths for i in range(args.tasks)]
-    with concurrent.futures.ProcessPoolExecutor(args.workers) as pool:
+    # Spawned: polars, already used here, can deadlock in a forked child.
+    ctx = mp.get_context("spawn")
+    with concurrent.futures.ProcessPoolExecutor(args.workers, mp_context=ctx) as pool:
         parts = pool.map(measure, *zip(*jobs), [args.secret] * len(jobs))
         frame = pl.DataFrame([row for part in parts for row in part])
     if args.out:
