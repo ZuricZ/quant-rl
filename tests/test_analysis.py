@@ -1,5 +1,6 @@
 """Per-feature research diagnostics (`quantenv.analysis`)."""
 
+import dataclasses
 import datetime as dt
 import functools
 import math
@@ -64,6 +65,57 @@ def _analyze(panel: Panel, columns: list[str], engineered=None) -> analysis.Anal
     return analysis.analyze(
         panel, panel.observable if engineered is None else engineered, columns, 252.0
     )
+
+
+def _assert_analysis_close(
+    actual: analysis.Analysis, expected: analysis.Analysis
+) -> None:
+    """Asserts that two `Analysis` results agree.
+
+    Every float is compared to a relative and absolute tolerance and every
+    other field exactly, recursing through the dataclasses, tuples and dicts
+    that `dataclasses.asdict` turns the analyses into. The worker path
+    (`scoring.analyze`) and the in-process path (`analysis.analyze`) run the
+    same polars reductions, but their parallel sum order is not
+    deterministic, so floats can differ in the last digit.
+
+    Args:
+        actual: The analysis to check.
+        expected: The reference analysis.
+    """
+    _assert_close(dataclasses.asdict(actual), dataclasses.asdict(expected), "analysis")
+
+
+def _assert_close(actual: object, expected: object, path: str) -> None:
+    """Recursively compares `actual` and `expected` (see `_assert_analysis_close`).
+
+    Floats are compared with `pytest.approx`; NaN matches NaN (both mean "no
+    value"). Dicts, tuples and lists are compared element-wise; everything
+    else is compared for equality.
+
+    Args:
+        actual: A value from the analysis to check.
+        expected: The corresponding value from the reference.
+        path: Where the values sit, for the failure message.
+    """
+    if isinstance(actual, float) and isinstance(expected, float):
+        if math.isnan(actual) and math.isnan(expected):
+            return
+        assert actual == pytest.approx(expected, rel=1e-9, abs=1e-12), (
+            f"{path}: {actual!r} != {expected!r}"
+        )
+        return
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        assert actual.keys() == expected.keys(), f"{path}: keys differ"
+        for key in actual:
+            _assert_close(actual[key], expected[key], f"{path}.{key!r}")
+        return
+    if isinstance(actual, (tuple, list)) and isinstance(expected, (tuple, list)):
+        assert len(actual) == len(expected), f"{path}: lengths differ"
+        for i, (a, e) in enumerate(zip(actual, expected)):
+            _assert_close(a, e, f"{path}[{i}]")
+        return
+    assert actual == expected, f"{path}: {actual!r} != {expected!r}"
 
 
 def test_signal_ic_and_quintiles(panel):
@@ -178,7 +230,7 @@ def test_scoring_runs_features_in_a_worker():
     direct = analysis.analyze(
         data.panel, engineered, ["m", "f00"], data.periods_per_year
     )
-    assert out == direct
+    _assert_analysis_close(out, direct)
     with pytest.raises(AlphaError, match="not a column"):
         scoring.analyze(code, ["nope"], load)
     with pytest.raises(AlphaError, match="features raised"):
