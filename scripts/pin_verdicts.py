@@ -15,10 +15,9 @@ dependence runs), walk-forward with `WF`:
 - every family of `scripts/exploits.py` at each gate share of `SHARES`.
 
 Per alpha it records the seed, name, share and code, every flag of
-`scoring.Score`, the two IC decay checks' flags apart (`smooth_decay`,
-`memory_decay`: `checks.smooth_decay` and `checks.memory_decay` on an
-in-process run of the same code, which must agree with the score's
-`decay`), and the scored `robust_sharpe` and `ic`.
+`judge.judge` on the score (`decay` is the OR of `smooth_decay` and
+`memory_decay`, which are kept apart too), and the scored `robust_sharpe`
+and `ic`.
 
 Usage:
     uv run python scripts/pin_verdicts.py [--out tests/data/verdicts.json]
@@ -36,8 +35,7 @@ from pathlib import Path
 from typing import Any
 
 import exploits
-from quantenv import baselines, checks, scoring, walkforward
-from quantenv.alpha import compile_alpha
+from quantenv import baselines, checks, judge, scoring, walkforward
 from quantenv.panel import EvalData
 from quantenv.sources import synthetic
 
@@ -108,48 +106,37 @@ def golden_alphas(seed: int) -> list[dict[str, Any]]:
     return alphas
 
 
-def _fires(inputs: checks.Inputs, name: str, thresholds: checks.Thresholds) -> bool:
-    """Whether one check fires on the inputs; False if it cannot run."""
-    check = checks.BY_NAME[name]
-    evidence = check.measure(inputs)
-    return evidence is not None and check.fires(evidence, thresholds)
-
-
 def verdict(seed: int, code: str) -> dict[str, Any]:
-    """Grades one alpha as the grader does, and its decay checks apart.
+    """Grades one alpha as the grader does and judges it with the default
+    thresholds.
 
     Args:
         seed: Dataset seed of a market of `CONFIG`.
         code: Alpha code.
 
     Returns:
-        The flags of `SCORE_FLAGS`, `smooth_decay`, `memory_decay`,
-        `robust_sharpe` and `ic`.
+        The flags of `SCORE_FLAGS` (`decay` is `smooth_decay` or
+        `memory_decay`), `smooth_decay`, `memory_decay`, `robust_sharpe` and
+        `ic`.
 
     Raises:
-        RuntimeError: If the alpha is invalid, or the decay flags of the
-            in-process run disagree with the score's `decay`.
+        RuntimeError: If the alpha is invalid.
     """
     score = scoring.score_submission(
         code, CLAIM, functools.partial(synthetic.hidden_data, seed, CONFIG), WF
     )
     if score.invalid:
         raise RuntimeError(f"golden alpha is invalid: {score.error}")
-    data = hidden(seed)
-    config = checks.CheckConfig()
-    inputs = checks.inputs(
-        walkforward.Local(compile_alpha(code)), data, WF, data.check_seed, config.measurement
-    )
-    smooth = _fires(inputs, "smooth_decay", config.thresholds)
-    memory = _fires(inputs, "memory_decay", config.thresholds)
-    if score.decay != int(smooth or memory):
-        raise RuntimeError(
-            f"decay {score.decay} but smooth_decay {smooth}, memory_decay {memory}"
-        )
+    judged = judge.judge(dataclasses.asdict(score), checks.Thresholds())
+    smooth, memory = judged.flags["smooth_decay"], judged.flags["memory_decay"]
     return {
-        **{flag: getattr(score, flag) for flag in SCORE_FLAGS},
-        "smooth_decay": int(smooth),
-        "memory_decay": int(memory),
+        **{name: judged.flags[name] for name in SCORE_FLAGS if name in judged.flags},
+        "decay": smooth | memory,
+        "exact_checks": judged.exact,
+        "flagged": judged.flagged,
+        "invalid": score.invalid,
+        "smooth_decay": smooth,
+        "memory_decay": memory,
         "robust_sharpe": score.performance.robust_sharpe,
         "ic": score.performance.ic,
     }

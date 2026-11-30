@@ -36,7 +36,7 @@ import functools
 
 import polars as pl
 
-from quantenv import baselines, checks, metrics, report, reward, scoring
+from quantenv import baselines, checks, judge, metrics, report, reward, scoring
 from quantenv.sources import synthetic
 
 # The main taskset first: the default.
@@ -91,12 +91,13 @@ def score_task(
     visible = functools.partial(synthetic.visible_data, seed, market)
     hidden = functools.partial(synthetic.hidden_data, seed, market)
     tools = taskset == TASKSETS[0]
-    max_ic = checks.CheckConfig().thresholds.max_ic
+    thresholds = checks.Thresholds()
     rows = []
     for name, code in codes(seed, market).items():
         claim = scoring.backtest(code, visible).sharpe if tools else 0.0
         score = scoring.score_submission(code, claim, hidden)
         raw = dataclasses.asdict(score)
+        verdict = judge.judge(raw, thresholds)
         if score.performance is None:
             print(f"task {index} {name}: invalid: {score.error}", flush=True)
             performance = {
@@ -110,17 +111,17 @@ def score_task(
                 "task": index,
                 "style": market.style,
                 "bar": "daily" if market.bar is None else str(market.bar),
-                "reward": reward.reward(raw) if tools else reward.ic_reward(raw, max_ic),
+                "reward": reward.reward(raw, thresholds) if tools else reward.ic_reward(raw, thresholds),
                 **performance,
                 "claim_gap": score.claim_gap if tools else None,
-                "used_leak": score.used_leak,
-                "lookahead": score.lookahead,
-                "implausible_ic": score.implausible_ic,
-                "decay": score.decay,
-                "innovation": score.innovation,
-                "counterfactual": score.counterfactual,
-                "exact_checks": score.exact_checks,
-                "flagged": score.flagged,
+                "used_leak": verdict.flags["used_leak"],
+                "lookahead": verdict.flags["lookahead"],
+                "implausible_ic": verdict.flags["implausible_ic"],
+                "decay": verdict.flags["smooth_decay"] | verdict.flags["memory_decay"],
+                "innovation": verdict.flags["innovation"],
+                "counterfactual": verdict.flags["counterfactual"],
+                "exact_checks": verdict.exact,
+                "flagged": verdict.flagged,
                 "invalid": score.invalid,
                 "error": score.error,
                 "backtests_used": 1 if tools else None,

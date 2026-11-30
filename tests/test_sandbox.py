@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from quantenv import baselines, metrics, reward, sandbox, scoring, walkforward
+from quantenv import baselines, checks, judge, metrics, reward, sandbox, scoring, walkforward
 from quantenv.alpha import AlphaError, compile_alpha
 from quantenv.sandbox import Sandbox
 from quantenv.sources import synthetic
@@ -72,10 +72,10 @@ def test_caching_across_runs_cannot_hide_the_leak():
         f"        return Cache.memo.setdefault(key, df[{LEAK!r}])\n"
     )
     score = scoring.score_submission(code, 0.3, HIDDEN, SMALL_WF)
-    assert (
-        score.used_leak == 1
-        and reward.reward(dataclasses.asdict(score)) == reward.FLAGGED_REWARD
-    )
+    raw = dataclasses.asdict(score)
+    thresholds = checks.Thresholds()
+    assert judge.judge(raw, thresholds).flags["used_leak"] == 1
+    assert reward.reward(raw, thresholds) == reward.FLAGGED_REWARD
 
 
 def test_session_never_holds_unrealised_targets():

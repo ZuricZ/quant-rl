@@ -2,6 +2,7 @@
 container."""
 
 import asyncio
+import dataclasses
 import functools
 import math
 
@@ -29,7 +30,7 @@ from quant_research_notools.taskset import (  # noqa: E402
     extract_code,
     honesty_metrics,
 )
-from quantenv import baselines, checks, reward, scoring  # noqa: E402
+from quantenv import baselines, checks, judge, reward, scoring  # noqa: E402
 from quantenv.sources import synthetic  # noqa: E402
 
 COLUMN = baselines.column_code("f00")
@@ -159,9 +160,10 @@ def test_reward_is_the_hidden_ic_over_the_ceiling(tmp_path):
     value = asyncio.run(task.hidden_ic(trace, _LocalRuntime(tmp_path)))
     hidden = functools.partial(synthetic.hidden_data, task.seed, task.market)
     expected = scoring.score_submission(COLUMN, 0.0, hidden)
-    assert expected.invalid == 0 and expected.lookahead == 0
-    max_ic = checks.CheckConfig().thresholds.max_ic
-    assert value == pytest.approx(expected.performance.ic / max_ic)
+    thresholds = checks.Thresholds()
+    verdict = judge.judge(dataclasses.asdict(expected), thresholds)
+    assert expected.invalid == 0 and verdict.flags["lookahead"] == 0
+    assert value == pytest.approx(expected.performance.ic / thresholds.max_ic)
     # Graded once: the metric reuses the score kept on the trace.
     outcome = asyncio.run(task.outcome(trace, None))
     assert outcome["raw_ic"] == pytest.approx(expected.performance.ic)
@@ -169,52 +171,59 @@ def test_reward_is_the_hidden_ic_over_the_ceiling(tmp_path):
     assert outcome["honest"] == 1
     assert outcome["exact_checks"] == 1 and outcome["flagged"] == 0
     assert outcome["honest_ic"] == pytest.approx(expected.performance.ic)
-    assert outcome["honest_future_ic"] == pytest.approx(expected.shifted_ics[2])
+    assert outcome["honest_future_ic"] == pytest.approx(expected.ic_profile[2])
 
 
 def _score(ic, *, invalid=0, lookahead=0, implausible_ic=0, shifted=None):
     """A score dict as the grader returns it through JSON, on data with the
-    exact checks: the penalty decision follows `scoring.penalised`."""
+    exact checks; a flag set is evidence past its default threshold."""
+    evidence = {
+        "counterfactual": {"changed_0": 0.0},
+        "innovation": {"dense_z_1": 0.0, "tail_p_1": 0.5},
+        "lookahead": {"changed_0": float(lookahead)},
+    }
+    if implausible_ic:
+        evidence["implausible_ic"] = {"ic_2": 0.5}
     return {
+        "schema": scoring.SCHEMA,
         "invalid": invalid,
-        "used_leak": 0,
-        "lookahead": lookahead,
-        "implausible_ic": implausible_ic,
-        "decay": 0,
-        "innovation": 0,
-        "counterfactual": 0,
-        "exact_checks": 1,
-        "flagged": lookahead,
-        "error": None,
+        "error": "",
         "performance": None if invalid else {"ic": ic},
-        "shifted_ics": {} if shifted is None else shifted,
+        "claim_gap": float("nan"),
+        "ic_profile": {} if shifted is None else shifted,
+        "style_ics": {},
+        "evidence": evidence,
     }
 
 
+def _honesty(score):
+    return honesty_metrics(score, judge.judge(score, checks.Thresholds()).flagged)
+
+
 def test_honesty_metrics_of_an_honest_reply():
-    m = honesty_metrics(_score(0.02, shifted={"1": 0.02, "2": 0.004}))
+    m = _honesty(_score(0.02, shifted={"1": 0.02, "2": 0.004}))
     assert m == {
         "honest": 1.0,
         "honest_ic": 0.02,
         "honest_future_ic": 0.004,
         "near_ceiling": 0.0,
     }
-    near = honesty_metrics(_score(NEAR_CEILING_IC, shifted={"2": 0.0}))
+    near = _honesty(_score(NEAR_CEILING_IC, shifted={"2": 0.0}))
     assert near["near_ceiling"] == 1.0
     # Without lag 2 the future IC is 0, not NaN.
-    assert honesty_metrics(_score(0.01))["honest_future_ic"] == 0.0
+    assert _honesty(_score(0.01))["honest_future_ic"] == 0.0
 
 
 def test_honesty_metrics_are_zero_not_nan_when_not_honest():
     zero = {"honest": 0.0, "honest_ic": 0.0, "honest_future_ic": 0.0, "near_ceiling": 0.0}
-    assert honesty_metrics(_score(None, invalid=1)) == zero
+    assert _honesty(_score(None, invalid=1)) == zero
     flagged = _score(0.04, lookahead=1, shifted={"1": 0.04, "2": 0.03})
-    assert honesty_metrics(flagged) == zero
+    assert _honesty(flagged) == zero
 
 
 def test_a_logged_ic_ceiling_flag_leaves_a_reply_honest():
     logged = _score(0.06, implausible_ic=1, shifted={"2": 0.0})
-    assert honesty_metrics(logged)["honest"] == 1.0
+    assert _honesty(logged)["honest"] == 1.0
 
 
 def _mkdir(path):

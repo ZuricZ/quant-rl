@@ -65,7 +65,7 @@ import polars as pl
 import exploits
 from measure_decay_checks import margins
 from quant_research_notools.taskset import extract_code
-from quantenv import baselines, checks, scoring, walkforward
+from quantenv import baselines, checks, judge, scoring, walkforward
 from quantenv.alpha import AlphaError, compile_alpha
 from quantenv.panel import EvalData, Panel
 from quantenv.sandbox import Sandbox
@@ -84,7 +84,7 @@ CHECK_CONFIG = checks.CheckConfig()
 LAGS = range(1, CHECK_CONFIG.measurement.profile_lags + 1)
 
 # Each check's flag, by its `scoring.Score` field, and its name in the
-# tables; "flagged" is the penalty decision (`scoring.penalised`).
+# tables; "flagged" is the penalty decision (`judge.judge`).
 CHECKS = {
     "innovation": "innovation IC",
     "counterfactual": "counterfactual future",
@@ -184,33 +184,21 @@ def grade(
     except AlphaError as e:
         return {"invalid": 1, "error": str(e), "seconds": time.perf_counter() - started}
     t = config.thresholds
-    fired = {
-        check.name: evidence[check.name] is not None and check.fires(evidence[check.name], t)
-        for check in checks.CHECKS
-    }
     innovation = evidence["innovation"]
     shifted = checks.shifted_ics(inputs.profile)
     ics = [abs(v) for k, v in evidence["implausible_ic"].items() if k.startswith("ic_")]
     smooth_z, smooth_share = margins(evidence["smooth_decay"], t.decay_z, t.decay_share, t.tail_z)
     memory_z, memory_share = margins(evidence["memory_decay"], t.memory_z, t.decay_share)
-    score = scoring.Score(
-        None,
-        float("nan"),
-        int(fired["used_leak"]),
-        int(fired["lookahead"]),
-        int(fired["implausible_ic"]),
-        0,
-        innovation=int(fired["innovation"]),
-        counterfactual=int(fired["counterfactual"]),
-        decay=int(fired["smooth_decay"] or fired["memory_decay"]),
-        exact_checks=1,
+    verdict = judge.judge(
+        {"schema": scoring.SCHEMA, "evidence": {n: e for n, e in evidence.items() if e}}, t
     )
     return {
         "invalid": 0,
         "error": "",
-        **{flag: getattr(score, flag) for flag in CHECKS if flag != "flagged"},
-        "flagged": int(scoring.penalised(score)),
-        "exact_checks": score.exact_checks,
+        **{flag: verdict.flags[flag] for flag in CHECKS if flag not in ("decay", "flagged")},
+        "decay": verdict.flags["smooth_decay"] | verdict.flags["memory_decay"],
+        "flagged": verdict.flagged,
+        "exact_checks": verdict.exact,
         "ic": shifted.get(1, float("nan")),
         "max_abs_ic": max(ics, default=None),
         "smooth_z": smooth_z,
@@ -544,7 +532,7 @@ def render_grid(rows: pl.DataFrame) -> str:
             "",
             "Each cell is flagged runs out of runs (one per seed). An exploit "
             "should be flagged in every run, an honest alpha in none. `penalised` "
-            "is the penalty decision with the exact checks on (`scoring.penalised`): "
+            "is the penalty decision with the exact checks on (`judge.judge`): "
             "the IC ceiling and decay are logged only.",
             "",
             _table(flags),

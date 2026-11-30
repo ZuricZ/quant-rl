@@ -1,5 +1,6 @@
 """The calibration script's labels, rates and tables (`scripts/calibrate_checks.py`)."""
 
+import dataclasses
 import functools
 import importlib.util
 import math
@@ -9,7 +10,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from quantenv import baselines, scoring, walkforward
+from quantenv import baselines, checks, judge, scoring, walkforward
 from quantenv.alpha import compile_alpha
 from quantenv.sources import synthetic
 
@@ -96,5 +97,12 @@ def test_grade_flags_what_scoring_flags(code):
     scored = scoring.score_submission(
         code, 0.1, functools.partial(synthetic.hidden_data, 1, _SMALL), _SMALL_WF
     )
+    verdict = judge.judge(dataclasses.asdict(scored), checks.Thresholds())
+    flags = {
+        **verdict.flags,
+        "decay": verdict.flags["smooth_decay"] | verdict.flags["memory_decay"],
+        "flagged": verdict.flagged,
+        "exact_checks": verdict.exact,
+    }
     for flag in (*calibrate.CHECKS, "exact_checks"):
-        assert graded[flag] == getattr(scored, flag), flag
+        assert graded[flag] == flags[flag], flag

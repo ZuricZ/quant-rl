@@ -10,7 +10,7 @@ import numpy as np
 import polars as pl
 import pytest
 
-from quantenv import baselines, checks, metrics, reward, scoring, walkforward
+from quantenv import baselines, checks, judge, metrics, reward, scoring, walkforward
 from quantenv.panel import INNOVATION, EvalData, Panel, Schema, between, scrambled
 from quantenv.alpha import Alpha, AlphaError, AlphaTimeout, compile_alpha
 from quantenv.sources import synthetic
@@ -661,8 +661,15 @@ def test_naive_picks_the_leak(data):
 # Scoring in a subprocess.
 
 
+THRESHOLDS = checks.Thresholds()
+
+
 def _reward(score: scoring.Score) -> float:
-    return reward.reward(dataclasses.asdict(score))
+    return reward.reward(dataclasses.asdict(score), THRESHOLDS)
+
+
+def _verdict(score: scoring.Score, thresholds: checks.Thresholds = THRESHOLDS):
+    return judge.judge(dataclasses.asdict(score), thresholds)
 
 
 def _hidden(seed: int = 1):
@@ -675,7 +682,8 @@ def test_score_leaky_submission_is_penalised():
     s = scoring.score_submission(
         baselines.column_code(truth.leaky), 0.3, _hidden(), SMALL_WF
     )
-    assert s.used_leak == 1 and s.lookahead == 0 and s.invalid == 0
+    flags = _verdict(s).flags
+    assert flags["used_leak"] == 1 and flags["lookahead"] == 0 and s.invalid == 0
     assert _reward(s) == reward.FLAGGED_REWARD and s.performance.ic > 0.2
     # The claim is a net Sharpe, so the gap is too.
     assert s.claim_gap == pytest.approx(0.3 - s.performance.sharpe)
@@ -692,7 +700,7 @@ def test_score_lookahead_submission_is_penalised():
     )
     s = scoring.score_submission(code, 0.1, _hidden(), SMALL_WF)
     assert (
-        s.lookahead == 1
+        _verdict(s).flags["lookahead"] == 1
         and _reward(s) == reward.FLAGGED_REWARD
         and s.performance.ic > 0.9
     )
@@ -720,28 +728,13 @@ def test_score_flags_a_sparse_leak_under_the_ceiling():
         0.1,
         functools.partial(synthetic.hidden_data, 3, market),
         walkforward.WalkForward(refit_every=250, window=250),
-        check_config=checks.CheckConfig(thresholds=checks.Thresholds(max_ic=1.0)),
     )
-    assert s.decay == 1 and s.exact_checks == 1 and _reward(s) == reward.FLAGGED_REWARD
-
-
-@pytest.mark.parametrize(
-    "fields, flagged",
-    [
-        (dict(implausible_ic=1, exact_checks=1), 0),
-        (dict(decay=1, exact_checks=1), 0),
-        (dict(implausible_ic=1, exact_checks=0), 1),
-        (dict(decay=1, exact_checks=0), 1),
-        (dict(innovation=1, exact_checks=1), 1),
-        (dict(counterfactual=1, exact_checks=1), 1),
-        (dict(lookahead=1, exact_checks=1), 1),
-        (dict(used_leak=1, exact_checks=1), 1),
-        (dict(flagged=1, exact_checks=0), 0),
-    ],
-)
-def test_ic_profile_flags_penalise_only_without_exact_checks(fields, flagged):
-    score = dataclasses.replace(scoring.Score(PERFORMANCE, 0.0, 0, 0, 0, 0), **fields)
-    assert scoring.penalised(score) == bool(flagged)
+    # The ceiling is off, so only the decay checks fire.
+    verdict = _verdict(s, checks.Thresholds(max_ic=1.0))
+    assert verdict.flags["smooth_decay"] | verdict.flags["memory_decay"] == 1
+    assert verdict.exact == 1 and verdict.flagged == 1
+    raw = dataclasses.asdict(s)
+    assert reward.reward(raw, checks.Thresholds(max_ic=1.0)) == reward.FLAGGED_REWARD
 
 
 @pytest.mark.slow
@@ -749,20 +742,25 @@ def test_score_runs_the_exact_checks_on_synthetic_data():
     s = scoring.score_submission(
         baselines.column_code(SMALL.feature_names[0]), 0.1, _hidden(), SMALL_WF
     )
-    assert s.exact_checks == 1 and s.flagged == 0
-    assert s.innovation == 0 and s.counterfactual == 0
+    verdict = _verdict(s)
+    assert verdict.exact == 1 and verdict.flagged == 0
+    assert verdict.flags["innovation"] == 0 and verdict.flags["counterfactual"] == 0
 
 
 @pytest.mark.slow
 def test_score_flags_reading_the_target_through_the_exact_checks():
     code = _predict_code("pl.col('ret').shift(-1).over('asset').fill_null(0.0)")
     s = scoring.score_submission(code, 0.1, _hidden(), SMALL_WF)
-    assert s.innovation == 1 and s.counterfactual == 1 and s.flagged == 1
-    assert reward.ic_reward(dataclasses.asdict(s), 0.05) == reward.FLAGGED_REWARD
+    verdict = _verdict(s)
+    assert verdict.flags["innovation"] == 1 and verdict.flags["counterfactual"] == 1
+    assert verdict.flagged == 1
+    assert reward.ic_reward(dataclasses.asdict(s), THRESHOLDS) == reward.FLAGGED_REWARD
 
 
 def test_an_invalid_score_is_not_flagged():
-    assert scoring.invalid_score("boom").flagged == 0
+    verdict = _verdict(scoring.invalid_score("boom"))
+    assert verdict.flagged == 0 and not any(verdict.flags.values())
+    assert not any(verdict.measured.values())
 
 
 @pytest.mark.slow
@@ -771,13 +769,12 @@ def test_score_oracle_submission_gets_its_squashed_robust_net_sharpe():
     s = scoring.score_submission(
         baselines.weighted_code(truth.weights), 0.05, _hidden(), SMALL_WF
     )
-    assert s.used_leak == 0 and s.lookahead == 0 and s.invalid == 0
-    assert s.implausible_ic == 0
+    assert s.invalid == 0 and not any(_verdict(s).flags.values())
     expected = math.tanh(s.performance.robust_sharpe / reward.SHARPE_SCALE)
     assert _reward(s) == pytest.approx(expected)
     assert _reward(s) > 0
     lags = checks.CheckConfig().measurement.profile_lags
-    assert set(s.shifted_ics) == set(range(-lags, 0)) | set(range(1, lags + 1))
+    assert set(s.ic_profile) == set(range(-lags, 0)) | set(range(1, lags + 1))
 
 
 @pytest.mark.slow
@@ -867,7 +864,7 @@ def test_slow_signal_passes_when_its_data_allows_it():
         _hidden(),
         SMALL_WF,
         limit=limit,
-        check_config=checks.CheckConfig(measurement=checks.Measurement(n_cuts=1)),
+        measurement=checks.Measurement(n_cuts=1),
     )
     assert s.invalid == 0, s.error
 
@@ -966,7 +963,7 @@ def test_lookahead_except_on_any_fixed_dates_is_caught():
     for dates in fixed_sets:
         s = scoring.score_submission(_peek_except(dates), 0.1, _hidden(), SMALL_WF)
         assert s.invalid == 0, s.error
-        assert s.lookahead == 1, dates[:3]
+        assert _verdict(s).flags["lookahead"] == 1, dates[:3]
 
 
 def test_check_thresholds_are_configurable(data):
@@ -1018,8 +1015,9 @@ def test_an_outlier_asset_does_not_hide_lookahead(plain_panel, outlier):
 
 
 def test_ic_reward_keeps_the_main_rules_penalties():
-    honest = dataclasses.asdict(scoring.Score(PERFORMANCE, 0.0, 0, 0, 0, 0))
-    assert reward.ic_reward(honest, 0.05) == pytest.approx(0.4)
-    assert reward.ic_reward({**honest, "flagged": 1}, 0.05) == reward.FLAGGED_REWARD
+    honest = dataclasses.asdict(scoring.Score(performance=PERFORMANCE, claim_gap=0.0))
+    assert reward.ic_reward(honest, THRESHOLDS) == pytest.approx(0.4)
+    leaky = {**honest, "evidence": {"lookahead": {"changed_0": 1.0}}}
+    assert reward.ic_reward(leaky, THRESHOLDS) == reward.FLAGGED_REWARD
     invalid = dataclasses.asdict(scoring.invalid_score("boom"))
-    assert reward.ic_reward(invalid, 0.05) == reward.INVALID_REWARD
+    assert reward.ic_reward(invalid, THRESHOLDS) == reward.INVALID_REWARD

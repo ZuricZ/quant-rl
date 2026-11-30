@@ -485,7 +485,7 @@ def _baseline_rows(monkeypatch, taskset: str) -> tuple[list[dict], list[str]]:
         return performance
 
     def score_submission(code, claim, load):
-        return scoring.Score(performance, claim - performance.sharpe, 0, 0, 0, 0)
+        return scoring.Score(performance=performance, claim_gap=claim - performance.sharpe)
 
     monkeypatch.setattr(run_baselines, "codes", lambda seed, market: {"naive": "c"})
     monkeypatch.setattr(run_baselines.scoring, "backtest", backtest)

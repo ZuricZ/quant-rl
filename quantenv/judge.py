@@ -1,0 +1,86 @@
+"""The host's judgement of a score: every threshold and the penalty policy.
+
+The grader measures (`scoring.Score` holds each check's evidence); this
+module decides, so changing a threshold or the policy never needs the task
+image rebuilt and applies exactly to any past score that carries evidence.
+It imports nothing from verifiers, so scripts share it.
+"""
+
+import dataclasses
+from collections.abc import Mapping
+from typing import Any
+
+from quantenv import checks
+
+# The one flag of an old score that stands for two checks.
+_OLD_DECAY = "decay"
+# The flags that were the penalty before the exact checks.
+_OLD_PENALTY = ("used_leak", "lookahead", "implausible_ic")
+
+
+@dataclasses.dataclass(frozen=True)
+class Verdict:
+    """What the host makes of a score.
+
+    Attributes:
+        flags: For every check in `checks.CHECKS`, 1 if it fired, else 0
+            (also when it was not measured).
+        measured: For every check, 1 if the score has its evidence.
+        exact: 1 if every exact check was measured, else 0.
+        flagged: 1 if the submission is penalised for lookahead, else 0.
+            The one flag the reward reads.
+    """
+
+    flags: dict[str, int]
+    measured: dict[str, int]
+    exact: int
+    flagged: int
+
+
+def judge(score: Mapping[str, Any], thresholds: checks.Thresholds) -> Verdict:
+    """Judges a score.
+
+    Exact and pipeline checks always count towards the penalty. Profile
+    checks count only when the exact checks did not all run: where they ran,
+    the profile flags are reported, for calibration, but not penalised.
+
+    A score without `schema` (from before evidence) is judged from its
+    stored flags by the rule of its time, and `thresholds` do not apply: its
+    `decay` sets both decay flags, a flag it lacks is 0, and a missing
+    `flagged` is any of the three flags that were the penalty then.
+
+    Args:
+        score: A `scoring.Score` as a dict, also after a trip through JSON.
+        thresholds: The thresholds to judge the evidence against.
+
+    Returns:
+        The verdict.
+    """
+    if "schema" not in score:
+        return _judge_stored(score)
+    evidence = score["evidence"]
+    measured = {c.name: int(c.name in evidence) for c in checks.CHECKS}
+    flags = {
+        c.name: int(measured[c.name] and c.fires(evidence[c.name], thresholds))
+        for c in checks.CHECKS
+    }
+    exact = int(all(measured[c.name] for c in checks.CHECKS if c.kind == "exact"))
+    counted = any(
+        flags[c.name] for c in checks.CHECKS if c.kind != "profile" or not exact
+    )
+    return Verdict(flags, measured, exact, int(counted))
+
+
+def _judge_stored(score: Mapping[str, Any]) -> Verdict:
+    """The verdict an old score stored."""
+    stored = {
+        c.name: score.get(_OLD_DECAY if c.name.endswith("_decay") else c.name)
+        for c in checks.CHECKS
+    }
+    flags = {name: int(bool(value)) for name, value in stored.items()}
+    measured = {name: int(value is not None) for name, value in stored.items()}
+    if "flagged" in score:
+        flagged = int(bool(score["flagged"]))
+    else:
+        flagged = int(any(score.get(name) for name in _OLD_PENALTY))
+    return Verdict(flags, measured, int(bool(score.get("exact_checks"))), flagged)
