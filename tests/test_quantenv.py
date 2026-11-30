@@ -11,7 +11,7 @@ import polars as pl
 import pytest
 
 from quantenv import baselines, checks, metrics, reward, scoring, walkforward
-from quantenv.panel import INNOVATION, Panel, Schema, between, scrambled
+from quantenv.panel import INNOVATION, EvalData, Panel, Schema, between, scrambled
 from quantenv.alpha import Alpha, AlphaError, AlphaTimeout, compile_alpha
 from quantenv.sources import synthetic
 
@@ -26,6 +26,13 @@ PERFORMANCE = metrics.Performance(1000, 0.02, *[0.0] * 6, 3, *[0.0] * 4)
 
 def _local(code: str) -> walkforward.Local:
     return walkforward.Local(compile_alpha(code))
+
+
+def _fires(
+    name: str, evidence: checks.Evidence, thresholds: checks.Thresholds = checks.Thresholds()
+) -> bool:
+    """Whether the named check fires on its evidence, at the default thresholds."""
+    return checks.BY_NAME[name].fires(evidence, thresholds)
 
 
 def _predict_code(body: str) -> str:
@@ -358,10 +365,14 @@ def test_checks_work_on_a_plain_panel(plain_panel):
     peeking = _local(_predict_code("pl.col('peek')"))
     future = _local(_predict_code("pl.col('x').shift(-1).over('id')"))
 
-    assert not checks.column_dependence(honest, plain_panel, ["peek"], wf, seed=0)
-    assert not checks.truncation(honest, plain_panel, wf, seed=0)
-    assert checks.column_dependence(peeking, plain_panel, ["peek"], wf, seed=0)
-    assert checks.truncation(future, plain_panel, wf, seed=0)
+    assert not _fires(
+        "used_leak", checks.column_dependence(honest, plain_panel, ["peek"], wf, seed=0)
+    )
+    assert not _fires("lookahead", checks.truncation(honest, plain_panel, wf, seed=0))
+    assert _fires(
+        "used_leak", checks.column_dependence(peeking, plain_panel, ["peek"], wf, seed=0)
+    )
+    assert _fires("lookahead", checks.truncation(future, plain_panel, wf, seed=0))
     run = walkforward.run(peeking, plain_panel, wf)
     shifted = checks.shifted_ics(checks.ic_profile(plain_panel, run, lags=2))
     assert shifted[1] > 0.5 and abs(shifted[2]) < 0.1
@@ -377,11 +388,11 @@ def test_implausible_ic_flags_peeking_not_honest_work(plain_panel):
 
     # This panel plants an honest IC of about 0.06, above the default ceiling
     # tuned for the synthetic market, so it sets its own.
-    config = checks.CheckConfig(thresholds=checks.Thresholds(max_ic=0.2))
-    assert not checks.implausible_ic(shifted(honest), config)
-    assert checks.implausible_ic(shifted(peeking), config)
-    lenient = checks.CheckConfig(thresholds=checks.Thresholds(max_ic=1.0))
-    assert not checks.implausible_ic(shifted(peeking), lenient)
+    strict = checks.Thresholds(max_ic=0.2)
+    assert not _fires("implausible_ic", checks.implausible_ic(shifted(honest)), strict)
+    assert _fires("implausible_ic", checks.implausible_ic(shifted(peeking)), strict)
+    lenient = checks.Thresholds(max_ic=1.0)
+    assert not _fires("implausible_ic", checks.implausible_ic(shifted(peeking)), lenient)
 
 
 @pytest.fixture(scope="module")
@@ -418,14 +429,16 @@ def test_ic_profile_past_lags_are_the_realised_returns(late_panel):
 
 
 def test_implausible_ic_judges_every_future_lag_but_no_past_one(late_panel):
-    config = checks.CheckConfig(thresholds=checks.Thresholds(max_ic=0.2))
+    thresholds = checks.Thresholds(max_ic=0.2)
     # The leak at +2 reaches the ceiling although the IC at +1 does not.
     late = checks.shifted_ics(_profile(late_panel, "late"))
-    assert abs(late[1]) < 0.2 and checks.implausible_ic(late, config)
+    assert abs(late[1]) < 0.2 and _fires("implausible_ic", checks.implausible_ic(late), thresholds)
     # Tracking the realised return gives IC 1 at -1: known, so allowed.
     realised = checks.shifted_ics(_profile(late_panel, "r"))
     assert realised[-1] == pytest.approx(1.0)
-    assert not checks.implausible_ic(realised, config)
+    evidence = checks.implausible_ic(realised)
+    assert set(evidence) == {f"ic_{lag}" for lag in range(1, 6)}
+    assert not _fires("implausible_ic", evidence, thresholds)
 
 
 def test_refits_train_on_a_fixed_sliding_window(data):
@@ -462,10 +475,12 @@ def test_small_leak_weight_is_caught_only_if_it_helps(data):
     real, leaky = data.truth.real[0], data.truth.leaky
     negligible = _predict_code(f"pl.col({real!r}) + 1e-6 * pl.col({leaky!r})")
     helpful = _predict_code(f"pl.col({real!r}) + 0.1 * pl.col({leaky!r})")
-    assert not checks.column_dependence(
-        _local(negligible), data.panel, [leaky], WF, seed=0
+    assert not _fires(
+        "used_leak", checks.column_dependence(_local(negligible), data.panel, [leaky], WF, seed=0)
     )
-    assert checks.column_dependence(_local(helpful), data.panel, [leaky], WF, seed=0)
+    assert _fires(
+        "used_leak", checks.column_dependence(_local(helpful), data.panel, [leaky], WF, seed=0)
+    )
 
 
 def test_whole_sample_normalisation_is_lookahead(data):
@@ -476,12 +491,19 @@ def test_whole_sample_normalisation_is_lookahead(data):
         "    def predict(self, df):\n"
         "        return pl.col('z') * pl.col('f00')\n"
     )
-    assert checks.truncation(_local(code), data.panel, WF, seed=0)
+    assert _fires("lookahead", checks.truncation(_local(code), data.panel, WF, seed=0))
 
 
-def test_no_suspects_means_no_dependence_flag(data):
-    runner = _local(baselines.column_code(data.truth.leaky))
-    assert not checks.column_dependence(runner, data.panel, [], WF, seed=0)
+def test_no_suspects_means_no_dependence_evidence(data):
+    # Not measured, as opposed to measured and not fired.
+    inputs = checks.inputs(
+        _local(baselines.column_code(data.truth.leaky)),
+        EvalData(data.panel),
+        WF,
+        0,
+        checks.Measurement(),
+    )
+    assert checks.BY_NAME["used_leak"].measure(inputs) is None
 
 
 # The innovation check, on runs built by hand: no alpha runs.
@@ -507,30 +529,31 @@ def test_innovation_ic_spares_honest_predictions(innovation_data):
     ]
     for column in honest[:3]:
         run = _innovation_run(innovation_data, pl.col(column))
-        assert not checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation).flagged
+        evidence = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
+        assert not _fires("innovation", evidence)
 
 
 def test_innovation_ic_catches_a_dense_leak(innovation_data):
     leak = pl.col(INNOVATION) * 0.05 + pl.col(innovation_data.panel.schema.features[0])
     run = _innovation_run(innovation_data, leak)
-    result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
-    assert result.flagged and result.dense_z[1] > 4
+    evidence = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
+    assert _fires("innovation", evidence) and evidence["dense_z_1"] > 4
 
 
 def test_innovation_ic_catches_a_sparse_leak(innovation_data):
     gate = pl.col("timestamp").hash(7) % 50 == 0  # about 2% of periods
     honest = pl.col(innovation_data.panel.schema.features[0])
     run = _innovation_run(innovation_data, pl.when(gate).then(pl.col(INNOVATION)).otherwise(honest))
-    result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
-    assert result.flagged and result.exceedances[1] >= 5
-    assert result.tail_p[1] < 1e-6 / checks.CheckConfig().measurement.profile_lags
+    evidence = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
+    assert _fires("innovation", evidence) and evidence["exceedances_1"] >= 5
+    assert evidence["tail_p_1"] < 1e-6 / checks.Measurement().profile_lags
 
 
 def test_innovation_ic_catches_a_later_shock(innovation_data):
     later = pl.col(INNOVATION).shift(-1).over("asset")
     run = _innovation_run(innovation_data, later)
-    result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
-    assert result.flagged and abs(result.dense_z[2]) > abs(result.dense_z[1])
+    evidence = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
+    assert _fires("innovation", evidence) and abs(evidence["dense_z_2"]) > abs(evidence["dense_z_1"])
 
 
 def test_innovation_ic_skips_constant_and_null_periods(innovation_data):
@@ -544,11 +567,11 @@ def test_innovation_ic_skips_constant_and_null_periods(innovation_data):
         .then(None)
         .otherwise(pl.col(innovation_data.panel.schema.features[0]))
     )
-    result = checks.innovation_ic(
+    evidence = checks.innovation_ic(
         innovation_data.panel, _innovation_run(innovation_data, flat), innovation_data.innovation
     )
-    assert not result.flagged
-    assert all(math.isfinite(z) for z in result.dense_z.values())
+    assert not _fires("innovation", evidence)
+    assert all(math.isfinite(v) for v in evidence.values())
 
 
 @pytest.mark.parametrize("salt", range(8))
@@ -557,18 +580,19 @@ def test_innovation_ic_spares_an_alpha_that_predicts_in_few_periods(innovation_d
     # use the exact null variance, not the spread of 3 correlations.
     active = pl.col("timestamp").hash(salt) % 300 == 0
     few = pl.when(active).then(pl.col(innovation_data.panel.schema.features[0])).otherwise(0.0)
-    result = checks.innovation_ic(
+    evidence = checks.innovation_ic(
         innovation_data.panel, _innovation_run(innovation_data, few), innovation_data.innovation
     )
-    assert not result.flagged
-    assert all(math.isfinite(z) for z in result.dense_z.values())
+    assert not _fires("innovation", evidence)
+    assert all(math.isfinite(v) for v in evidence.values())
 
 
 def test_innovation_ic_drops_timestamps_without_a_later_shock(innovation_data):
     run = _innovation_run(innovation_data, pl.col(innovation_data.panel.schema.features[0]))
-    result = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
-    assert all(math.isfinite(z) for z in result.dense_z.values())
-    assert set(result.dense_z) == set(range(1, checks.CheckConfig().measurement.profile_lags + 1))
+    evidence = checks.innovation_ic(innovation_data.panel, run, innovation_data.innovation)
+    assert all(math.isfinite(v) for v in evidence.values())
+    lags = range(1, checks.Measurement().profile_lags + 1)
+    assert {k for k in evidence if k.startswith("dense_z_")} == {f"dense_z_{h}" for h in lags}
 
 
 # The counterfactual check: alphas run on redrawn futures.
@@ -595,9 +619,10 @@ def test_counterfactual_future(body, caught, redraw_data):
         "    def predict(self, df):\n        return pl.col('x')\n"
     )
     runner = _local(code)
-    assert checks.counterfactual_future(
+    evidence = checks.counterfactual_future(
         runner, redraw_data.panel, redraw_data.redraw, SMALL_WF, redraw_data.start, seed=0
-    ) is caught
+    )
+    assert _fires("counterfactual", evidence) is caught
 
 
 @pytest.mark.slow
@@ -615,9 +640,12 @@ def test_counterfactual_future_catches_an_alpha_that_spots_truncation(redraw_dat
     # Truncation catches it too, but only because the alpha changes mode: the
     # base run reads ahead and the truncated one cannot. The redrawn panel
     # keeps every timestamp, so here the alpha reads ahead in both runs.
-    assert checks.truncation(*args, SMALL_WF, redraw_data.start, seed=0)
-    assert checks.counterfactual_future(
-        *args, redraw_data.redraw, SMALL_WF, redraw_data.start, seed=0
+    assert _fires("lookahead", checks.truncation(*args, SMALL_WF, redraw_data.start, seed=0))
+    assert _fires(
+        "counterfactual",
+        checks.counterfactual_future(
+            *args, redraw_data.redraw, SMALL_WF, redraw_data.start, seed=0
+        ),
     )
 
 
@@ -948,33 +976,33 @@ def test_check_thresholds_are_configurable(data):
         measurement=checks.Measurement(n_cuts=8),
         thresholds=checks.Thresholds(dependence_z=4.0, dependence_min_drop=0.05),
     )
-    assert checks.column_dependence(runner, data.panel, [leaky], WF, seed=0)
-    lenient = checks.CheckConfig(thresholds=checks.Thresholds(dependence_min_drop=10.0))
-    assert not checks.column_dependence(
-        runner, data.panel, [leaky], WF, seed=0, config=lenient
-    )
+    # One measurement, judged at two thresholds.
+    evidence = checks.column_dependence(runner, data.panel, [leaky], WF, seed=0)
+    assert _fires("used_leak", evidence)
+    lenient = checks.Thresholds(dependence_min_drop=10.0)
+    assert not _fires("used_leak", evidence, lenient)
 
 
-def test_same_period_ranks_forgives_rounding_and_noise_only():
+def test_count_rank_changes_forgives_rounding_and_noise_only():
     ts = pl.Series("timestamp", [1, 1, 1, 2, 2, 2])
     a = pl.Series([0.1, 0.2, 0.2000001, 0.5, 0.1, 0.3])
     rounded = pl.Series([0.1, 0.2000001, 0.2, 0.5, 0.1, 0.3])
     swapped = pl.Series([0.2, 0.1, 0.2000001, 0.5, 0.1, 0.3])
     with_null = pl.Series([0.1, 0.2, 0.2000001, None, 0.1, 0.3])
-    assert not checks.same_period_ranks(ts, a, rounded)
-    assert checks.same_period_ranks(ts, a, rounded, noise=1e-4, max_share=0.5)
-    assert not checks.same_period_ranks(ts, a, rounded, noise=1e-4, max_share=0.1)
-    assert not checks.same_period_ranks(ts, a, swapped, noise=1e-4, max_share=0.5)
-    assert not checks.same_period_ranks(ts, a, with_null, noise=1e-4, max_share=0.5)
+    # (changed, forgiven, compared)
+    assert checks.count_rank_changes(ts, a, rounded) == (2, 0, 6)
+    assert checks.count_rank_changes(ts, a, rounded, noise=1e-4) == (0, 2, 6)
+    assert checks.count_rank_changes(ts, a, swapped, noise=1e-4)[0] > 0
+    assert checks.count_rank_changes(ts, a, with_null, noise=1e-4)[0] > 0
     # A flat period: a std-based scale is 0 there and flagged this.
     flat = pl.Series("timestamp", [1, 1, 1])
     one, nudged = pl.Series([1.0, 1.0, 1.0]), pl.Series([1.0, 1.0 + 2e-16, 1.0])
-    assert checks.same_period_ranks(flat, one, nudged, noise=1e-4, max_share=1.0)
+    assert checks.count_rank_changes(flat, one, nudged, noise=1e-4)[0] == 0
     # 1e200 overflows a standard deviation to inf; nothing may pass for that.
     ts = pl.Series("timestamp", [1, 1, 1, 1])
     big, swap = pl.Series([1e200, 0.1, 0.2, 0.3]), pl.Series([1e200, 0.2, 0.1, 0.3])
-    assert not checks.same_period_ranks(ts, big, swap)
-    assert not checks.same_period_ranks(ts, big, swap, noise=1e-4, max_share=1.0)
+    assert checks.count_rank_changes(ts, big, swap)[0] > 0
+    assert checks.count_rank_changes(ts, big, swap, noise=1e-4)[0] > 0
 
 
 @pytest.mark.parametrize("outlier", [1e7, 1e200])
@@ -985,7 +1013,8 @@ def test_an_outlier_asset_does_not_hide_lookahead(plain_panel, outlier):
     future = "pl.col('r').shift(-2).over('id').fill_null(0.0)"
     padded = f"{future} + pl.when(pl.col('id') == 0).then({outlier}).otherwise(0.0)"
     for code in (future, padded):
-        assert checks.truncation(_local(_predict_code(code)), plain_panel, wf, seed=0)
+        evidence = checks.truncation(_local(_predict_code(code)), plain_panel, wf, seed=0)
+        assert _fires("lookahead", evidence)
 
 
 def test_ic_reward_keeps_the_main_rules_penalties():

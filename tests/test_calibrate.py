@@ -26,6 +26,7 @@ def _script(name: str):
 
 
 _script("exploits")
+_script("measure_decay_checks")
 calibrate = _script("calibrate_checks")
 
 
@@ -88,8 +89,8 @@ _SMALL_WF = walkforward.WalkForward(refit_every=50, window=50)
     ids=["honest", "reads_the_target"],
 )
 def test_grade_flags_what_scoring_flags(code):
-    # The script repeats the scoring worker's checks to keep their statistics;
-    # this keeps the two from drifting apart.
+    # The script judges the evidence as the scoring worker does, keeping the
+    # statistics too; this keeps the two from drifting apart.
     data = synthetic.hidden_data(1, _SMALL)
     graded = calibrate.grade(walkforward.Local(compile_alpha(code)), data, _SMALL_WF)
     scored = scoring.score_submission(

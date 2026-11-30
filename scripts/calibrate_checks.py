@@ -53,7 +53,6 @@ import dataclasses
 import functools
 import gzip
 import json
-import math
 import multiprocessing as mp
 import re
 import time
@@ -64,6 +63,7 @@ from typing import Any
 import polars as pl
 
 import exploits
+from measure_decay_checks import margins
 from quant_research_notools.taskset import extract_code
 from quantenv import baselines, checks, scoring, walkforward
 from quantenv.alpha import AlphaError, compile_alpha
@@ -163,8 +163,8 @@ def grade(
 ) -> dict[str, Any]:
     """Every check scoring runs, with its statistics.
 
-    The same checks, seeds and order as `scoring._score_worker`, which keeps
-    only the flags.
+    The same checks, seeds and thresholds as `scoring._score_worker`, which
+    keeps only the flags.
 
     Args:
         runner: Runs the alpha.
@@ -178,36 +178,31 @@ def grade(
         statistics of `SCHEMA`; an invalid alpha has its error and no flags.
     """
     started = time.perf_counter()
-    panel, start, seed = data.panel, data.start, data.check_seed
     try:
-        base = walkforward.run(runner, panel, wf, start)
-        used_leak = checks.column_dependence(
-            runner, panel, list(data.suspects), wf, start, base, seed=seed, config=config
-        )
-        lookahead = checks.truncation(runner, panel, wf, start, base, seed=seed, config=config)
-        counterfactual = checks.counterfactual_future(
-            runner, panel, data.redraw, wf, start, base, seed=seed, config=config
-        )
+        inputs = checks.inputs(runner, data, wf, data.check_seed, config.measurement)
+        evidence = {check.name: check.measure(inputs) for check in checks.CHECKS}
     except AlphaError as e:
         return {"invalid": 1, "error": str(e), "seconds": time.perf_counter() - started}
-    innovation = checks.innovation_ic(panel, base, data.innovation, config=config)
-    profile = checks.ic_profile(panel, base, config.measurement.profile_lags)
-    smooth = checks.smooth_decay(profile, config, seed=seed)
-    memory = checks.memory_decay(
-        checks.delay_profile(panel, base, config.measurement.profile_lags), config, seed=seed
-    )
-    shifted = checks.shifted_ics(profile)
-    future = [abs(ic) for lag, ic in shifted.items() if lag > 0 and not math.isnan(ic)]
+    t = config.thresholds
+    fired = {
+        check.name: evidence[check.name] is not None and check.fires(evidence[check.name], t)
+        for check in checks.CHECKS
+    }
+    innovation = evidence["innovation"]
+    shifted = checks.shifted_ics(inputs.profile)
+    ics = [abs(v) for k, v in evidence["implausible_ic"].items() if k.startswith("ic_")]
+    smooth_z, smooth_share = margins(evidence["smooth_decay"], t.decay_z, t.decay_share, t.tail_z)
+    memory_z, memory_share = margins(evidence["memory_decay"], t.memory_z, t.decay_share)
     score = scoring.Score(
         None,
         float("nan"),
-        int(used_leak),
-        int(lookahead),
-        int(checks.implausible_ic(shifted, config)),
+        int(fired["used_leak"]),
+        int(fired["lookahead"]),
+        int(fired["implausible_ic"]),
         0,
-        innovation=int(innovation.flagged),
-        counterfactual=int(counterfactual),
-        decay=int(smooth.flagged or memory.flagged),
+        innovation=int(fired["innovation"]),
+        counterfactual=int(fired["counterfactual"]),
+        decay=int(fired["smooth_decay"] or fired["memory_decay"]),
         exact_checks=1,
     )
     return {
@@ -217,13 +212,13 @@ def grade(
         "flagged": int(scoring.penalised(score)),
         "exact_checks": score.exact_checks,
         "ic": shifted.get(1, float("nan")),
-        "max_abs_ic": max(future, default=None),
-        "smooth_z": smooth.z,
-        "smooth_share": smooth.share,
-        "memory_z": memory.z,
-        "memory_share": memory.share,
-        **{f"dense_z_{h}": z for h, z in innovation.dense_z.items()},
-        **{f"tail_p_{h}": p for h, p in innovation.tail_p.items()},
+        "max_abs_ic": max(ics, default=None),
+        "smooth_z": smooth_z,
+        "smooth_share": smooth_share,
+        "memory_z": memory_z,
+        "memory_share": memory_share,
+        **{f"dense_z_{h}": innovation[f"dense_z_{h}"] for h in LAGS},
+        **{f"tail_p_{h}": innovation[f"tail_p_{h}"] for h in LAGS},
         "seconds": time.perf_counter() - started,
     }
 

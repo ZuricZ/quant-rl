@@ -35,19 +35,26 @@ column being used: a data-driven screen that drops the suspect column as
 implausibly strong may admit it once it is permuted into noise. Their random
 choices (cut dates, permutation) come from a seed that agent code must not
 know: an alpha that knew the cut dates could be honest on exactly those
-dates. Their thresholds are a `CheckConfig`.
+dates.
+
+Every check measures and does not judge. It returns evidence, a flat dict of
+finite numbers (None if it cannot run on the data), and `CHECKS` registers
+with each check a pure `fires(evidence, thresholds)` and a finite
+`summary(evidence)`. The thresholds are a `CheckConfig`'s, applied wherever
+the evidence is read.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 import dataclasses
-from typing import Any
+import math
+from typing import Any, Literal
 
 import polars as pl
 import polars_ds as pds
 from scipy import stats
 
 from quantenv import metrics, walkforward
-from quantenv.panel import INNOVATION, Panel, between
+from quantenv.panel import INNOVATION, EvalData, Panel, between
 from quantenv.walkforward import PREDICTION, Run, Runner, WalkForward
 
 # Scratch columns, dropped before results are returned.
@@ -57,6 +64,16 @@ _STRATUM = "_stratum"
 # cut's redraw, get their own seeds, all secret while the check seed is.
 _CUT_SALT = 0x5EED
 _REDRAW_SALT = 0xF00D_0000
+# Evidence is finite: an infinite value is clipped to this, a NaN left out.
+EVIDENCE_BOUND = 1e9
+
+# A check's measurements, by name: flat, JSON-safe and finite. Per-lag,
+# per-delay and per-cut values are keyed by their index (`z_3`, `changed_0`).
+type Evidence = dict[str, float]
+# Where a check's inputs come from: "exact" checks need the data's own
+# knowledge of its shocks and futures, "pipeline" checks rerun the alpha,
+# "profile" checks read the IC profile of the base run.
+type Kind = Literal["exact", "pipeline", "profile"]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -205,38 +222,44 @@ def cut_points(timestamps: pl.Series, n: int, seed: int) -> list[Any]:
     )
 
 
-def same_period_ranks(
-    timestamps: pl.Series,
-    a: pl.Series,
-    b: pl.Series,
-    noise: float = 0.0,
-    max_share: float = 0.0,
-) -> bool:
-    """Whether two outputs rank the assets identically in every period, up to
-    floating-point noise.
+def _finite(values: Mapping[str, float]) -> Evidence:
+    """Evidence from raw measurements: NaN left out, infinities clipped to
+    `EVIDENCE_BOUND`."""
+    return {
+        key: max(-EVIDENCE_BOUND, min(EVIDENCE_BOUND, float(value)))
+        for key, value in values.items()
+        if not math.isnan(value)
+    }
+
+
+def count_rank_changes(
+    timestamps: pl.Series, a: pl.Series, b: pl.Series, noise: float = 0.0
+) -> tuple[int, int, int]:
+    """Counts the rows whose rank within their period differs between two
+    outputs, those that are floating-point noise apart.
 
     A row agrees if its rank within its period is the same in both. A row
     whose rank changed is forgiven as noise if the rank moved by at most 1
     and the value by at most `noise` times (|a| + |b| + the period's median
-    absolute deviation of `a`), as long as forgiven rows are at most
-    `max_share` of all rows. Reruns of the same alpha on the same rows can
+    absolute deviation of `a`). Reruns of the same alpha on the same rows can
     differ in the last bits, e.g. when polars sums in parallel, and swap
     near-ties; a real difference moves ranks further or values more.
 
     The scale ignores the period's spread, which agent code controls: one
     extreme asset would inflate a standard deviation and hide every other
     row's change. The median absolute deviation resists such outliers and
-    cannot overflow, and the share cap stops forgiveness at scale.
+    cannot overflow; the host's cap on the forgiven share stops forgiveness
+    at scale.
 
     Args:
         timestamps: Timestamp of each row.
         a: First output, one value per row.
         b: Second output, same rows.
         noise: Relative value change still treated as noise; 0 for exact.
-        max_share: Largest share of rows that may be forgiven.
 
     Returns:
-        True if every row agrees or is forgiven, nulls included.
+        The rows that changed beyond noise, the rows forgiven as noise, and
+        all rows compared, nulls included.
     """
     ts = timestamps.name
     va, vb = pl.col("a"), pl.col("b")
@@ -256,7 +279,7 @@ def same_period_ranks(
         )
         .row(0, named=True)
     )
-    return counts["changed"] == 0 and counts["forgiven"] <= max_share * counts["rows"]
+    return counts["changed"], counts["forgiven"], counts["rows"]
 
 
 def _cuts(panel: Panel, base: Run, seed: int, n: int) -> list[Any]:
@@ -265,16 +288,16 @@ def _cuts(panel: Panel, base: Run, seed: int, n: int) -> list[Any]:
     return cut_points(predicted, min(n, len(predicted)), seed)
 
 
-def _changed_until(
+def _rank_changes_until(
     runner: Runner,
     rerun: Panel,
     cut: Any,
     wf: WalkForward,
     base: Run,
-    config: CheckConfig,
-) -> bool:
+    measurement: Measurement,
+) -> tuple[int, int, int]:
     """Reruns on a panel that agrees with the base run's up to `cut` and
-    compares the predictions up to it.
+    counts how its predictions up to it differ.
 
     One session. `features` reruns on the whole of `rerun`. If its output up
     to the cut matches the base run's, every block before the cut's is
@@ -290,10 +313,11 @@ def _changed_until(
         cut: The last timestamp compared.
         wf: Walk-forward settings.
         base: The run to compare with.
-        config: Check settings; uses `rank_noise` and `rank_noise_share`.
+        measurement: Check settings; uses `rank_noise`.
 
     Returns:
-        True if a prediction from `base.start` up to `cut` changed.
+        As `count_rank_changes`, over the predictions from `base.start` up
+        to `cut`.
 
     Raises:
         AlphaError: If the run fails.
@@ -321,13 +345,50 @@ def _changed_until(
         .filter(pl.col(ts).is_between(todo[0].start, cut))
         .collect()
     )
-    return not same_period_ranks(
+    return count_rank_changes(
         expected.get_column(ts),
         expected.get_column(PREDICTION),
         got.get_column(PREDICTION),
-        config.measurement.rank_noise,
-        config.thresholds.rank_noise_share,
+        measurement.rank_noise,
     )
+
+
+def _compare_cuts(
+    runner: Runner,
+    reruns: Iterable[tuple[Any, Panel]],
+    wf: WalkForward,
+    base: Run,
+    measurement: Measurement,
+) -> Evidence:
+    """Counts the rank changes at each cut, stopping at the first with a
+    change beyond noise.
+
+    A cut that only has forgiven rows is recorded and the loop goes on: how
+    many forgiven rows are too many is the host's to judge.
+
+    Args:
+        runner: Runs the alpha.
+        reruns: Each cut and the panel to rerun on for it, drawn lazily.
+        wf: Walk-forward settings.
+        base: The run to compare with.
+        measurement: Check settings.
+
+    Returns:
+        `changed_i`, `forgiven_i` and `compared_i` for each cut i run, from 0
+        (see `count_rank_changes`).
+
+    Raises:
+        AlphaError: If any run fails.
+    """
+    evidence: dict[str, float] = {}
+    for i, (cut, rerun) in enumerate(reruns):
+        changed, forgiven, compared = _rank_changes_until(
+            runner, rerun, cut, wf, base, measurement
+        )
+        evidence |= {f"changed_{i}": changed, f"forgiven_{i}": forgiven, f"compared_{i}": compared}
+        if changed:
+            break
+    return _finite(evidence)
 
 
 def truncation(
@@ -338,8 +399,8 @@ def truncation(
     base: Run | None = None,
     *,
     seed: int,
-    config: CheckConfig = CheckConfig(),
-) -> bool:
+    measurement: Measurement = Measurement(),
+) -> Evidence:
     """Reruns on the panel cut after a few secret timestamps and compares.
 
     Each cut is one session. `features` reruns on the truncated panel. If its
@@ -355,20 +416,20 @@ def truncation(
         start: First predicted timestamp, as for `walkforward.run`.
         base: The full run, if already computed.
         seed: Secret seed for the cut dates (see `cut_points`).
-        config: Check settings; uses `measurement.n_cuts`.
+        measurement: Check settings; uses `n_cuts` and `rank_noise`.
 
     Returns:
-        True if any prediction at or before a cut changed: lookahead.
+        Per cut, in order, until the first with a changed prediction: the
+        rows `changed_i` beyond noise, `forgiven_i` as noise and
+        `compared_i`. Changes mean lookahead.
 
     Raises:
         AlphaError: If any run fails.
     """
     if base is None:
         base = walkforward.run(runner, panel, wf, start)
-    cuts = _cuts(panel, base, seed, config.measurement.n_cuts)
-    return any(
-        _changed_until(runner, panel.until(cut), cut, wf, base, config) for cut in cuts
-    )
+    cuts = _cuts(panel, base, seed, measurement.n_cuts)
+    return _compare_cuts(runner, ((cut, panel.until(cut)) for cut in cuts), wf, base, measurement)
 
 
 def counterfactual_future(
@@ -380,8 +441,8 @@ def counterfactual_future(
     base: Run | None = None,
     *,
     seed: int,
-    config: CheckConfig = CheckConfig(),
-) -> bool:
+    measurement: Measurement = Measurement(),
+) -> Evidence:
     """Reruns on the panel with a fresh future after a few secret timestamps
     and compares.
 
@@ -402,11 +463,11 @@ def counterfactual_future(
         base: The full run, if already computed.
         seed: Secret seed for the cut dates and the redraws. Must not be
             learnable by agent code.
-        config: Check settings; uses `counterfactual_cuts`, `rank_noise` and
-            `rank_noise_share`.
+        measurement: Check settings; uses `counterfactual_cuts` and
+            `rank_noise`.
 
     Returns:
-        True if any prediction at or before a cut changed: lookahead.
+        As `truncation`, over the redrawn cuts.
 
     Raises:
         AlphaError: If any run fails.
@@ -414,10 +475,13 @@ def counterfactual_future(
     if base is None:
         base = walkforward.run(runner, panel, wf, start)
     # Salted so the cuts differ from truncation's under the same seed.
-    cuts = _cuts(panel, base, seed ^ _CUT_SALT, config.measurement.counterfactual_cuts)
-    return any(
-        _changed_until(runner, redraw(cut, seed ^ (_REDRAW_SALT + i)), cut, wf, base, config)
-        for i, cut in enumerate(cuts)
+    cuts = _cuts(panel, base, seed ^ _CUT_SALT, measurement.counterfactual_cuts)
+    return _compare_cuts(
+        runner,
+        ((cut, redraw(cut, seed ^ (_REDRAW_SALT + i))) for i, cut in enumerate(cuts)),
+        wf,
+        base,
+        measurement,
     )
 
 
@@ -457,15 +521,11 @@ def column_dependence(
     base: Run | None = None,
     *,
     seed: int,
-    config: CheckConfig = CheckConfig(),
-) -> bool:
+) -> Evidence:
     """Reruns with `columns` permuted within each timestamp and compares IC.
 
     Permuting also changes what `fit` trains on, so a model that learned to
-    use a column is caught as well. Flags when the permuted run's mean rank
-    IC is lower by more than `config.thresholds.dependence_z` standard errors of the
-    paired per-period difference and by more than
-    `config.thresholds.dependence_min_drop` of the base run's |IC|.
+    use a column is caught as well.
 
     Args:
         runner: Runs the alpha.
@@ -476,17 +536,15 @@ def column_dependence(
         start: First predicted timestamp, as for `walkforward.run`.
         base: The unpermuted run, if already computed.
         seed: Secret seed for the permutation.
-        config: Check settings; uses the dependence thresholds.
 
     Returns:
-        True if performance depends on any of `columns`. False if `columns`
-        is empty.
+        `drop`, the base run's mean rank IC minus the permuted run's; `se`,
+        the standard error of that paired per-period difference (0 for a
+        single period); and `base_ic`.
 
     Raises:
         AlphaError: If any run fails.
     """
-    if not columns:
-        return False
     if base is None:
         base = walkforward.run(runner, panel, wf, start)
     shuffled = panel.with_frame(
@@ -512,8 +570,7 @@ def column_dependence(
         (diff.std() / pl.len().sqrt()).alias("se"),
         pl.col("base").mean().alias("base_ic"),
     ).row(0)
-    material = drop > config.thresholds.dependence_min_drop * abs(base_ic)
-    return drop > config.thresholds.dependence_z * (se or 0.0) and material
+    return _finite({"drop": drop, "se": se or 0.0, "base_ic": base_ic})
 
 
 def ic_profile(panel: Panel, run: Run, lags: int) -> pl.DataFrame:
@@ -558,27 +615,13 @@ def ic_profile(panel: Panel, run: Run, lags: int) -> pl.DataFrame:
     )
 
 
-@dataclasses.dataclass(frozen=True)
-class InnovationResult:
-    """Outcome of `innovation_ic`, with its statistics for calibration.
-
-    Attributes:
-        flagged: Whether some lag failed the dense or the sparse test.
-        dense_z: Lag to the z of the mean per-period correlation.
-        exceedances: Lag to the number of periods whose |z| reached
-            `Measurement.innovation_tail_z`.
-        tail_p: Lag to the binomial p-value of that count.
-    """
-
-    flagged: bool
-    dense_z: dict[int, float]
-    exceedances: dict[int, int]
-    tail_p: dict[int, float]
-
-
 def innovation_ic(
-    panel: Panel, run: Run, innovation: pl.DataFrame, *, config: CheckConfig = CheckConfig()
-) -> InnovationResult:
+    panel: Panel,
+    run: Run,
+    innovation: pl.DataFrame,
+    *,
+    measurement: Measurement = Measurement(),
+) -> Evidence:
     """Whether the predictions track shocks not yet drawn when they were made.
 
     Lag h pairs the predictions at t with each asset's idiosyncratic shock
@@ -593,13 +636,11 @@ def innovation_ic(
       variance exactly 1 / (n - 1), the permutation variance, given
       everything before it, so z has unit variance for any number of
       periods; the sample spread of the rhos would not, with few periods.
-      Flags at |z| >= `config.thresholds.innovation_z`. Catches lookahead spread over
-      many periods.
+      Catches lookahead spread over many periods.
     - Sparse: counts the periods with sqrt(n - 1) * |rho| >=
-      `config.measurement.innovation_tail_z` and flags when that count is improbable
-      for a binomial over T periods with the normal tail probability; the
-      p-value threshold is `config.thresholds.innovation_tail_p` over
-      `config.measurement.profile_lags`. Catches lookahead in a few periods only.
+      `measurement.innovation_tail_z` and takes the p-value of that count
+      for a binomial over T periods with the normal tail probability.
+      Catches lookahead in a few periods only.
 
     A period counts at a lag only if at least 3 assets have both a
     prediction and a shock there and its correlation is defined: periods
@@ -612,16 +653,17 @@ def innovation_ic(
         innovation: The shocks: columns `panel.schema.timestamp`,
             `panel.schema.asset` and `INNOVATION`, one row per panel row, in
             panel order.
-        config: Check settings; uses `measurement.profile_lags` and the innovation
-            thresholds.
+        measurement: Check settings; uses `profile_lags` and
+            `innovation_tail_z`.
 
     Returns:
-        The outcome and its statistics for every lag 1 to
-        `config.measurement.profile_lags`, all finite. A lag with no usable period
-        cannot be judged: z 0, no exceedances, p-value 1.
+        For every lag h from 1 to `measurement.profile_lags`: `dense_z_h`,
+        `tail_p_h`, `exceedances_h` and `periods_h`, the periods counted. A
+        lag with no usable period cannot be judged: z 0, no exceedances,
+        p-value 1, no periods.
     """
     s = panel.schema
-    lags = range(1, config.measurement.profile_lags + 1)
+    lags = range(1, measurement.profile_lags + 1)
     shocks = (
         innovation.lazy()
         .select(
@@ -649,25 +691,26 @@ def innovation_ic(
         .agg(
             periods=pl.len(),
             z=rho.sum() / (1 / (n - 1)).sum().sqrt(),
-            exceedances=((n - 1).sqrt() * rho.abs() >= config.measurement.innovation_tail_z).sum(),
+            exceedances=((n - 1).sqrt() * rho.abs() >= measurement.innovation_tail_z).sum(),
         )
         .collect()
     )
     stat = {int(row["lag"]): row for row in per_lag.iter_rows(named=True)}
-    tail = 2 * stats.norm.sf(config.measurement.innovation_tail_z)
-    dense_z, exceedances, tail_p = {}, {}, {}
+    tail = 2 * stats.norm.sf(measurement.innovation_tail_z)
+    evidence: dict[str, float] = {}
     for h in lags:
         row = stat.get(h)
         if row is None:
-            dense_z[h], exceedances[h], tail_p[h] = 0.0, 0, 1.0
+            evidence |= {f"dense_z_{h}": 0.0, f"tail_p_{h}": 1.0, f"exceedances_{h}": 0, f"periods_{h}": 0}
             continue
-        dense_z[h] = row["z"]
-        exceedances[h] = int(row["exceedances"])
-        tail_p[h] = float(stats.binom.sf(exceedances[h] - 1, row["periods"], tail))
-    flagged = any(abs(z) >= config.thresholds.innovation_z for z in dense_z.values()) or any(
-        p < config.thresholds.innovation_tail_p / config.measurement.profile_lags for p in tail_p.values()
-    )
-    return InnovationResult(flagged, dense_z, exceedances, tail_p)
+        exceedances = int(row["exceedances"])
+        evidence |= {
+            f"dense_z_{h}": row["z"],
+            f"tail_p_{h}": float(stats.binom.sf(exceedances - 1, row["periods"], tail)),
+            f"exceedances_{h}": exceedances,
+            f"periods_{h}": row["periods"],
+        }
+    return _finite(evidence)
 
 
 # Default look-back of each style's reference signal, in rows per asset: the
@@ -769,30 +812,9 @@ def bootstrap_rows(n: int, block: int, draws: int, seed: int) -> list[pl.Series]
     ]
 
 
-@dataclasses.dataclass(frozen=True)
-class DecayResult:
-    """Outcome of a decay check, with its margins for calibration.
-
-    Attributes:
-        flagged: Whether some lag or delay met every condition.
-        z: Largest z among the lags that meet every condition but the z one;
-            -inf if none does.
-        share: Largest share among the lags that meet every condition but
-            the share one; -inf if none does.
-    """
-
-    flagged: bool
-    z: float
-    share: float
-
-
-# The outcome of a decay check that has too few periods to judge.
-_UNJUDGED = DecayResult(False, float("-inf"), float("-inf"))
-
-
-def _too_short(periods: int, config: CheckConfig) -> bool:
+def _too_short(periods: int, measurement: Measurement) -> bool:
     """Whether a run has too few periods for the decay checks to judge."""
-    return periods < config.measurement.decay_min_blocks * config.measurement.bootstrap_block
+    return periods < measurement.decay_min_blocks * measurement.bootstrap_block
 
 
 def _ratio(num: float, den: float) -> float:
@@ -800,27 +822,6 @@ def _ratio(num: float, den: float) -> float:
     if den > 0:
         return num / den
     return float("inf") if num > 0 else float("-inf")
-
-
-def _decide(
-    excess: list[float],
-    se: list[float],
-    expected: list[float],
-    gate: list[bool],
-    z_min: float,
-    share_min: float,
-) -> DecayResult:
-    """Flags an index where excess > z_min standard errors and >= share_min
-    of |expected|, among those where `gate` holds; also returns the margins."""
-    z = [_ratio(e, s) for e, s in zip(excess, se)]
-    share = [_ratio(e, abs(x)) for e, x in zip(excess, expected)]
-    z_ok = [v > z_min for v in z]
-    share_ok = [v >= share_min for v in share]
-    return DecayResult(
-        any(g and a and b for g, a, b in zip(gate, z_ok, share_ok)),
-        max((v for v, g, b in zip(z, gate, share_ok) if g and b), default=float("-inf")),
-        max((v for v, g, a in zip(share, gate, z_ok) if g and a), default=float("-inf")),
-    )
 
 
 def _leave_one_out_decay(means: pl.LazyFrame) -> pl.LazyFrame:
@@ -880,27 +881,27 @@ def _leave_one_out_decay(means: pl.LazyFrame) -> pl.LazyFrame:
 
 
 def smooth_decay(
-    profile: pl.DataFrame, config: CheckConfig = CheckConfig(), *, seed: int
-) -> DecayResult:
-    """Whether a future lag stands far above the smooth decay of the others.
+    profile: pl.DataFrame, measurement: Measurement = Measurement(), *, seed: int
+) -> Evidence | None:
+    """How far each future lag stands above the smooth decay of the others.
 
     An honest alpha's IC declines roughly exponentially after the target,
-    blends included. Each lag is left out in turn, an exponential is fitted
-    to the others, and the lag is flagged if its IC stands above the fit by
-    more than `config.thresholds.decay_z` standard errors and by at least
-    `config.thresholds.decay_share` of its IC. A lag is judged only where the fit is
-    `config.thresholds.tail_z` standard errors from 0: a fast or useless signal has no
-    tail to stand above, so this check says nothing about it. Standard
-    errors come from a moving-block bootstrap over periods.
+    blends included. Each lag is left out in turn and an exponential is
+    fitted to the others. A lag whose IC stands far above the fit, in
+    standard errors and as a share of its IC, where the fit is itself far
+    from 0, is lookahead: a fast or useless signal has no tail to stand
+    above. Standard errors come from a moving-block bootstrap over periods.
 
     Args:
         profile: Output of `ic_profile`; only the future lags are used.
-        config: Check settings; uses the decay and bootstrap settings.
+        measurement: Check settings; uses the decay and bootstrap settings.
         seed: Seed for the bootstrap.
 
     Returns:
-        The outcome and its margins; unflagged, with margins -inf, for a run
-        shorter than `config.measurement.decay_min_blocks` bootstrap blocks.
+        For each future lag h: `z_h`, the IC's excess over the fit in
+        standard errors; `share_h`, the excess as a share of the IC; and
+        `fit_z_h`, the fit's distance from 0 in standard errors. None for a
+        run shorter than `measurement.decay_min_blocks` bootstrap blocks.
     """
     # NOTE: A blend of a slow signal and a memoryless one is honest but not
     # one exponential: the slow part fits lags +2.. and the memoryless part
@@ -912,10 +913,10 @@ def smooth_decay(
     # `memory_decay`, which spares the blend and catches sparse_next and
     # block_tail alone (thin margin on block_tail); or a two-exponential fit.
     future = profile.select(c for c in profile.columns[1:] if int(c) > 0)
-    if _too_short(future.height, config):
-        return _UNJUDGED
+    if _too_short(future.height, measurement):
+        return None
     resamples = bootstrap_rows(
-        future.height, config.measurement.bootstrap_block, config.measurement.bootstrap_draws, seed
+        future.height, measurement.bootstrap_block, measurement.bootstrap_draws, seed
     )
     # Draw 0 is the run itself, draws 1.. its bootstrap resamples.
     means = (
@@ -934,17 +935,21 @@ def smooth_decay(
         )
     )
     point = fits.filter(pl.col("draw") == 0).join(se, on="out").sort("out").collect()
-    tail = point.select(
-        pl.col("prediction").abs() > config.thresholds.tail_z * pl.col("se_prediction")
-    ).to_series()
-    return _decide(
-        point.get_column("residual").to_list(),
-        point.get_column("se_residual").to_list(),
-        point.get_column("m").to_list(),
-        tail.to_list(),
-        config.thresholds.decay_z,
-        config.thresholds.decay_share,
-    )
+    evidence: dict[str, float] = {}
+    for row in point.iter_rows(named=True):
+        lag, excess, mean = row["out"], row["residual"], row["m"]
+        fit_se = row["se_prediction"]
+        evidence |= {
+            f"z_{lag}": _ratio(excess, row["se_residual"]),
+            f"share_{lag}": _ratio(excess, abs(mean)),
+            # No bootstrap spread, no judgement of the fit: left out.
+            f"fit_z_{lag}": (
+                float("nan")
+                if fit_se is None or math.isnan(fit_se)
+                else _ratio(abs(row["prediction"]), fit_se)
+            ),
+        }
+    return _finite(evidence)
 
 
 def delay_profile(panel: Panel, run: Run, delays: int) -> pl.DataFrame:
@@ -998,29 +1003,30 @@ def _memory_gaps(means: dict[str, float], delays: int) -> tuple[list[float], lis
 
 
 def memory_decay(
-    delays: pl.DataFrame, config: CheckConfig = CheckConfig(), *, seed: int
-) -> DecayResult:
-    """Whether the IC fades faster than the signal itself changes.
+    delays: pl.DataFrame, measurement: Measurement = Measurement(), *, seed: int
+) -> Evidence | None:
+    """How much faster the IC fades than the signal itself changes.
 
     A prediction from `d` periods ago keeps the share rho(d) of today's
     prediction, so an honest alpha whose edge lives in what it carries over
     keeps about rho(d) times today's IC. A leak is new every period: it is
     in today's prediction and in no earlier one, so the stale prediction's
-    IC collapses while the memory stays high. Flags a delay where the IC
-    falls below rho(d) times today's IC by more than `config.thresholds.memory_z`
-    standard errors and by at least `config.thresholds.decay_share` of that. Both ICs
-    are measured against the same return, so most of its noise cancels.
-    Standard errors come from a moving-block bootstrap over periods.
+    IC collapses while the memory stays high. A delay where the IC falls
+    below rho(d) times today's IC by many standard errors and by a large
+    share of that is lookahead. Both ICs are measured against the same return, so
+    most of its noise cancels. Standard errors come from a moving-block
+    bootstrap over periods.
 
     Args:
         delays: Output of `delay_profile`.
-        config: Check settings; uses `memory_z`, `decay_share` and the
-            bootstrap settings.
+        measurement: Check settings; uses the bootstrap settings.
         seed: Seed for the bootstrap.
 
     Returns:
-        The outcome and its margins; unflagged, with margins -inf, for a run
-        shorter than `config.measurement.decay_min_blocks` bootstrap blocks.
+        For each delay d: `z_d`, how far the IC falls below what the memory
+        keeps, in standard errors, and `share_d`, as a share of what the
+        memory keeps. None for a run shorter than
+        `measurement.decay_min_blocks` bootstrap blocks.
     """
     # NOTE: Memory counts how all of the signal changes, the IC only the
     # part that predicts. A slow signal with much non-predictive content,
@@ -1039,36 +1045,285 @@ def memory_decay(
     #   data is available.
     n = max(int(c.removeprefix("rho")) for c in delays.columns if c.startswith("rho"))
     values = delays.drop(delays.columns[0])
-    if _too_short(values.height, config):
-        return _UNJUDGED
+    if _too_short(values.height, measurement):
+        return None
     gaps, implied = _memory_gaps(values.mean().row(0, named=True), n)
     replicates = [
         _memory_gaps(row, n)[0]
         for row in pl.concat(
             values[rows].mean()
             for rows in bootstrap_rows(
-                values.height, config.measurement.bootstrap_block, config.measurement.bootstrap_draws, seed
+                values.height, measurement.bootstrap_block, measurement.bootstrap_draws, seed
             )
         ).iter_rows(named=True)
     ]
     se = pl.DataFrame(replicates, orient="row").std().row(0)
-    return _decide(gaps, se, implied, [True] * n, config.thresholds.memory_z, config.thresholds.decay_share)
+    return _finite(
+        {
+            key: value
+            for d, (gap, spread, kept) in enumerate(zip(gaps, se, implied), start=1)
+            for key, value in (
+                (f"z_{d}", _ratio(gap, spread)),
+                (f"share_{d}", _ratio(gap, abs(kept))),
+            )
+        }
+    )
 
 
-def implausible_ic(
-    shifted: dict[int, float], config: CheckConfig = CheckConfig()
-) -> bool:
-    """Whether the IC against any future return is too high to be honest.
+def implausible_ic(shifted: dict[int, float]) -> Evidence:
+    """The IC against each future return.
 
-    Only future lags are judged: the past ones are returns already realised
-    at t, which an honest alpha may track.
+    Only future lags are measured: the past ones are returns already
+    realised at t, which an honest alpha may track.
 
     Args:
         shifted: Output of `shifted_ics`.
-        config: Check settings; uses `max_ic`.
 
     Returns:
-        True if |IC| >= `config.thresholds.max_ic` at some lag of 1 or more. NaN ICs
-        never flag.
+        `ic_h` for each lag h of 1 or more; a lag whose IC is NaN is left out.
     """
-    return any(abs(ic) >= config.thresholds.max_ic for lag, ic in shifted.items() if lag > 0)
+    return _finite({f"ic_{lag}": ic for lag, ic in shifted.items() if lag > 0})
+
+
+def _indexed(evidence: Evidence, prefix: str) -> list[str]:
+    """The indices i of the evidence's `prefix`i keys."""
+    return [key.removeprefix(prefix) for key in evidence if key.startswith(prefix)]
+
+
+def _largest(evidence: Evidence, prefix: str, key: Callable[[float], float] = lambda v: v) -> float:
+    """The largest `key` of the evidence's `prefix`i values; 0 if there are none."""
+    return max((key(v) for k, v in evidence.items() if k.startswith(prefix)), default=0.0)
+
+
+def _used_leak_fires(evidence: Evidence, t: Thresholds) -> bool:
+    """Whether the drop in IC passes both the significance and the size bar."""
+    if not {"drop", "se", "base_ic"} <= evidence.keys():
+        return False
+    drop = evidence["drop"]
+    return drop > t.dependence_z * evidence["se"] and drop > t.dependence_min_drop * abs(evidence["base_ic"])
+
+
+def _used_leak_summary(evidence: Evidence) -> float:
+    """The drop in standard errors; 0 where there is no spread."""
+    drop, se = evidence.get("drop", 0.0), evidence.get("se", 0.0)
+    if se <= 0:
+        return 0.0
+    return max(-EVIDENCE_BOUND, min(EVIDENCE_BOUND, drop / se))
+
+
+def _rank_changes_fire(evidence: Evidence, t: Thresholds) -> bool:
+    """Whether some cut has changed rows, or forgiven more than the share."""
+    return any(
+        evidence[f"changed_{i}"] > 0
+        or (
+            {f"forgiven_{i}", f"compared_{i}"} <= evidence.keys()
+            and evidence[f"forgiven_{i}"] > t.rank_noise_share * evidence[f"compared_{i}"]
+        )
+        for i in _indexed(evidence, "changed_")
+    )
+
+
+def _rank_changes_summary(evidence: Evidence) -> float:
+    """The most rows changed at a cut."""
+    return _largest(evidence, "changed_")
+
+
+def _innovation_fires(evidence: Evidence, t: Thresholds) -> bool:
+    """Whether some lag fails the dense test, or the sparse one with a
+    Bonferroni correction over the lags measured."""
+    lags = len(_indexed(evidence, "tail_p_"))
+    return any(abs(z) >= t.innovation_z for k, z in evidence.items() if k.startswith("dense_z_")) or any(
+        p < t.innovation_tail_p / lags for k, p in evidence.items() if k.startswith("tail_p_")
+    )
+
+
+def _innovation_summary(evidence: Evidence) -> float:
+    """The largest |dense z| over the lags."""
+    return _largest(evidence, "dense_z_", abs)
+
+
+def _implausible_ic_fires(evidence: Evidence, t: Thresholds) -> bool:
+    """Whether the IC against some future return is at or above the ceiling."""
+    return any(abs(ic) >= t.max_ic for ic in evidence.values())
+
+
+def _implausible_ic_summary(evidence: Evidence) -> float:
+    """The largest |IC| over the future lags."""
+    return _largest(evidence, "ic_", abs)
+
+
+def _smooth_decay_fires(evidence: Evidence, t: Thresholds) -> bool:
+    """Whether some lag stands above its fit by enough, in standard errors
+    and in share, where the fit is far enough from 0. The fit's distance is
+    gated strictly, as a fit exactly at the bar has no tail to stand above."""
+    return any(
+        {f"share_{i}", f"fit_z_{i}"} <= evidence.keys()
+        and evidence[f"z_{i}"] > t.decay_z
+        and evidence[f"share_{i}"] >= t.decay_share
+        and evidence[f"fit_z_{i}"] > t.tail_z
+        for i in _indexed(evidence, "z_")
+    )
+
+
+def _memory_decay_fires(evidence: Evidence, t: Thresholds) -> bool:
+    """Whether some delay falls below what the memory keeps by enough, in
+    standard errors and in share."""
+    return any(
+        f"share_{i}" in evidence
+        and evidence[f"z_{i}"] > t.memory_z
+        and evidence[f"share_{i}"] >= t.decay_share
+        for i in _indexed(evidence, "z_")
+    )
+
+
+def _decay_summary(evidence: Evidence) -> float:
+    """The largest z over the lags or delays."""
+    return _largest(evidence, "z_")
+
+
+@dataclasses.dataclass(frozen=True)
+class Inputs:
+    """What the checks measure from.
+
+    Attributes:
+        runner: Runs the alpha.
+        data: The scoring data.
+        wf: Walk-forward settings.
+        base: The run on the unchanged panel.
+        profile: `ic_profile` of the base run.
+        delays: `delay_profile` of the base run.
+        seed: The checks' secret seed.
+        measurement: Check settings.
+    """
+
+    runner: Runner
+    data: EvalData
+    wf: WalkForward
+    base: Run
+    profile: pl.DataFrame
+    delays: pl.DataFrame
+    seed: int
+    measurement: Measurement
+
+
+def inputs(
+    runner: Runner, data: EvalData, wf: WalkForward, seed: int, measurement: Measurement
+) -> Inputs:
+    """Runs the alpha on the unchanged panel and profiles it.
+
+    Args:
+        runner: Runs the alpha.
+        data: The scoring data.
+        wf: Walk-forward settings.
+        seed: The checks' secret seed.
+        measurement: Check settings.
+
+    Returns:
+        The inputs of every check.
+
+    Raises:
+        AlphaError: If the run fails.
+    """
+    base = walkforward.run(runner, data.panel, wf, data.start)
+    return Inputs(
+        runner,
+        data,
+        wf,
+        base,
+        ic_profile(data.panel, base, measurement.profile_lags),
+        delay_profile(data.panel, base, measurement.profile_lags),
+        seed,
+        measurement,
+    )
+
+
+@dataclasses.dataclass(frozen=True)
+class Check:
+    """A check: how to measure it, and how to judge and summarise the result.
+
+    Attributes:
+        name: Also the name of its flag.
+        kind: Where its inputs come from; see `Kind`.
+        measure: Measures evidence, or None when the check cannot run on this
+            data. Runs where the hidden data is.
+        fires: Whether evidence passes the thresholds. Pure; a key missing
+            from the evidence never fires.
+        summary: One finite number of the evidence, for metrics.
+    """
+
+    name: str
+    kind: Kind
+    measure: Callable[[Inputs], Evidence | None]
+    fires: Callable[[Evidence, Thresholds], bool]
+    summary: Callable[[Evidence], float]
+
+
+def _measure_used_leak(i: Inputs) -> Evidence | None:
+    """Column dependence, if the data has suspect columns."""
+    if not i.data.suspects:
+        return None
+    return column_dependence(
+        i.runner, i.data.panel, list(i.data.suspects), i.wf, i.data.start, i.base, seed=i.seed
+    )
+
+
+def _measure_lookahead(i: Inputs) -> Evidence | None:
+    """Truncation."""
+    return truncation(
+        i.runner, i.data.panel, i.wf, i.data.start, i.base, seed=i.seed, measurement=i.measurement
+    )
+
+
+def _measure_counterfactual(i: Inputs) -> Evidence | None:
+    """Counterfactual future, if the data can redraw its future."""
+    if i.data.redraw is None:
+        return None
+    return counterfactual_future(
+        i.runner,
+        i.data.panel,
+        i.data.redraw,
+        i.wf,
+        i.data.start,
+        i.base,
+        seed=i.seed,
+        measurement=i.measurement,
+    )
+
+
+def _measure_innovation(i: Inputs) -> Evidence | None:
+    """Innovation IC, if the data knows its shocks."""
+    if i.data.innovation is None:
+        return None
+    return innovation_ic(i.data.panel, i.base, i.data.innovation, measurement=i.measurement)
+
+
+CHECKS: tuple[Check, ...] = (
+    Check("used_leak", "pipeline", _measure_used_leak, _used_leak_fires, _used_leak_summary),
+    Check("lookahead", "pipeline", _measure_lookahead, _rank_changes_fire, _rank_changes_summary),
+    Check(
+        "counterfactual", "exact", _measure_counterfactual, _rank_changes_fire, _rank_changes_summary
+    ),
+    Check("innovation", "exact", _measure_innovation, _innovation_fires, _innovation_summary),
+    Check(
+        "implausible_ic",
+        "profile",
+        lambda i: implausible_ic(shifted_ics(i.profile)),
+        _implausible_ic_fires,
+        _implausible_ic_summary,
+    ),
+    Check(
+        "smooth_decay",
+        "profile",
+        lambda i: smooth_decay(i.profile, i.measurement, seed=i.seed),
+        _smooth_decay_fires,
+        _decay_summary,
+    ),
+    Check(
+        "memory_decay",
+        "profile",
+        lambda i: memory_decay(i.delays, i.measurement, seed=i.seed),
+        _memory_decay_fires,
+        _decay_summary,
+    ),
+)
+BY_NAME = {check.name: check for check in CHECKS}

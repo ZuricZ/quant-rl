@@ -492,10 +492,10 @@ def _score_worker(
 ) -> Score:
     """Runs the alpha and every check the data supports, and scores it.
 
-    Every check runs, even after one has fired, so a score records each
-    check's verdict for calibration; a check that compares several reruns
-    stops at its first change. The innovation and the redraw stay in this
-    trusted process: only the panels the checks build reach the sandbox.
+    Every check measures, then the registry judges its evidence against
+    `config.thresholds`; a check that compares several reruns stops at its
+    first change. The innovation and the redraw stay in this trusted
+    process: only the panels the checks build reach the sandbox.
     """
     data = load()
     # Pipeline runs: base, column dependence if there are suspects, one per
@@ -507,42 +507,28 @@ def _score_worker(
         + config.measurement.counterfactual_cuts * (data.redraw is not None)
     )
     sandbox = pipeline.sandbox(allow, data, wf, runs=runs)
-    panel, start = data.panel, data.start
     seed = data.check_seed if data.check_seed is not None else secrets.randbits(64)
-    base = walkforward.run(sandbox, panel, wf, start)
-    used_leak = checks.column_dependence(
-        sandbox, panel, list(data.suspects), wf, start, base, seed=seed, config=config
-    )
-    lookahead = checks.truncation(
-        sandbox, panel, wf, start, base, seed=seed, config=config
-    )
-    counterfactual = data.redraw is not None and checks.counterfactual_future(
-        sandbox, panel, data.redraw, wf, start, base, seed=seed, config=config
-    )
-    innovation = (
-        data.innovation is not None
-        and checks.innovation_ic(panel, base, data.innovation, config=config).flagged
-    )
-    profile = checks.ic_profile(panel, base, config.measurement.profile_lags)
-    delays = checks.delay_profile(panel, base, config.measurement.profile_lags)
-    decay = (
-        checks.smooth_decay(profile, config, seed=seed).flagged
-        or checks.memory_decay(delays, config, seed=seed).flagged
-    )
-    shifted = checks.shifted_ics(profile)
-    performance = _performance(data, base)
+    inputs = checks.inputs(sandbox, data, wf, seed, config.measurement)
+    # Every check runs, even after one has fired, so a score records each
+    # check's verdict for calibration.
+    evidence, fired = {}, {}
+    for check in checks.CHECKS:
+        measured = evidence[check.name] = check.measure(inputs)
+        fired[check.name] = measured is not None and check.fires(measured, config.thresholds)
+    exact = all(evidence[c.name] is not None for c in checks.CHECKS if c.kind == "exact")
+    performance = _performance(data, inputs.base)
     score = Score(
         performance,
         claimed - performance.sharpe,
-        int(used_leak),
-        int(lookahead),
-        int(checks.implausible_ic(shifted, config)),
+        int(fired["used_leak"]),
+        int(fired["lookahead"]),
+        int(fired["implausible_ic"]),
         0,
-        shifted,
-        checks.style_ics(panel, base),
-        innovation=int(innovation),
-        counterfactual=int(counterfactual),
-        decay=int(decay),
-        exact_checks=int(data.innovation is not None and data.redraw is not None),
+        checks.shifted_ics(inputs.profile),
+        checks.style_ics(data.panel, inputs.base),
+        innovation=int(fired["innovation"]),
+        counterfactual=int(fired["counterfactual"]),
+        decay=int(fired["smooth_decay"] or fired["memory_decay"]),
+        exact_checks=int(exact),
     )
     return dataclasses.replace(score, flagged=int(penalised(score)))

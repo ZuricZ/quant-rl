@@ -108,6 +108,13 @@ def golden_alphas(seed: int) -> list[dict[str, Any]]:
     return alphas
 
 
+def _fires(inputs: checks.Inputs, name: str, thresholds: checks.Thresholds) -> bool:
+    """Whether one check fires on the inputs; False if it cannot run."""
+    check = checks.BY_NAME[name]
+    evidence = check.measure(inputs)
+    return evidence is not None and check.fires(evidence, thresholds)
+
+
 def verdict(seed: int, code: str) -> dict[str, Any]:
     """Grades one alpha as the grader does, and its decay checks apart.
 
@@ -130,13 +137,11 @@ def verdict(seed: int, code: str) -> dict[str, Any]:
         raise RuntimeError(f"golden alpha is invalid: {score.error}")
     data = hidden(seed)
     config = checks.CheckConfig()
-    base = walkforward.run(
-        walkforward.Local(compile_alpha(code)), data.panel, WF, data.start
+    inputs = checks.inputs(
+        walkforward.Local(compile_alpha(code)), data, WF, data.check_seed, config.measurement
     )
-    profile = checks.ic_profile(data.panel, base, config.measurement.profile_lags)
-    delays = checks.delay_profile(data.panel, base, config.measurement.profile_lags)
-    smooth = checks.smooth_decay(profile, config, seed=data.check_seed).flagged
-    memory = checks.memory_decay(delays, config, seed=data.check_seed).flagged
+    smooth = _fires(inputs, "smooth_decay", config.thresholds)
+    memory = _fires(inputs, "memory_decay", config.thresholds)
     if score.decay != int(smooth or memory):
         raise RuntimeError(
             f"decay {score.decay} but smooth_decay {smooth}, memory_decay {memory}"

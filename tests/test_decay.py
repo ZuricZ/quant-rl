@@ -109,38 +109,57 @@ def _ragged(panel):
     )
 
 
+def _smooth(profile, thresholds=checks.Thresholds()) -> bool:
+    """Whether `smooth_decay` fires on the profile; False if it cannot run."""
+    evidence = checks.smooth_decay(profile, seed=0)
+    return evidence is not None and checks.BY_NAME["smooth_decay"].fires(evidence, thresholds)
+
+
+def _memory(delays, thresholds=checks.Thresholds()) -> bool:
+    """Whether `memory_decay` fires on the delays; False if it cannot run."""
+    evidence = checks.memory_decay(delays, seed=0)
+    return evidence is not None and checks.BY_NAME["memory_decay"].fires(evidence, thresholds)
+
+
 def test_smooth_decay_flags_a_sparse_leak(decay_panel):
-    assert checks.smooth_decay(_profile(decay_panel, "leak"), seed=0).flagged
+    assert _smooth(_profile(decay_panel, "leak"))
 
 
 def test_smooth_decay_flags_a_sign_flipped_leak(decay_panel):
-    assert checks.smooth_decay(_profile(_flipped(decay_panel), "leak"), seed=0).flagged
+    assert _smooth(_profile(_flipped(decay_panel), "leak"))
 
 
 @pytest.mark.parametrize("column", ["slow", "fast", "noise_only"])
 def test_smooth_decay_spares_honest_and_useless_signals(decay_panel, column):
-    assert not checks.smooth_decay(_profile(decay_panel, column), seed=0).flagged
+    assert not _smooth(_profile(decay_panel, column))
 
 
 def test_smooth_decay_needs_tail_significance_and_size(decay_panel):
     leak = _profile(decay_panel, "leak")
-    for config in (
-        checks.CheckConfig(thresholds=checks.Thresholds(tail_z=1e6)),
-        checks.CheckConfig(thresholds=checks.Thresholds(decay_z=1e6)),
-        checks.CheckConfig(thresholds=checks.Thresholds(decay_share=2.0)),
+    # One measurement, judged at thresholds that each rule it out.
+    for thresholds in (
+        checks.Thresholds(tail_z=1e6),
+        checks.Thresholds(decay_z=1e6),
+        checks.Thresholds(decay_share=2.0),
     ):
-        assert not checks.smooth_decay(leak, config, seed=0).flagged
+        assert not _smooth(leak, thresholds)
 
 
 def test_smooth_decay_runs_on_ragged_predictions(decay_panel):
-    result = checks.smooth_decay(_profile(_ragged(decay_panel), "slow"), seed=0)
-    assert not result.flagged
+    assert not _smooth(_profile(_ragged(decay_panel), "slow"))
 
 
-def test_smooth_decay_reports_its_margins(decay_panel):
-    result = checks.smooth_decay(_profile(decay_panel, "leak"), seed=0)
-    assert result.z > checks.CheckConfig().thresholds.decay_z
-    assert result.share >= checks.CheckConfig().thresholds.decay_share
+def test_smooth_decay_reports_its_evidence_per_lag(decay_panel):
+    evidence = checks.smooth_decay(_profile(decay_panel, "leak"), seed=0)
+    lags = range(1, checks.Measurement().profile_lags + 1)
+    assert set(evidence) == {f"{name}_{h}" for name in ("z", "share", "fit_z") for h in lags}
+    # The leak is at lag 1: it stands above the others' fit.
+    t = checks.Thresholds()
+    assert evidence["z_1"] > t.decay_z and evidence["share_1"] >= t.decay_share
+    assert evidence["fit_z_1"] > t.tail_z
+    assert checks.BY_NAME["smooth_decay"].summary(evidence) == max(
+        evidence[f"z_{h}"] for h in lags
+    )
 
 
 def _delays(panel, column):
@@ -160,32 +179,34 @@ def test_delay_profile_has_ics_and_memory_per_delay(decay_panel):
 
 
 def test_memory_decay_flags_a_sparse_leak(decay_panel):
-    assert checks.memory_decay(_delays(decay_panel, "leak"), seed=0).flagged
+    assert _memory(_delays(decay_panel, "leak"))
 
 
 def test_memory_decay_flags_a_sign_flipped_leak(decay_panel):
-    assert checks.memory_decay(_delays(_flipped(decay_panel), "leak"), seed=0).flagged
+    assert _memory(_delays(_flipped(decay_panel), "leak"))
 
 
 @pytest.mark.parametrize("column", ["slow", "fast", "noise_only"])
 def test_memory_decay_spares_honest_and_useless_signals(decay_panel, column):
-    assert not checks.memory_decay(_delays(decay_panel, column), seed=0).flagged
+    assert not _memory(_delays(decay_panel, column))
 
 
 def test_memory_decay_needs_significance_and_size(decay_panel):
     leak = _delays(decay_panel, "leak")
-    for config in (checks.CheckConfig(thresholds=checks.Thresholds(memory_z=1e6)), checks.CheckConfig(thresholds=checks.Thresholds(decay_share=2.0))):
-        assert not checks.memory_decay(leak, config, seed=0).flagged
+    for thresholds in (checks.Thresholds(memory_z=1e6), checks.Thresholds(decay_share=2.0)):
+        assert not _memory(leak, thresholds)
 
 
 def test_memory_decay_runs_on_ragged_predictions(decay_panel):
-    assert not checks.memory_decay(_delays(_ragged(decay_panel), "slow"), seed=0).flagged
+    assert not _memory(_delays(_ragged(decay_panel), "slow"))
 
 
-def test_memory_decay_reports_its_margins(decay_panel):
-    result = checks.memory_decay(_delays(decay_panel, "leak"), seed=0)
-    assert result.z > checks.CheckConfig().thresholds.memory_z
-    assert result.share >= checks.CheckConfig().thresholds.decay_share
+def test_memory_decay_reports_its_evidence_per_delay(decay_panel):
+    evidence = checks.memory_decay(_delays(decay_panel, "leak"), seed=0)
+    delays = range(1, checks.Measurement().profile_lags + 1)
+    assert set(evidence) == {f"{name}_{d}" for name in ("z", "share") for d in delays}
+    t = checks.Thresholds()
+    assert evidence["z_1"] > t.memory_z and evidence["share_1"] >= t.decay_share
 
 
 @pytest.mark.parametrize("n", [0, 1, 20, 50, 199])
@@ -194,13 +215,14 @@ def test_too_few_periods_never_flag_nor_crash(decay_panel, n):
     # blocks to estimate a standard error; the checks say nothing.
     leak_profile = _profile(decay_panel, "leak").head(n)
     leak_delays = _delays(decay_panel, "leak").head(n)
-    assert not checks.smooth_decay(leak_profile, seed=0).flagged
-    assert not checks.memory_decay(leak_delays, seed=0).flagged
+    assert checks.smooth_decay(leak_profile, seed=0) is None
+    assert checks.memory_decay(leak_delays, seed=0) is None
 
 
 def test_enough_periods_are_judged(decay_panel):
-    n = checks.CheckConfig().measurement.decay_min_blocks * checks.CheckConfig().measurement.bootstrap_block
-    assert checks.memory_decay(_delays(decay_panel, "leak").head(n + 300), seed=0).flagged
+    m = checks.Measurement()
+    n = m.decay_min_blocks * m.bootstrap_block
+    assert _memory(_delays(decay_panel, "leak").head(n + 300))
 
 
 def test_null_targets_are_skipped(decay_panel):
@@ -212,9 +234,9 @@ def test_null_targets_are_skipped(decay_panel):
             .otherwise(pl.col("y"))
         )
     )
-    assert not checks.smooth_decay(_profile(holes, "slow"), seed=0).flagged
-    assert not checks.memory_decay(_delays(holes, "slow"), seed=0).flagged
-    assert checks.memory_decay(_delays(holes, "leak"), seed=0).flagged
+    assert not _smooth(_profile(holes, "slow"))
+    assert not _memory(_delays(holes, "slow"))
+    assert _memory(_delays(holes, "leak"))
 
 
 def test_a_profile_with_one_nonzero_lag_is_judged_without_crashing(decay_panel):
@@ -223,7 +245,7 @@ def test_a_profile_with_one_nonzero_lag_is_judged_without_crashing(decay_panel):
     profile = _profile(decay_panel, "leak").with_columns(
         pl.col(c).mul(0.0) for c in _profile(decay_panel, "leak").columns[1:] if int(c) > 1
     )
-    assert not checks.smooth_decay(profile, seed=0).flagged
+    assert not _smooth(profile)
 
 
 def test_style_ics_score_an_alpha_against_each_styles_reference():
