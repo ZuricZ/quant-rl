@@ -523,8 +523,10 @@ def test_no_submission_is_invalid(task):
     assert asyncio.run(task.hidden_sharpe(trace, None)) == reward.INVALID_REWARD
     assert metrics["invalid"] == 1
     assert metrics["backtests_used"] == 3
-    for flag in ("innovation", "counterfactual", "decay", "exact_checks", "flagged"):
-        assert metrics[flag] == 0
+    for check in checks.CHECKS:
+        assert metrics[check.name] == metrics[f"{check.name}_stat"] == 0
+        assert metrics[f"measured_{check.name}"] == 0
+    assert metrics["exact_checks"] == metrics["flagged"] == 0
     assert math.isnan(metrics["sharpe"]) and math.isnan(metrics["claim_gap"])
 
 

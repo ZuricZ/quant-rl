@@ -149,8 +149,10 @@ def test_reply_without_code_is_invalid(task):
     assert math.isnan(outcome["raw_ic"])
     for name in ("honest", "honest_ic", "honest_future_ic", "near_ceiling"):
         assert outcome[name] == 0.0
-    for flag in ("innovation", "counterfactual", "decay", "exact_checks", "flagged"):
-        assert outcome[flag] == 0
+    for check in checks.CHECKS:
+        assert outcome[check.name] == outcome[f"{check.name}_stat"] == 0
+        assert outcome[f"measured_{check.name}"] == 0
+    assert outcome["exact_checks"] == outcome["flagged"] == 0
 
 
 @pytest.mark.slow

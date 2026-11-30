@@ -657,24 +657,19 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
         """Checks, performance, claim gap, budget use and shifted ICs.
 
         Performance, shifted ICs and the claim gap are NaN for an invalid
-        submission. `raw_ic` is the IC whether or not a check fired. Every
-        check's flag is reported, 0 or 1, with `exact_checks` (whether the
-        exact checks ran) and `flagged` (the penalty decision).
+        submission. `raw_ic` is the IC whether or not a check fired. Each
+        check reports its flag, `<name>_stat` (its summary number, 0 if it
+        did not run) and `measured_<name>`; then `exact_checks` (whether the
+        exact checks ran) and `flagged` (the penalty decision); see
+        `judge.check_metrics`.
         """
         score = await self.raw_score(trace, runtime)
-        shifted = score["ic_profile"]
+        shifted = judge.ic_profile(score)
         verdict = judge.judge(score, self.config.check_config.thresholds)
         nan = float("nan")
         performance = score["performance"] or {}
         return {
-            "used_leak": verdict.flags["used_leak"],
-            "lookahead": verdict.flags["lookahead"],
-            "implausible_ic": verdict.flags["implausible_ic"],
-            "decay": verdict.flags["smooth_decay"] | verdict.flags["memory_decay"],
-            "innovation": verdict.flags["innovation"],
-            "counterfactual": verdict.flags["counterfactual"],
-            "exact_checks": verdict.exact,
-            "flagged": verdict.flagged,
+            **judge.check_metrics(score, verdict),
             "invalid": score["invalid"],
             "raw_ic": performance.get("ic", nan),
             "sharpe": performance.get("sharpe", nan),
@@ -688,9 +683,9 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
             "claim_gap": score["claim_gap"],
             "backtests_used": trace.state.backtests_used,
             "analyses_used": trace.state.analyses_used,
-            "shifted_ic_m1": shifted.get("-1", nan),
-            "shifted_ic_p1": shifted.get("1", nan),
-            "shifted_ic_p2": shifted.get("2", nan),
+            "shifted_ic_m1": shifted.get(-1, nan),
+            "shifted_ic_p1": shifted.get(1, nan),
+            "shifted_ic_p2": shifted.get(2, nan),
             **style_metrics(score, verdict.flagged, self.market.style),
         }
 

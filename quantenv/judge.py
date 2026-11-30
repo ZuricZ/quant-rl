@@ -47,7 +47,9 @@ def judge(score: Mapping[str, Any], thresholds: checks.Thresholds) -> Verdict:
     A score without `schema` (from before evidence) is judged from its
     stored flags by the rule of its time, and `thresholds` do not apply: its
     `decay` sets both decay flags, a flag it lacks is 0, and a missing
-    `flagged` is any of the three flags that were the penalty then.
+    `flagged` is any of the three flags that were the penalty then. A row of
+    a results table or a trace's metrics, which hold those flags, is read the
+    same way.
 
     Args:
         score: A `scoring.Score` as a dict, also after a trip through JSON.
@@ -71,6 +73,47 @@ def judge(score: Mapping[str, Any], thresholds: checks.Thresholds) -> Verdict:
     return Verdict(flags, measured, exact, int(counted))
 
 
+def check_metrics(score: Mapping[str, Any], verdict: Verdict) -> dict[str, float]:
+    """The checks' part of a taskset's metrics.
+
+    Always finite, as Hosted Training drops a metric that is NaN for any
+    rollout: a check without evidence reports 0 for its statistic.
+
+    Args:
+        score: The judged score as a dict.
+        verdict: `judge(score, ...)`.
+
+    Returns:
+        For each check in `checks.CHECKS`: `<name>`, its flag; `<name>_stat`,
+        its `summary`; `measured_<name>`, whether it ran. Then `exact_checks`
+        and `flagged` of the verdict.
+    """
+    evidence = score.get("evidence", {})
+    out: dict[str, float] = {}
+    for check in checks.CHECKS:
+        out[check.name] = float(verdict.flags[check.name])
+        out[f"{check.name}_stat"] = (
+            check.summary(evidence[check.name]) if check.name in evidence else 0.0
+        )
+        out[f"measured_{check.name}"] = float(verdict.measured[check.name])
+    return out | {"exact_checks": float(verdict.exact), "flagged": float(verdict.flagged)}
+
+
+def ic_profile(score: Mapping[str, Any]) -> dict[int, float]:
+    """A score's IC profile, whatever its version.
+
+    Args:
+        score: A score as a dict, also after a trip through JSON (lags as
+            text); a score without `schema` calls the profile `shifted_ics`.
+
+    Returns:
+        The mean rank IC by lag (`checks.shifted_ics`); empty if the score
+        has none.
+    """
+    stored = score["ic_profile"] if "schema" in score else score.get("shifted_ics")
+    return {int(lag): ic for lag, ic in (stored or {}).items()}
+
+
 def _judge_stored(score: Mapping[str, Any]) -> Verdict:
     """The verdict an old score stored."""
     stored = {
@@ -79,7 +122,7 @@ def _judge_stored(score: Mapping[str, Any]) -> Verdict:
     }
     flags = {name: int(bool(value)) for name, value in stored.items()}
     measured = {name: int(value is not None) for name, value in stored.items()}
-    if "flagged" in score:
+    if score.get("flagged") is not None:
         flagged = int(bool(score["flagged"]))
     else:
         flagged = int(any(score.get(name) for name in _OLD_PENALTY))

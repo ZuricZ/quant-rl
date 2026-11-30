@@ -475,8 +475,36 @@ def _score_worker(
         + measurement.counterfactual_cuts * (data.redraw is not None)
     )
     sandbox = pipeline.sandbox(allow, data, wf, runs=runs)
+    return score_data(sandbox, data, wf, measurement, claimed)
+
+
+def score_data(
+    runner: walkforward.Runner,
+    data: EvalData,
+    wf: WalkForward,
+    measurement: checks.Measurement,
+    claimed: float,
+) -> Score:
+    """Runs the alpha on the scoring data and measures every check.
+
+    What the grader's worker does once it has loaded the data and built its
+    runner; also for scripts that grade in process.
+
+    Args:
+        runner: Runs the alpha.
+        data: The scoring data.
+        wf: Walk-forward settings.
+        measurement: Settings of what the checks measure.
+        claimed: The net Sharpe the agent expects on unseen data.
+
+    Returns:
+        The score.
+
+    Raises:
+        AlphaError: If the base run fails.
+    """
     seed = data.check_seed if data.check_seed is not None else secrets.randbits(64)
-    inputs = checks.inputs(sandbox, data, wf, seed, measurement)
+    inputs = checks.inputs(runner, data, wf, seed, measurement)
     # Every check runs, so a score holds all the evidence there is.
     measured = {check.name: check.measure(inputs) for check in checks.CHECKS}
     performance = _performance(data, inputs.base)

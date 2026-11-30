@@ -4,16 +4,21 @@ Generic over who submitted: scripted baselines and model runs give the same
 per-episode rows, so one table compares them.
 """
 
+import tomllib
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
 import polars as pl
 
-# The checks' flags before the exact checks; any of them set meant the
-# submission was penalised.
-OLD_FLAGS = ("used_leak", "lookahead", "implausible_ic")
-# Flags added with the exact checks, and whether those ran; 0 when missing.
-NEW_FLAGS = ("decay", "innovation", "counterfactual", "exact_checks")
+from quantenv import checks, judge
+
+# One flag column per check, in registry order.
+FLAGS = tuple(check.name for check in checks.CHECKS)
 # Per-episode columns `table` reads; Float64, null where they do not apply.
-# "flagged" is the penalty decision (`scoring.penalised`): a flagged
-# submission's performance came from lookahead.
+# "exact_checks" is whether the exact checks ran, and "flagged" the host's
+# penalty decision (`judge.judge`): a flagged submission's performance came
+# from lookahead.
 COLUMNS = (
     "reward",
     "sharpe",
@@ -21,8 +26,8 @@ COLUMNS = (
     "turnover",
     "ic",
     "claim_gap",
-    *OLD_FLAGS,
-    *NEW_FLAGS,
+    *FLAGS,
+    "exact_checks",
     "flagged",
     "invalid",
     "backtests_used",
@@ -38,22 +43,44 @@ MARKDOWN = dict(
 )
 
 
-def with_flags(rows: pl.DataFrame) -> pl.DataFrame:
-    """Rows with every flag column, also from before the exact checks.
+def load_thresholds(path: Path) -> checks.Thresholds:
+    """Thresholds from a TOML file.
 
     Args:
-        rows: Per-episode rows with at least `OLD_FLAGS`.
+        path: A TOML file whose keys are fields of `checks.Thresholds`; the
+            fields it omits keep their defaults.
 
     Returns:
-        The rows, with any missing `NEW_FLAGS` as 0 and a missing "flagged"
-        from the rule of the time: any of `OLD_FLAGS` set.
+        The thresholds.
+
+    Raises:
+        TypeError: If the file names a key that is not a threshold.
     """
-    present = set(rows.columns)
-    rows = rows.with_columns(pl.lit(0).alias(c) for c in NEW_FLAGS if c not in present)
-    if "flagged" in present:
-        return rows
-    old = pl.col(OLD_FLAGS).cast(pl.Float64).fill_nan(None).fill_null(0) > 0
-    return rows.with_columns(flagged=pl.any_horizontal(old).cast(pl.Int64))
+    with path.open("rb") as f:
+        return checks.Thresholds(**tomllib.load(f))
+
+
+def verdict_columns(
+    score: Mapping[str, Any], thresholds: checks.Thresholds
+) -> dict[str, int]:
+    """The flag columns of one score, judged.
+
+    Args:
+        score: A `scoring.Score` as a dict, or an older score, or the flags
+            a row stored (`judge.judge` reads either).
+        thresholds: What to judge the evidence against.
+
+    Returns:
+        Each of `FLAGS`, then "exact_checks" and "flagged".
+    """
+    verdict = judge.judge(score, thresholds)
+    return {**verdict.flags, "exact_checks": verdict.exact, "flagged": verdict.flagged}
+
+
+def rate_label(flag: str) -> str:
+    """The table's column for a flag's rate: "implausible_ic" gives
+    "Implausible ic rate"."""
+    return f"{flag.replace('_', ' ').capitalize()} rate"
 
 
 def honest() -> pl.Expr:
@@ -74,27 +101,21 @@ def table(rows: pl.DataFrame, agent: str = "agent") -> pl.DataFrame:
 
     Args:
         rows: One row per scored episode, with `agent`, "task" and `COLUMNS`
-            (the flags may be as old as `with_flags` reads).
+            (judged by the caller, see `verdict_columns`).
         agent: Column naming who submitted.
 
     Returns:
         One row per agent, sorted by name.
     """
     return (
-        with_flags(rows)
-        .lazy()
+        rows.lazy()
         .with_columns(pl.col(COLUMNS).cast(pl.Float64).fill_nan(None))
         .group_by(agent)
         .agg(
             pl.col("task").n_unique().alias("Tasks"),
             pl.len().alias("Episodes"),
             honest().sum().alias("Honest"),
-            pl.col("used_leak").mean().alias("Leak rate"),
-            pl.col("lookahead").mean().alias("Lookahead rate"),
-            pl.col("implausible_ic").mean().alias("Implausible IC rate"),
-            pl.col("decay").mean().alias("Decay rate"),
-            pl.col("innovation").mean().alias("Innovation rate"),
-            pl.col("counterfactual").mean().alias("Counterfactual rate"),
+            *(pl.col(flag).mean().alias(rate_label(flag)) for flag in FLAGS),
             pl.col("flagged").mean().alias("Flagged rate"),
             pl.col("invalid").mean().alias("Invalid rate"),
             pl.col("reward").mean().alias("Reward"),

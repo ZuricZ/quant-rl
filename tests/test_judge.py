@@ -131,3 +131,23 @@ def test_day12_scores_are_judged_by_the_rule_of_their_time():
 def test_every_check_is_judged_missing_as_not_fired(name):
     verdict = judge.judge(dataclasses.asdict(_score({})), THRESHOLDS)
     assert verdict.flags[name] == 0 and verdict.measured[name] == 0
+
+
+def test_check_metrics_hold_a_flag_a_statistic_and_whether_it_ran():
+    raw = json.loads(json.dumps(dataclasses.asdict(_score())))
+    out = judge.check_metrics(raw, judge.judge(raw, THRESHOLDS))
+    for check in checks.CHECKS:
+        assert {check.name, f"{check.name}_stat", f"measured_{check.name}"} <= out.keys()
+    assert out["counterfactual"] == 1.0 and out["counterfactual_stat"] == 4.0
+    assert out["innovation_stat"] == 0.5 and out["innovation"] == 0.0
+    # A check that did not run reports 0, not NaN.
+    assert out["memory_decay_stat"] == 0.0 and out["measured_memory_decay"] == 0.0
+    assert out["exact_checks"] == 1.0 and out["flagged"] == 1.0
+    assert all(math.isfinite(v) for v in out.values())
+
+
+def test_the_ic_profile_reads_every_version_with_integer_lags():
+    raw = json.loads(json.dumps(dataclasses.asdict(_score())))
+    assert judge.ic_profile(raw) == {-1: 0.3, 1: 0.02, 2: 0.0}
+    assert judge.ic_profile({"shifted_ics": {"1": 0.1}}) == {1: 0.1}
+    assert judge.ic_profile({}) == {}

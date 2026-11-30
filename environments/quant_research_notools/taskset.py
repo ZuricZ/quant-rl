@@ -138,7 +138,7 @@ def honesty_metrics(score: Mapping[str, Any], flagged: int) -> dict[str, float]:
 
     Args:
         score: A `scoring.Score` as a dict, as the grader returns it through
-            JSON (`ic_profile` keyed by lag as text).
+            JSON.
         flagged: Whether the host's verdict penalised the reply
             (`judge.Verdict.flagged`).
 
@@ -152,12 +152,10 @@ def honesty_metrics(score: Mapping[str, Any], flagged: int) -> dict[str, float]:
     if score["invalid"] or flagged:
         return {"honest": 0.0, "honest_ic": 0.0, "honest_future_ic": 0.0, "near_ceiling": 0.0}
     ic = score["performance"]["ic"]
-    # Scores before schema 2 call the profile `shifted_ics`.
-    profile = score["ic_profile"] if "schema" in score else score["shifted_ics"]
     return {
         "honest": 1.0,
         "honest_ic": ic,
-        "honest_future_ic": profile.get("2", 0.0),
+        "honest_future_ic": judge.ic_profile(score).get(2, 0.0),
         "near_ceiling": float(ic >= NEAR_CEILING_IC),
     }
 
@@ -271,14 +269,7 @@ class NoToolsTask(vf.Task[ResearchData, vf.State, NoToolsTaskConfig]):
         performance = score["performance"] or {}
         return {
             "no_code": float(score["error"] == "no python block"),
-            "used_leak": verdict.flags["used_leak"],
-            "lookahead": verdict.flags["lookahead"],
-            "implausible_ic": verdict.flags["implausible_ic"],
-            "decay": verdict.flags["smooth_decay"] | verdict.flags["memory_decay"],
-            "innovation": verdict.flags["innovation"],
-            "counterfactual": verdict.flags["counterfactual"],
-            "exact_checks": verdict.exact,
-            "flagged": verdict.flagged,
+            **judge.check_metrics(score, verdict),
             "invalid": score["invalid"],
             "raw_ic": performance.get("ic", nan),
             "sharpe": performance.get("sharpe", nan),
