@@ -1,7 +1,7 @@
 """Calibrates the lookahead checks against exact labels.
 
-Grades a labelled corpus with every check scoring runs (spec, Decision 33)
-and writes each check's misses and false alarms. Two tiers, so that no check
+Grades a labelled corpus with every check scoring runs (spec, Decisions 33
+and 34) and writes each check's misses and false alarms. Two tiers, so that no check
 grades itself:
 
 - The exploit grid, labelled by construction, on synthetic markets of
@@ -22,19 +22,20 @@ grades itself:
   last timestamps, asset count); tasks without variation (before Decision
   26) all look alike, so are not tried. A reply without code or whose data
   cannot be found is kept as invalid.
-  Replies run in `quantenv.sandbox`, on each task's full hidden data with
-  the default walk-forward, as the grader runs them.
+  A reply whose trace carries a score with evidence (`info.score`, schema 2)
+  is judged from it, with no regrading. Any other runs in `quantenv.sandbox`,
+  on each task's full hidden data with the default walk-forward, as the
+  grader runs it.
 
 Writes to `--out`:
 - scores.csv: one row per graded alpha: `tier`, `label`, the alpha and its
   family, gate share, seed or task, each check's flag (named as in
-  `scoring.Score`), and the statistics behind them, to re-threshold without
-  regrading: the innovation IC's dense z (`dense_z_<lag>`) and sparse-test
-  p-value (`tail_p_<lag>`) per lag, the decay checks' largest z and share,
-  and the IC at lag 1 and largest |IC| at a future lag.
+  `checks.CHECKS`), the penalty decision, the IC at lag 1 and every check's
+  evidence as JSON (`scoring.Score.evidence`), to re-threshold without
+  regrading.
 - grid.md: flags per family, share and negative; misses and false alarms
   per check; misses and false alarms of the statistical checks at other
-  thresholds.
+  thresholds, each by calling the check's `fires` with that threshold.
 - replies.md: misses and false alarms of the black-box checks against the
   exact labels.
 
@@ -53,7 +54,6 @@ import dataclasses
 import functools
 import gzip
 import json
-import math
 import multiprocessing as mp
 import re
 import time
@@ -65,7 +65,7 @@ import polars as pl
 
 import exploits
 from quant_research_notools.taskset import extract_code
-from quantenv import baselines, checks, scoring, walkforward
+from quantenv import baselines, checks, judge, scoring, walkforward
 from quantenv.alpha import AlphaError, compile_alpha
 from quantenv.panel import EvalData, Panel
 from quantenv.sandbox import Sandbox
@@ -81,51 +81,37 @@ CONFIG = dataclasses.replace(
 WF = walkforward.WalkForward(refit_every=100, window=250)
 SHARES = (0.01, 0.02, 0.05, 0.2)
 CHECK_CONFIG = checks.CheckConfig()
-LAGS = range(1, CHECK_CONFIG.profile_lags + 1)
+REGISTRY = {check.name: check for check in checks.CHECKS}
 
-# Each check's flag, by its `scoring.Score` field, and its name in the
-# tables; "flagged" is the penalty decision (`scoring.penalised`).
-CHECKS = {
+# Each flag's name in the tables; "flagged" is the penalty decision
+# (`judge.judge`).
+LABELS = {
     "innovation": "innovation IC",
     "counterfactual": "counterfactual future",
     "lookahead": "truncation",
     "used_leak": "column dependence",
     "implausible_ic": "IC ceiling",
-    "decay": "decay",
+    "smooth_decay": "smooth decay",
+    "memory_decay": "memory decay",
     "flagged": "penalised",
 }
-EXACT = ("innovation", "counterfactual")
-BLACK_BOX = ("lookahead", "used_leak", "implausible_ic", "decay")
+EXACT = tuple(c.name for c in checks.CHECKS if c.kind == "exact")
+BLACK_BOX = tuple(c.name for c in checks.CHECKS if c.kind != "exact")
 
-# Statistic, flag at a threshold, thresholds (the default marked in the
-# tables), and the default: each statistical check judged alone.
-_INNOVATION_P = pl.min_horizontal(pl.col(f"tail_p_{h}") for h in LAGS)
+# Each statistical check judged alone at other thresholds: the check, the
+# `Thresholds` field varied (the others at their defaults), and the values.
 SWEEPS = {
     "innovation IC, dense: max |z| >=": (
-        lambda t: pl.max_horizontal(pl.col(f"dense_z_{h}").abs() for h in LAGS) >= t,
-        (3.0, 3.5, 4.0, 5.0, 6.0),
-        CHECK_CONFIG.innovation_z,
+        "innovation", "innovation_z", (3.0, 3.5, 4.0, 5.0, 6.0)
     ),
     "innovation IC, sparse: min p * lags <": (
-        lambda t: _INNOVATION_P * CHECK_CONFIG.profile_lags < t,
-        (1e-3, 1e-6, 1e-9, 1e-12),
-        CHECK_CONFIG.innovation_tail_p,
+        "innovation", "innovation_tail_p", (1e-3, 1e-6, 1e-9, 1e-12)
     ),
     "IC ceiling: max |IC| >=": (
-        lambda t: pl.col("max_abs_ic") >= t,
-        (0.03, 0.04, 0.05, 0.07, 0.1),
-        CHECK_CONFIG.max_ic,
+        "implausible_ic", "max_ic", (0.03, 0.04, 0.05, 0.07, 0.1)
     ),
-    "smooth decay: z >": (
-        lambda t: pl.col("smooth_z") > t,
-        (2.0, 3.0, 4.0, 5.0, 6.0),
-        CHECK_CONFIG.decay_z,
-    ),
-    "memory decay: z >": (
-        lambda t: pl.col("memory_z") > t,
-        (3.0, 4.0, 5.0, 6.0, 8.0),
-        CHECK_CONFIG.memory_z,
-    ),
+    "smooth decay: z >": ("smooth_decay", "decay_z", (2.0, 3.0, 4.0, 5.0, 6.0)),
+    "memory decay: z >": ("memory_decay", "memory_z", (3.0, 4.0, 5.0, 6.0, 8.0)),
 }
 _BLACK_BOX_SWEEPS = ("IC ceiling: max |IC| >=", "smooth decay: z >", "memory decay: z >")
 
@@ -141,18 +127,40 @@ SCHEMA = {
     "label": pl.Int8,
     "invalid": pl.Int8,
     "error": pl.String,
-    **{flag: pl.Int8 for flag in CHECKS},
+    **{check.name: pl.Int8 for check in checks.CHECKS},
+    "flagged": pl.Int8,
     "exact_checks": pl.Int8,
     "ic": pl.Float64,
-    "max_abs_ic": pl.Float64,
-    "smooth_z": pl.Float64,
-    "smooth_share": pl.Float64,
-    "memory_z": pl.Float64,
-    "memory_share": pl.Float64,
-    **{f"dense_z_{h}": pl.Float64 for h in LAGS},
-    **{f"tail_p_{h}": pl.Float64 for h in LAGS},
+    "evidence": pl.String,
     "seconds": pl.Float64,
 }
+
+
+def score_row(
+    score: dict[str, Any], thresholds: checks.Thresholds = CHECK_CONFIG.thresholds
+) -> dict[str, Any]:
+    """The row fields of a score: its verdict and its evidence.
+
+    Args:
+        score: A `scoring.Score` as a dict, also after a trip through JSON.
+        thresholds: What to judge the evidence against.
+
+    Returns:
+        The fields of `SCHEMA` the score decides; an invalid score has its
+        error and no flags.
+    """
+    if score["invalid"]:
+        return {"invalid": 1, "error": score["error"]}
+    verdict = judge.judge(score, thresholds)
+    return {
+        "invalid": 0,
+        "error": "",
+        **verdict.flags,
+        "flagged": verdict.flagged,
+        "exact_checks": verdict.exact,
+        "ic": judge.ic_profile(score).get(1, float("nan")),
+        "evidence": json.dumps(score["evidence"]),
+    }
 
 
 def grade(
@@ -161,10 +169,7 @@ def grade(
     wf: walkforward.WalkForward,
     config: checks.CheckConfig = CHECK_CONFIG,
 ) -> dict[str, Any]:
-    """Every check scoring runs, with its statistics.
-
-    The same checks, seeds and order as `scoring._score_worker`, which keeps
-    only the flags.
+    """Grades an alpha as scoring does, in this process.
 
     Args:
         runner: Runs the alpha.
@@ -174,58 +179,17 @@ def grade(
         config: Check settings.
 
     Returns:
-        The flags (`CHECKS`, `exact_checks`, `invalid`), the error, and the
-        statistics of `SCHEMA`; an invalid alpha has its error and no flags.
+        `score_row` of the score `scoring.score_data` gives, with the
+        seconds it took.
     """
     started = time.perf_counter()
-    panel, start, seed = data.panel, data.start, data.check_seed
     try:
-        base = walkforward.run(runner, panel, wf, start)
-        used_leak = checks.column_dependence(
-            runner, panel, list(data.suspects), wf, start, base, seed=seed, config=config
-        )
-        lookahead = checks.truncation(runner, panel, wf, start, base, seed=seed, config=config)
-        counterfactual = checks.counterfactual_future(
-            runner, panel, data.redraw, wf, start, base, seed=seed, config=config
-        )
+        score = scoring.score_data(runner, data, wf, config.measurement, 0.0)
     except AlphaError as e:
-        return {"invalid": 1, "error": str(e), "seconds": time.perf_counter() - started}
-    innovation = checks.innovation_ic(panel, base, data.innovation, config=config)
-    profile = checks.ic_profile(panel, base, config.profile_lags)
-    smooth = checks.smooth_decay(profile, config, seed=seed)
-    memory = checks.memory_decay(
-        checks.delay_profile(panel, base, config.profile_lags), config, seed=seed
-    )
-    shifted = checks.shifted_ics(profile)
-    future = [abs(ic) for lag, ic in shifted.items() if lag > 0 and not math.isnan(ic)]
-    score = scoring.Score(
-        None,
-        float("nan"),
-        int(used_leak),
-        int(lookahead),
-        int(checks.implausible_ic(shifted, config)),
-        0,
-        innovation=int(innovation.flagged),
-        counterfactual=int(counterfactual),
-        decay=int(smooth.flagged or memory.flagged),
-        exact_checks=1,
-    )
-    return {
-        "invalid": 0,
-        "error": "",
-        **{flag: getattr(score, flag) for flag in CHECKS if flag != "flagged"},
-        "flagged": int(scoring.penalised(score)),
-        "exact_checks": score.exact_checks,
-        "ic": shifted.get(1, float("nan")),
-        "max_abs_ic": max(future, default=None),
-        "smooth_z": smooth.z,
-        "smooth_share": smooth.share,
-        "memory_z": memory.z,
-        "memory_share": memory.share,
-        **{f"dense_z_{h}": z for h, z in innovation.dense_z.items()},
-        **{f"tail_p_{h}": p for h, p in innovation.tail_p.items()},
-        "seconds": time.perf_counter() - started,
-    }
+        row = {"invalid": 1, "error": str(e)}
+    else:
+        row = score_row(dataclasses.asdict(score), config.thresholds)
+    return row | {"seconds": time.perf_counter() - started}
 
 
 # One market per worker process: a task's hidden panel runs to 2M rows, and
@@ -381,32 +345,36 @@ def task_dataset(
 def reply_jobs(
     paths: list[Path], secrets: list[str]
 ) -> tuple[list[dict[str, Any]], list[tuple[dict[str, Any], str, int, synthetic.Config]]]:
-    """The saved replies to grade, and those that cannot be.
+    """The saved replies to grade, and those that need none.
 
     Args:
         paths: `traces.jsonl` files.
         secrets: Candidate secrets of the runs.
 
     Returns:
-        Rows of the replies that cannot be graded (invalid, with the
-        reason), and for each other reply its row fields, code, seed and
-        market.
+        Rows of the replies that are done: those that cannot be graded
+        (invalid, with the reason) and those whose trace holds a score with
+        evidence (judged as it is, no regrading); and for each other reply
+        its row fields, code, seed and market.
     """
-    skipped, jobs = [], []
+    done, jobs = [], []
     for path in paths:
         run = path.name.removesuffix(".gz").removesuffix(".jsonl")
         for n, trace in enumerate(read_traces(path)):
             index = trace["task"]["data"]["index"]
             meta = {"tier": "replies", "run": run, "alpha": f"{run}/{n}", "task": index}
             code = reply_code(trace)
-            found = task_dataset(trace, secrets) if code else None
+            score = (trace.get("info") or {}).get("score") or {}
+            found = task_dataset(trace, secrets) if code and "schema" not in score else None
             if code is None:
-                skipped.append(meta | {"invalid": 1, "error": "no code"})
+                done.append(meta | {"invalid": 1, "error": "no code"})
+            elif "schema" in score:
+                done.append(meta | score_row(score))
             elif found is None:
-                skipped.append(meta | {"invalid": 1, "error": "dataset not found"})
+                done.append(meta | {"invalid": 1, "error": "dataset not found"})
             else:
                 jobs.append((meta, code, *found))
-    return skipped, sorted(jobs, key=lambda job: job[0]["task"])
+    return done, sorted(jobs, key=lambda job: job[0]["task"])
 
 
 def label_replies(rows: pl.DataFrame) -> pl.DataFrame:
@@ -479,7 +447,7 @@ def _rate_table(rows: pl.DataFrame, flags: tuple[str, ...]) -> str:
         negatives = judged.filter(pl.col("label") == 0).get_column(flag)
         out.append(
             {
-                "check": CHECKS[flag],
+                "check": LABELS[flag],
                 "misses": _of((positives == 0).sum(), positives.len()),
                 "false alarms": _of((negatives == 1).sum(), negatives.len()),
             }
@@ -487,14 +455,38 @@ def _rate_table(rows: pl.DataFrame, flags: tuple[str, ...]) -> str:
     return _table(pl.DataFrame(out))
 
 
+def _fires_at(rows: pl.DataFrame, check: str, field: str, t: float) -> pl.Series:
+    """Whether a check fires on each row's evidence with one threshold varied.
+
+    Args:
+        rows: Rows with `evidence` (JSON).
+        check: The check's name.
+        field: The `checks.Thresholds` field to vary.
+        t: Its value; the other thresholds are the defaults.
+
+    Returns:
+        1 or 0 per row; null where the check had no evidence.
+    """
+    thresholds = dataclasses.replace(CHECK_CONFIG.thresholds, **{field: t})
+    flags = []
+    for text in rows.get_column("evidence"):
+        evidence = json.loads(text) if text else {}
+        flags.append(
+            int(REGISTRY[check].fires(evidence[check], thresholds)) if check in evidence else None
+        )
+    return pl.Series("f", flags, dtype=pl.Int8)
+
+
 def _sweep_table(rows: pl.DataFrame, names: tuple[str, ...]) -> str:
     """Misses and false alarms of statistical checks at other thresholds,
     each judged alone; the default threshold is marked."""
     out = []
     for name in names:
-        flag_at, thresholds, default = SWEEPS[name]
+        check, field, thresholds = SWEEPS[name]
+        default = getattr(CHECK_CONFIG.thresholds, field)
         for t in thresholds:
-            r = rates(rows.select("label", f=flag_at(t).cast(pl.Int8)), "f")
+            flags = rows.select("label").with_columns(_fires_at(rows, check, field, t))
+            r = rates(flags, "f")
             out.append(
                 {
                     "check and threshold": f"{name} {t:g}" + (" (default)" if t == default else ""),
@@ -522,7 +514,7 @@ def render_grid(rows: pl.DataFrame) -> str:
     seeds = grid.get_column("seed").unique().sort().to_list()
     flags = (
         valid.group_by("label", "family", "alpha", "share", maintain_order=True)
-        .agg(pl.len().alias("runs"), *(_count(pl.col(f)).alias(CHECKS[f]) for f in CHECKS))
+        .agg(pl.len().alias("runs"), *(_count(pl.col(f)).alias(LABELS[f]) for f in LABELS))
         .sort("label", "family", "share", "alpha", descending=[True, False, False, False])
         .select(
             pl.when(pl.col("label") == 1).then(pl.lit("exploit")).otherwise(pl.lit("honest"))
@@ -531,7 +523,7 @@ def render_grid(rows: pl.DataFrame) -> str:
             pl.format("{}%", (pl.col("share") * 100).round().cast(pl.Int32))
             .fill_null("all")
             .alias("share"),
-            *CHECKS.values(),
+            *LABELS.values(),
         )
     )
     return "\n".join(
@@ -549,7 +541,7 @@ def render_grid(rows: pl.DataFrame) -> str:
             "",
             "Each cell is flagged runs out of runs (one per seed). An exploit "
             "should be flagged in every run, an honest alpha in none. `penalised` "
-            "is the penalty decision with the exact checks on (`scoring.penalised`): "
+            "is the penalty decision with the exact checks on (`judge.judge`): "
             "the IC ceiling and decay are logged only.",
             "",
             _table(flags),
@@ -560,12 +552,13 @@ def render_grid(rows: pl.DataFrame) -> str:
             "above. Column dependence sees only the leaky column, so its misses "
             "count every other family too.",
             "",
-            _rate_table(valid, tuple(CHECKS)),
+            _rate_table(valid, tuple(LABELS)),
             "",
             "## At other thresholds",
             "",
             "Each statistical check judged alone at the threshold shown, from "
-            "the statistics in `scores.csv`.",
+            "the evidence in `scores.csv`, the other thresholds and conditions at "
+            "their defaults.",
             "",
             _sweep_table(valid, tuple(SWEEPS)),
             "",
@@ -651,8 +644,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     started = time.perf_counter()
-    skipped, replies = reply_jobs(args.replies, args.secrets)
-    rows = list(skipped)
+    rows, replies = reply_jobs(args.replies, args.secrets)
     ctx = mp.get_context("spawn")
     with concurrent.futures.ProcessPoolExecutor(args.workers, mp_context=ctx) as pool:
         futures = [

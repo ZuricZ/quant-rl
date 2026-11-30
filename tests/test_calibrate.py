@@ -1,17 +1,14 @@
 """The calibration script's labels, rates and tables (`scripts/calibrate_checks.py`)."""
 
-import functools
 import importlib.util
+import json
 import math
 import sys
 from pathlib import Path
 
 import polars as pl
-import pytest
 
-from quantenv import baselines, scoring, walkforward
-from quantenv.alpha import compile_alpha
-from quantenv.sources import synthetic
+from quantenv import scoring
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 
@@ -45,6 +42,17 @@ def test_rates_without_negatives_have_no_false_alarm_rate():
     assert out["miss"] == 0.0 and math.isnan(out["false_alarm"])
 
 
+def _evidence(ic: float, z: float) -> str:
+    """The evidence of a reply with one future lag and one decay lag."""
+    return json.dumps(
+        {
+            "implausible_ic": {"ic_1": ic},
+            "smooth_decay": {"z_1": z, "share_1": 1.0, "fit_z_1": 9.0},
+            "memory_decay": {"z_1": z, "share_1": 1.0},
+        }
+    )
+
+
 def test_replies_table_has_no_exact_check_rows(tmp_path):
     # One reply with no flag, one with every flag: lookahead by the exact
     # checks, and every black-box check agrees.
@@ -53,11 +61,9 @@ def test_replies_table_has_no_exact_check_rows(tmp_path):
         "run": ["r"] * 2,
         "invalid": [0, 0],
         "error": ["", ""],
-        "max_abs_ic": [0.01, 0.2],
-        "smooth_z": [0.0, 9.0],
-        "memory_z": [0.0, 9.0],
+        "evidence": [_evidence(0.01, 0.0), _evidence(0.2, 9.0)],
     }
-    values |= {flag: [0, 1] for flag in calibrate.CHECKS}
+    values |= {flag: [0, 1] for flag in calibrate.LABELS}
     rows = pl.DataFrame(values, schema=calibrate.SCHEMA)
     calibrate.write_tables(rows, tmp_path)
     text = (tmp_path / "replies.md").read_text()
@@ -65,35 +71,48 @@ def test_replies_table_has_no_exact_check_rows(tmp_path):
         line.split("|")[1].strip() for line in text.splitlines() if line.startswith("|")
     }
     for flag in calibrate.BLACK_BOX:
-        assert calibrate.CHECKS[flag] in first_cells
+        assert calibrate.LABELS[flag] in first_cells
     for flag in calibrate.EXACT:
-        assert calibrate.CHECKS[flag] not in first_cells
+        assert calibrate.LABELS[flag] not in first_cells
     assert "| truncation | 0/1 (0%) | 0/1 (0%) |" in text
     assert pl.read_csv(tmp_path / "scores.csv").get_column("label").to_list() == [0, 1]
     assert "No grid alphas" in (tmp_path / "grid.md").read_text()
+    sweep = text.split("## At other thresholds")[1]
+    # The reply with a 0.2 IC is exact-positive: the default ceiling, 0.05,
+    # catches it and not a ceiling of 0.3.
+    assert "| IC ceiling: max |IC| >= 0.05 (default) | 0% |" in sweep.replace("\\|", "|")
 
 
-_SMALL = synthetic.Config(n_assets=50, n_visible=200, n_hidden=400, no_leak_prob=0.2)
-_SMALL_WF = walkforward.WalkForward(refit_every=50, window=50)
+def test_score_row_judges_evidence_and_keeps_it():
+    score = {
+        "schema": scoring.SCHEMA,
+        "invalid": 0,
+        "error": "",
+        "ic_profile": {"1": 0.02, "2": 0.9},
+        "evidence": {"implausible_ic": {"ic_2": 0.9}},
+    }
+    row = calibrate.score_row(score)
+    assert row["implausible_ic"] == 1 and row["lookahead"] == 0 and row["flagged"] == 1
+    assert row["ic"] == 0.02 and json.loads(row["evidence"]) == score["evidence"]
+    invalid = calibrate.score_row({"invalid": 1, "error": "boom"})
+    assert invalid == {"invalid": 1, "error": "boom"}
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize(
-    "code",
-    [
-        baselines.column_code(_SMALL.feature_names[0]),
-        "class S(Alpha):\n    def predict(self, df):\n"
-        "        return pl.col('ret').shift(-1).over('asset').fill_null(0.0)\n",
-    ],
-    ids=["honest", "reads_the_target"],
-)
-def test_grade_flags_what_scoring_flags(code):
-    # The script repeats the scoring worker's checks to keep their statistics;
-    # this keeps the two from drifting apart.
-    data = synthetic.hidden_data(1, _SMALL)
-    graded = calibrate.grade(walkforward.Local(compile_alpha(code)), data, _SMALL_WF)
-    scored = scoring.score_submission(
-        code, 0.1, functools.partial(synthetic.hidden_data, 1, _SMALL), _SMALL_WF
-    )
-    for flag in (*calibrate.CHECKS, "exact_checks"):
-        assert graded[flag] == getattr(scored, flag), flag
+def test_a_reply_with_evidence_is_judged_without_regrading(tmp_path):
+    score = {
+        "schema": scoring.SCHEMA,
+        "invalid": 0,
+        "error": "",
+        "ic_profile": {"1": 0.02},
+        "evidence": {"innovation": {"dense_z_1": 9.0, "tail_p_1": 0.5}},
+    }
+    call = {"name": "submit", "arguments": json.dumps({"code": "x"})}
+    trace = {
+        "task": {"data": {"index": 3}},
+        "info": {"score": score},
+        "nodes": [{"message": {"role": "assistant", "tool_calls": [call]}}],
+    }
+    path = tmp_path / "run.jsonl"
+    path.write_text(json.dumps({"traces": [trace]}) + "\n")
+    done, jobs = calibrate.reply_jobs([path], secrets=[])
+    assert jobs == [] and done[0]["innovation"] == 1 and done[0]["task"] == 3

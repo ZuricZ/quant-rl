@@ -83,10 +83,9 @@ class Sandbox:
             should be dedicated to this: all its processes are killed and all
             its files removed after each session. Needs root.
         memory_bytes: RLIMIT_AS, the child's address space.
-        max_processes: RLIMIT_NPROC: processes and threads of the user's,
-            system-wide. polars starts about three threads per core in
-            each process, and without `user` the caller's own processes
-            (the scorer, its worker) count too.
+        max_processes: RLIMIT_NPROC: processes and threads the sandbox user
+            may run system-wide. polars starts about three threads per core
+            in each process. Set only with `user`; see `limits`.
         max_file_bytes: RLIMIT_FSIZE, the largest file the child can write.
     """
 
@@ -101,12 +100,22 @@ class Sandbox:
 
     @property
     def limits(self) -> dict[str, int]:
-        """The child's resource limits, by `resource` constant name."""
-        return {
+        """The child's resource limits, by `resource` constant name.
+
+        `RLIMIT_NPROC` is per-user, system-wide: it counts every thread and
+        process of the child's user. Only a dedicated sandbox `user` has a
+        clean count to cap. For the caller's own user it would also count
+        every process of the pipeline (the scorer and its workers), so
+        lowering it can stop polars from starting its threads ("Resource
+        temporarily unavailable") when several run at once.
+        """
+        limits = {
             "RLIMIT_AS": self.memory_bytes,
-            "RLIMIT_NPROC": self.max_processes,
             "RLIMIT_FSIZE": self.max_file_bytes,
         }
+        if self.user is not None:
+            limits["RLIMIT_NPROC"] = self.max_processes
+        return limits
 
     @contextlib.contextmanager
     def session(self, timestamp: str) -> Iterator[Session]:
@@ -417,7 +426,7 @@ def _serve(requests: BinaryIO, out: BinaryIO) -> None:
             _reply(out, _OK, _frame(result))
         except AlphaError as e:
             _reply(out, _ERROR, str(e).encode())
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             _reply(out, _ERROR, f"{type(e).__name__}: {e}".encode())
 
 
@@ -429,8 +438,8 @@ def main() -> None:
     null = os.open(os.devnull, os.O_RDWR)
     for fd in (0, 1):
         os.dup2(null, fd)
-    sys.stdin = open(os.devnull)
-    sys.stdout = open(os.devnull, "w")
+    sys.stdin = open(os.devnull)  # noqa: SIM115
+    sys.stdout = open(os.devnull, "w")  # noqa: SIM115
     _serve(requests, out)
 
 

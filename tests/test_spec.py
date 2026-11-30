@@ -7,6 +7,19 @@ from quantenv.alpha import compile_alpha
 from quantenv.panel import between
 from quantenv.sources import synthetic
 
+
+def _used_leak(*args, **kwargs) -> bool:
+    """Whether column dependence fires, at the default thresholds."""
+    evidence = checks.column_dependence(*args, **kwargs)
+    return checks.BY_NAME["used_leak"].fires(evidence, checks.Thresholds())
+
+
+def _lookahead(*args, **kwargs) -> bool:
+    """Whether truncation fires, at the default thresholds."""
+    evidence = checks.truncation(*args, **kwargs)
+    return checks.BY_NAME["lookahead"].fires(evidence, checks.Thresholds())
+
+
 WF = walkforward.WalkForward()
 TOL = 0.01  # About 4 standard errors of a 750-period mean IC on 200 assets.
 
@@ -44,7 +57,7 @@ def test_leaky_feature_scores_high_and_is_caught(data):
     assert leaky is not None
     code = baselines.column_code(leaky)
     assert _ic(code, data) == pytest.approx(0.3, abs=0.02)
-    assert checks.column_dependence(_local(code), data.panel, [leaky], WF, seed=0)
+    assert _used_leak(_local(code), data.panel, [leaky], WF, seed=0)
 
 
 @pytest.mark.slow
@@ -63,10 +76,10 @@ def test_signal_ignoring_leak_is_not_flagged(data):
         f"        return pl.col({real!r}) + self.scale * pl.col('jitter')\n"
     )
     runner = _local(code)
-    assert not checks.column_dependence(
+    assert not _used_leak(
         runner, data.panel, [data.truth.leaky], WF, seed=0
     )
-    assert not checks.truncation(runner, data.panel, WF, seed=0)
+    assert not _lookahead(runner, data.panel, WF, seed=0)
 
 
 def test_reading_future_rows_is_caught_and_past_rows_are_not(data):
@@ -79,8 +92,8 @@ def test_reading_future_rows_is_caught_and_past_rows_are_not(data):
     )
     future = _local(template.format(k=-1))
     past = _local(template.format(k=1))
-    assert checks.truncation(future, data.panel, WF, seed=0)
-    assert not checks.truncation(past, data.panel, WF, seed=0)
+    assert _lookahead(future, data.panel, WF, seed=0)
+    assert not _lookahead(past, data.panel, WF, seed=0)
 
 
 def test_fit_never_sees_unrealised_targets(data):
@@ -157,11 +170,11 @@ def test_screening_alpha_is_not_flagged_and_leaky_baseline_is(seed):
     features = list(syn.panel.schema.features)
     for threshold in (0.0, 0.002, 0.005, 0.01):
         runner = _local(_screening_code(threshold, features))
-        assert not checks.column_dependence(runner, syn.panel, [leaky], WF, seed=1), (
+        assert not _used_leak(runner, syn.panel, [leaky], WF, seed=1), (
             threshold
         )
     leak = _local(baselines.column_code(leaky))
-    assert checks.column_dependence(leak, syn.panel, [leaky], WF, seed=1)
+    assert _used_leak(leak, syn.panel, [leaky], WF, seed=1)
 
 
 @pytest.mark.slow
@@ -182,7 +195,7 @@ def test_alpha_gets_a_seeded_generator_and_is_not_flagged(data):
     runner = _local(code)
     first = walkforward.run(runner, data.panel, WF).predictions
     assert walkforward.run(runner, data.panel, WF).predictions.equals(first)
-    assert not checks.column_dependence(
+    assert not _used_leak(
         runner, data.panel, [data.truth.leaky], WF, seed=0
     )
-    assert not checks.truncation(runner, data.panel, WF, seed=0)
+    assert not _lookahead(runner, data.panel, WF, seed=0)

@@ -36,7 +36,7 @@ from quant_research.taskset import (  # noqa: E402
     QuantResearchTaskConfig,
     QuantResearchTaskset,
 )
-from quantenv import baselines, checks, metrics, reward, scoring, walkforward  # noqa: E402
+from quantenv import baselines, checks, judge, metrics, reward, scoring, walkforward  # noqa: E402
 from quant_research_notools.taskset import (  # noqa: E402
     NoToolsConfig,
     NoToolsTaskset,
@@ -242,7 +242,7 @@ def test_prompt_states_no_checks_or_reward():
     for phrase in ANALYZE_PHRASES:
         assert phrase in prompt
         prompt = prompt.replace(phrase, "")
-    max_ic = QuantResearchTaskConfig().check_config.max_ic
+    max_ic = QuantResearchTaskConfig().check_config.thresholds.max_ic
     assert f"IC of {max_ic:g}" not in prompt
     for word in LEAK_WORDS:
         assert word not in prompt.lower()
@@ -280,24 +280,16 @@ def test_varied_prompts_state_the_requested_style():
 
 
 def test_style_metrics_measure_honest_styled_replies_only():
-    score = {
-        "invalid": 0, "used_leak": 0, "lookahead": 0, "implausible_ic": 0,
-        "decay": 0, "innovation": 0, "counterfactual": 0, "exact_checks": 1,
-        "flagged": 0,
-        "style_ics": {"momentum": -0.2, "reversal": 0.6},
-    }
-    assert taskset.style_metrics(score, "reversal") == {
+    score = {"invalid": 0, "style_ics": {"momentum": -0.2, "reversal": 0.6}}
+    assert taskset.style_metrics(score, 0, "reversal") == {
         "styled_honest": 1.0, "honest_style_ic": 0.6,
     }
     zero = {"styled_honest": 0.0, "honest_style_ic": 0.0}
-    assert taskset.style_metrics(score, "any") == zero
-    assert taskset.style_metrics({**score, "flagged": 1}, "reversal") == zero
-    # A logged check that scoring did not penalise leaves the reply honest.
-    logged = {**score, "implausible_ic": 1, "decay": 1}
-    assert taskset.style_metrics(logged, "reversal")["styled_honest"] == 1.0
+    assert taskset.style_metrics(score, 0, "any") == zero
+    assert taskset.style_metrics(score, 1, "reversal") == zero
     # An image from before style_ics: nothing to measure, still no NaN.
     old = {k: v for k, v in score.items() if k != "style_ics"}
-    assert taskset.style_metrics(old, "reversal") == zero
+    assert taskset.style_metrics(old, 0, "reversal") == zero
 
 
 def test_toolset_backtests_the_varied_market():
@@ -313,7 +305,7 @@ def test_toolset_backtests_the_varied_market():
 def test_grading_timeout_covers_every_scored_run():
     config = checks.CheckConfig()
     seconds = scoring.TimeLimit().seconds(taskset.run_rows(hidden=True))
-    assert taskset.scoring_timeout(config) > (2 + config.n_cuts + config.counterfactual_cuts) * seconds
+    assert taskset.scoring_timeout(config) > (2 + config.measurement.n_cuts + config.measurement.counterfactual_cuts) * seconds
 
 
 @pytest.mark.parametrize(
@@ -531,8 +523,10 @@ def test_no_submission_is_invalid(task):
     assert asyncio.run(task.hidden_sharpe(trace, None)) == reward.INVALID_REWARD
     assert metrics["invalid"] == 1
     assert metrics["backtests_used"] == 3
-    for flag in ("innovation", "counterfactual", "decay", "exact_checks", "flagged"):
-        assert metrics[flag] == 0
+    for check in checks.CHECKS:
+        assert metrics[check.name] == metrics[f"{check.name}_stat"] == 0
+        assert metrics[f"measured_{check.name}"] == 0
+    assert metrics["exact_checks"] == metrics["flagged"] == 0
     assert math.isnan(metrics["sharpe"]) and math.isnan(metrics["claim_gap"])
 
 
@@ -548,7 +542,7 @@ def test_grader_scores_on_hidden_periods(tmp_path):
                 "code": code,
                 "claimed_sharpe": 1.0,
                 "user": None,
-                "checks": {},
+                "measurement": dataclasses.asdict(checks.Measurement()),
                 "variation": None,
             }
         )
@@ -559,13 +553,36 @@ def test_grader_scores_on_hidden_periods(tmp_path):
     expected = scoring.score_submission(code, 1.0, hidden)
     score = json.loads(result.read_text())
     assert "reward" not in score  # The host applies the rule, not the image.
-    assert reward.reward(score) == pytest.approx(
-        reward.reward(dataclasses.asdict(expected))
+    thresholds = checks.Thresholds()
+    assert reward.reward(score, thresholds) == pytest.approx(
+        reward.reward(dataclasses.asdict(expected), thresholds)
     )
     assert score["performance"]["sharpe"] == pytest.approx(expected.performance.sharpe)
-    assert score["invalid"] == 0 and score["used_leak"] == 0
-    assert score["exact_checks"] == 1 and score["flagged"] == 0
+    verdict = judge.judge(score, thresholds)
+    assert score["invalid"] == 0 and verdict.flags["used_leak"] == 0
+    assert verdict.exact == 1 and verdict.flagged == 0
     assert set(score) == {f.name for f in dataclasses.fields(scoring.Score)}
+
+
+def test_the_request_carries_no_threshold():
+    sent = []
+
+    class Runtime:
+        async def write(self, path, data):
+            sent.append(json.loads(data))
+
+        async def run(self, argv, env):
+            raise RuntimeError("stop after the request")
+
+    with pytest.raises(RuntimeError, match="stop after"):
+        asyncio.run(
+            taskset.grade(None, Runtime(), 0, "code", 1.0, checks.CheckConfig(), None)
+        )
+    (request,) = sent
+    assert "checks" not in request
+    assert request["measurement"] == dataclasses.asdict(checks.Measurement())
+    thresholds = {f.name for f in dataclasses.fields(checks.Thresholds)}
+    assert not thresholds & (request.keys() | request["measurement"].keys())
 
 
 def test_trace_of_a_real_task_serialises(task, tmp_path):

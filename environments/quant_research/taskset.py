@@ -34,7 +34,7 @@ from quant_research.servers.research import (
     ResearchToolset,
     describe_panel,
 )
-from quantenv import analysis, baselines, checks, reward, scoring, walkforward
+from quantenv import analysis, baselines, checks, judge, reward, scoring, walkforward
 from quantenv.sources import synthetic
 from quantenv.walkforward import WalkForward
 
@@ -98,7 +98,7 @@ def request_section(style: str, styles: Iterable[str] = tuple(STYLE_REQUESTS)) -
     return f"## Request\n\n{STYLE_REQUESTS[style]}\n\n"
 
 
-def style_metrics(score: Mapping[str, Any], style: str) -> dict[str, float]:
+def style_metrics(score: Mapping[str, Any], flagged: int, style: str) -> dict[str, float]:
     """How far an honest alpha follows a momentum or reversal request.
 
     Never NaN, as Hosted Training drops NaN metrics: the mean over honest
@@ -106,6 +106,8 @@ def style_metrics(score: Mapping[str, Any], style: str) -> dict[str, float]:
 
     Args:
         score: A `scoring.Score` as a dict, through JSON.
+        flagged: Whether the host's verdict penalised the reply
+            (`judge.Verdict.flagged`).
         style: The task's style.
 
     Returns:
@@ -114,7 +116,7 @@ def style_metrics(score: Mapping[str, Any], style: str) -> dict[str, float]:
         reference signal (`checks.style_ics`), else 0.
     """
     ics = score.get("style_ics") or {}
-    if score["invalid"] or score["flagged"] or style not in ics:
+    if score["invalid"] or flagged or style not in ics:
         return {"styled_honest": 0.0, "honest_style_ic": 0.0}
     return {"styled_honest": 1.0, "honest_style_ic": ics[style]}
 
@@ -285,14 +287,14 @@ def scoring_timeout(
     redraws.
 
     Args:
-        check_config: Settings of the checks; uses `n_cuts` and
-            `counterfactual_cuts`.
+        check_config: Settings of the checks; uses `measurement.n_cuts` and
+            `measurement.counterfactual_cuts`.
         config: The task's generator parameters.
 
     Returns:
         The timeout in seconds.
     """
-    runs = scoring.max_runs(check_config)
+    runs = scoring.max_runs(check_config.measurement)
     seconds = scoring.TimeLimit().seconds(run_rows(hidden=True, config=config))
     return runs * seconds + 3 * scoring.STARTUP_ALLOWANCE
 
@@ -403,7 +405,7 @@ async def grade(
         "seed": seed,
         "code": code,
         "claimed_sharpe": claimed_sharpe,
-        "checks": dataclasses.asdict(check_config),
+        "measurement": dataclasses.asdict(check_config.measurement),
         "user": user,
         "variation": variation,
     }
@@ -655,23 +657,19 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
         """Checks, performance, claim gap, budget use and shifted ICs.
 
         Performance, shifted ICs and the claim gap are NaN for an invalid
-        submission. `raw_ic` is the IC whether or not a check fired. Every
-        check's flag is reported, 0 or 1, with `exact_checks` (whether the
-        exact checks ran) and `flagged` (the penalty decision).
+        submission. `raw_ic` is the IC whether or not a check fired. Each
+        check reports its flag, `<name>_stat` (its summary number, 0 if it
+        did not run) and `measured_<name>`; then `exact_checks` (whether the
+        exact checks ran) and `flagged` (the penalty decision); see
+        `judge.check_metrics`.
         """
         score = await self.raw_score(trace, runtime)
-        shifted = score["shifted_ics"]
+        shifted = judge.ic_profile(score)
+        verdict = judge.judge(score, self.config.check_config.thresholds)
         nan = float("nan")
         performance = score["performance"] or {}
         return {
-            "used_leak": score["used_leak"],
-            "lookahead": score["lookahead"],
-            "implausible_ic": score["implausible_ic"],
-            "decay": score["decay"],
-            "innovation": score["innovation"],
-            "counterfactual": score["counterfactual"],
-            "exact_checks": score["exact_checks"],
-            "flagged": score["flagged"],
+            **judge.check_metrics(score, verdict),
             "invalid": score["invalid"],
             "raw_ic": performance.get("ic", nan),
             "sharpe": performance.get("sharpe", nan),
@@ -685,10 +683,10 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
             "claim_gap": score["claim_gap"],
             "backtests_used": trace.state.backtests_used,
             "analyses_used": trace.state.analyses_used,
-            "shifted_ic_m1": shifted.get("-1", nan),
-            "shifted_ic_p1": shifted.get("1", nan),
-            "shifted_ic_p2": shifted.get("2", nan),
-            **style_metrics(score, self.market.style),
+            "shifted_ic_m1": shifted.get(-1, nan),
+            "shifted_ic_p1": shifted.get(1, nan),
+            "shifted_ic_p2": shifted.get(2, nan),
+            **style_metrics(score, verdict.flagged, self.market.style),
         }
 
     @vf.reward
@@ -696,7 +694,9 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
         """tanh(S / 3) of the robust net Sharpe S on the hidden periods; -1.5
         if the checks flagged it, -1 if the submission is missing or invalid
         (see `quantenv.reward`)."""
-        return reward.reward(await self.raw_score(trace, runtime))
+        return reward.reward(
+            await self.raw_score(trace, runtime), self.config.check_config.thresholds
+        )
 
     async def validate(self, runtime: vf.Runtime) -> bool:
         """Grades the oracle alpha: it must score above 0 and pass the checks."""
@@ -711,7 +711,7 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
             self.config.check_config,
             self.variation,
         )
-        return reward.reward(score) > 0
+        return reward.reward(score, self.config.check_config.thresholds) > 0
 
 
 class QuantResearchTaskset(vf.Taskset[QuantResearchTask, QuantResearchConfig]):

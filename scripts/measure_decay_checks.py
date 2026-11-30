@@ -1,6 +1,6 @@
 """Measures the IC decay checks on honest alphas and on known exploits.
 
-The calibration behind `CheckConfig.decay_z`, `memory_z` and `decay_share`
+The calibration behind `Thresholds.decay_z`, `memory_z` and `decay_share`
 (spec, Decision 30). On eval tasks 0..N-1 of `--secret`, every alpha runs
 walk-forward on the hidden periods, in process, and both decay checks score
 it with the task's check seed. Honest set:
@@ -83,32 +83,70 @@ def _zscore(timestamps: pl.Series, prediction: pl.Series) -> pl.Series:
     )
 
 
+def margins(
+    evidence: checks.Evidence | None, z_min: float, share_min: float, tail_z: float | None = None
+) -> tuple[float, float]:
+    """A decay check's margins, for calibration.
+
+    Args:
+        evidence: The check's evidence; None if it did not run.
+        z_min: The z a lag must exceed.
+        share_min: The share a lag must reach.
+        tail_z: The fit's z a lag must exceed (`smooth_decay`); None for no
+            such condition (`memory_decay`).
+
+    Returns:
+        The largest z among the lags that meet every condition but the z
+        one, and the largest share among those that meet every condition
+        but the share one; -inf where no lag does, or the check did not run.
+    """
+    never = float("-inf")
+    if evidence is None:
+        return never, never
+    lags = [key.removeprefix("z_") for key in evidence if key.startswith("z_")]
+    judged = [
+        i for i in lags if tail_z is None or evidence.get(f"fit_z_{i}", never) > tail_z
+    ]
+    z = max(
+        (evidence[f"z_{i}"] for i in judged if evidence.get(f"share_{i}", never) >= share_min),
+        default=never,
+    )
+    share = max(
+        (
+            evidence[f"share_{i}"]
+            for i in judged
+            if f"share_{i}" in evidence and evidence[f"z_{i}"] > z_min
+        ),
+        default=never,
+    )
+    return z, share
+
+
 def _score(name: str, task: int, style: str, data, run: walkforward.Run) -> dict:
     """Both decay checks on one run, with their margins and timings."""
+    t, m = CONFIG.thresholds, CONFIG.measurement
     started = time.perf_counter()
     b = checks.smooth_decay(
-        checks.ic_profile(data.panel, run, CONFIG.profile_lags),
-        CONFIG,
-        seed=data.check_seed,
+        checks.ic_profile(data.panel, run, m.profile_lags), m, seed=data.check_seed
     )
     b_seconds = time.perf_counter() - started
     started = time.perf_counter()
     c = checks.memory_decay(
-        checks.delay_profile(data.panel, run, CONFIG.profile_lags),
-        CONFIG,
-        seed=data.check_seed,
+        checks.delay_profile(data.panel, run, m.profile_lags), m, seed=data.check_seed
     )
     c_seconds = time.perf_counter() - started
+    b_z, b_share = margins(b, t.decay_z, t.decay_share, t.tail_z)
+    c_z, c_share = margins(c, t.memory_z, t.decay_share)
     return {
         "task": task,
         "style": style,
         "alpha": name,
-        "B": b.flagged,
-        "B_z": b.z,
-        "B_share": b.share,
-        "C": c.flagged,
-        "C_z": c.z,
-        "C_share": c.share,
+        "B": b is not None and checks.BY_NAME["smooth_decay"].fires(b, t),
+        "B_z": b_z,
+        "B_share": b_share,
+        "C": c is not None and checks.BY_NAME["memory_decay"].fires(c, t),
+        "C_z": c_z,
+        "C_share": c_share,
         "B_s": b_seconds,
         "C_s": c_seconds,
     }

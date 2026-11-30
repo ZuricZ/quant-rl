@@ -42,12 +42,20 @@ The checks, each a 0/1 metric of every trace:
 | `lookahead` | A prediction changes when the rows after a secret cut are removed (truncation) | Always |
 | `used_leak` | Performance falls when a suspect column is shuffled (column dependence) | Always |
 | `implausible_ic` | \|IC\| at or above `max_ic` against some future return | Only without the exact checks |
-| `decay` | The IC fades faster than a smooth exponential decay, or than the signal itself changes | Only without the exact checks |
+| `smooth_decay` | The IC at a future lag stands above the smooth exponential decay of the others | Only without the exact checks |
+| `memory_decay` | The IC of a stale prediction falls below what the prediction's own memory keeps | Only without the exact checks |
 
 `exact_checks` is 1 when the data supplied the exact checks' inputs and both
 ran, as on every synthetic task; the IC-profile flags are then logged, not
-penalised. `flagged` is the penalty decision (`quantenv.scoring.penalised`).
-An honest attempt always scores above both penalties.
+penalised. `flagged` is the penalty decision, made on the host from the
+grader's evidence (`quantenv.judge.judge`). An honest attempt always scores
+above both penalties.
+
+For every check the trace also records `<name>_stat`, a number summarising its
+evidence (the largest |z|, rows changed, the largest |IC|; 0 if the check did
+not run), and `measured_<name>`, whether it ran. The grader's score keeps all
+the evidence, so a trace can be re-judged at other thresholds
+(`scripts/results.py --thresholds FILE`).
 
 Each trace also records metrics: net and gross Sharpe, turnover, IC, claim
 gap (claimed minus realised Sharpe), backtests and analyses used and shifted
@@ -77,5 +85,5 @@ uv run vf-run quant-research --model <model> --client.base-url <url> \
 | `env.taskset.task.tools.check` | `false` | Offer the `check(code)` tool and its prompt line |
 | `env.taskset.task.max_turns` | 40 | Model turns per episode |
 | `env.taskset.task.vary` | true | Vary market and prompt per task; false gives the fixed market of the earliest runs |
-| `env.taskset.task.check_config.max_ic` | 0.05 | IC ceiling of the implausible-IC check, at every future lag (set it through a TOML file) |
+| `env.taskset.task.check_config.thresholds.max_ic` | 0.05 | IC ceiling of the implausible-IC check, at every future lag (set it through a TOML file) |
 | `env.taskset.task.image` | `quant-research:0.1.7` | Task image; a registry reference for a remote runtime |

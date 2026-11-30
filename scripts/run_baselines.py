@@ -33,6 +33,7 @@ import argparse
 import concurrent.futures
 import dataclasses
 import functools
+import json
 
 import polars as pl
 
@@ -91,7 +92,7 @@ def score_task(
     visible = functools.partial(synthetic.visible_data, seed, market)
     hidden = functools.partial(synthetic.hidden_data, seed, market)
     tools = taskset == TASKSETS[0]
-    max_ic = checks.CheckConfig().max_ic
+    thresholds = checks.Thresholds()
     rows = []
     for name, code in codes(seed, market).items():
         claim = scoring.backtest(code, visible).sharpe if tools else 0.0
@@ -110,19 +111,15 @@ def score_task(
                 "task": index,
                 "style": market.style,
                 "bar": "daily" if market.bar is None else str(market.bar),
-                "reward": reward.reward(raw) if tools else reward.ic_reward(raw, max_ic),
+                "reward": reward.reward(raw, thresholds) if tools else reward.ic_reward(raw, thresholds),
                 **performance,
                 "claim_gap": score.claim_gap if tools else None,
-                "used_leak": score.used_leak,
-                "lookahead": score.lookahead,
-                "implausible_ic": score.implausible_ic,
-                "decay": score.decay,
-                "innovation": score.innovation,
-                "counterfactual": score.counterfactual,
-                "exact_checks": score.exact_checks,
-                "flagged": score.flagged,
+                **report.verdict_columns(raw, thresholds),
                 "invalid": score.invalid,
                 "error": score.error,
+                "score": json.dumps(
+                    {"schema": raw["schema"], "evidence": raw["evidence"]}
+                ),
                 "backtests_used": 1 if tools else None,
             }
         )

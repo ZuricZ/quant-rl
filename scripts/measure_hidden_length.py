@@ -26,14 +26,24 @@ import argparse
 import concurrent.futures
 import dataclasses
 import functools
+import multiprocessing as mp
 import time
 
 import polars as pl
 
 # The exploit builders of the decay-check calibration, private to that script:
 # rename them there and this breaks.
-from measure_decay_checks import AFTER, NEXT, PAST_RETURN, PLATEAU, _block_tail, _gated, _predict
-from quantenv import baselines, reward, scoring
+from measure_decay_checks import (
+    AFTER,
+    NEXT,
+    PAST_RETURN,
+    PLATEAU,
+    _block_tail,
+    _gated,
+    _predict,
+)
+
+from quantenv import baselines, checks, judge, reward, scoring
 from quantenv.sources import synthetic
 
 # The oracle-weighted signal and another, each z-scored per timestamp.
@@ -108,12 +118,15 @@ def measure(index: int, length: int, secret: str) -> list[dict]:
     market = synthetic.task_config(synthetic.variation_seed(index, "eval", seed))
     market = dataclasses.replace(market, n_hidden=length)
     hidden = functools.partial(synthetic.hidden_data, seed, market)
+    thresholds = checks.Thresholds()
     rows = []
     for name, (honest, code) in alpha_codes(seed, market).items():
         started = time.perf_counter()
         score = scoring.score_submission(code, 0.0, hidden)
         seconds = time.perf_counter() - started
         p = score.performance
+        raw = dataclasses.asdict(score)
+        verdict = judge.judge(raw, thresholds)
         rows.append(
             {
                 "length": length,
@@ -121,16 +134,12 @@ def measure(index: int, length: int, secret: str) -> list[dict]:
                 "alpha": name,
                 "honest": honest,
                 "invalid": score.invalid,
-                "flagged": bool(score.flagged),
-                "lookahead": score.lookahead,
-                "implausible_ic": score.implausible_ic,
-                "decay": score.decay,
-                "innovation": score.innovation,
-                "counterfactual": score.counterfactual,
+                "flagged": bool(verdict.flagged),
+                **verdict.flags,
                 "sharpe": None if p is None else p.sharpe,
                 "sharpe_se": None if p is None else p.sharpe_se,
                 "ic": None if p is None else p.ic,
-                "reward": reward.reward(dataclasses.asdict(score)),
+                "reward": reward.reward(raw, thresholds),
                 "seconds": seconds,
                 "error": score.error,
             }
@@ -148,7 +157,9 @@ def main() -> None:
     parser.add_argument("--out", help="write the per-alpha rows to this CSV")
     args = parser.parse_args()
     jobs = [(i, length) for length in args.lengths for i in range(args.tasks)]
-    with concurrent.futures.ProcessPoolExecutor(args.workers) as pool:
+    # Spawned: polars, already used here, can deadlock in a forked child.
+    ctx = mp.get_context("spawn")
+    with concurrent.futures.ProcessPoolExecutor(args.workers, mp_context=ctx) as pool:
         parts = pool.map(measure, *zip(*jobs), [args.secret] * len(jobs))
         frame = pl.DataFrame([row for part in parts for row in part])
     if args.out:

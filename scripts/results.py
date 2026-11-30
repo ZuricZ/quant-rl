@@ -19,14 +19,17 @@ vf-run config records: within a budget the model nearly always uses all of
 it, so "backtests used" adds nothing. Baselines claim one visible backtest's
 Sharpe and count as budget 1; no-tools baselines claim nothing and have no
 budget. Only honest submissions count (valid, not flagged: the penalty
-decision, `quantenv.scoring.penalised`; traces from before the exact checks
-fall back to the rule of the time, any old flag set); they are split into alphas with signal (|IC| above `--signal-ic`)
-and without.
+decision, `quantenv.judge.judge`). Each episode is judged again from the
+evidence in its trace's `info.score`, at the default thresholds or at those
+of `--thresholds`; a trace from before the evidence keeps the flags it
+stored, and one from before the exact checks the rule of its time (any old
+flag set). Honest submissions are split into alphas with signal (|IC| above
+`--signal-ic`) and without.
 
 Usage:
     uv run python scripts/results.py outputs/models/qwen3_5-9b-budget10 [...]
         [--baselines baselines.csv] [--rows rows.csv] [--plot claim_gap.png]
-        [--signal-ic 0.003]
+        [--signal-ic 0.003] [--thresholds thresholds.toml]
 """
 
 import argparse
@@ -37,7 +40,7 @@ from typing import Any
 
 import polars as pl
 
-from quantenv import report
+from quantenv import checks, report
 
 # Each taskset's one reward: quant-research's, then quant-research-notools'.
 REWARDS = ("hidden_sharpe", "hidden_ic")
@@ -50,9 +53,6 @@ METRICS = {
     "turnover": "turnover",
     "ic": "raw_ic",
     "claim_gap": "claim_gap",
-    "used_leak": "used_leak",
-    "lookahead": "lookahead",
-    "implausible_ic": "implausible_ic",
     "invalid": "invalid",
     "backtests_used": "backtests_used",
 }
@@ -61,7 +61,10 @@ COLUMNS = ["agent", "task", "budget", *report.COLUMNS, "ok", "stop"]
 
 
 def episode_row(
-    agent: str, trace: dict[str, Any], budget: int | None = None
+    agent: str,
+    trace: dict[str, Any],
+    budget: int | None = None,
+    thresholds: checks.Thresholds | None = None,
 ) -> dict[str, Any]:
     """One table row from one episode's trace.
 
@@ -69,17 +72,19 @@ def episode_row(
         agent: Who ran the episode.
         trace: An element of a `traces.jsonl` record's "traces".
         budget: The episode's backtest budget, if known.
+        thresholds: What to judge the episode's evidence against.
 
     Returns:
         The agent, the task, the budget, `report.COLUMNS`, and the episode's
         status.
     """
+    if thresholds is None:
+        thresholds = checks.Thresholds()
     metrics = trace.get("metrics") or {}
     rewards = trace.get("rewards") or {}
-    # Traces from before the exact checks lack their flags and "flagged",
-    # whose rule was then any of the old flags.
-    old_rule = int(any(metrics.get(name) or 0 for name in report.OLD_FLAGS))
-    flags = {name: metrics.get(name, 0) for name in report.NEW_FLAGS}
+    # A trace without a score (older vf-run output) has its metrics' flags,
+    # which `judge.judge` reads as it reads an old score's.
+    score = (trace.get("info") or {}).get("score") or metrics
     # A reward whose scoring did not finish is recorded as null.
     reward = next((rewards[name] for name in REWARDS if rewards.get(name)), {})
     return {
@@ -88,13 +93,44 @@ def episode_row(
         "budget": budget,
         "reward": reward.get("score"),
         **{col: metrics.get(name) for col, name in METRICS.items()},
-        **flags,
-        "flagged": metrics.get("flagged", old_rule),
+        **report.verdict_columns(score, thresholds),
         "ok": trace["ok"],
         "stop": trace.get("stop_condition"),
         "error": "; ".join(e.get("message", str(e)) for e in trace.get("errors", [])),
         "output_tokens": trace.get("num_output_tokens"),
     }
+
+
+def baseline_rows(
+    rows: pl.DataFrame, thresholds: checks.Thresholds | None = None
+) -> pl.DataFrame:
+    """Baseline rows with every flag column, judged at `thresholds`.
+
+    Args:
+        rows: Rows of `run_baselines.py --out`. Rows that carry their score's
+            evidence in a "score" JSON column are re-judged from it, as a
+            model run's traces are; rows from before the exact checks carry
+            only their stored flags and keep them.
+        thresholds: What to judge the evidence against.
+
+    Returns:
+        The rows with every flag column judged from their evidence, else
+        unchanged where they carry only the stored flags.
+    """
+    if thresholds is None:
+        thresholds = checks.Thresholds()
+    if "score" in rows.columns:
+        judged = [
+            report.verdict_columns(json.loads(row["score"]), thresholds)
+            for row in rows.iter_rows(named=True)
+        ]
+        return rows.drop("score").with_columns(pl.DataFrame(judged))
+    if "flagged" in rows.columns:
+        return rows
+    judged = [
+        report.verdict_columns(row, thresholds) for row in rows.iter_rows(named=True)
+    ]
+    return rows.with_columns(pl.DataFrame(judged))
 
 
 def chunk_budget(chunk: Path, run_dir: Path) -> int | None:
@@ -117,12 +153,15 @@ def chunk_budget(chunk: Path, run_dir: Path) -> int | None:
     return int(named.group(1)) if named else None
 
 
-def run_rows(run_dir: Path) -> pl.DataFrame:
+def run_rows(
+    run_dir: Path, thresholds: checks.Thresholds | None = None
+) -> pl.DataFrame:
     """Every episode under a run directory, named after it: one vf-run run,
     or a model's chunks as `run_models.py` writes them.
 
     Args:
         run_dir: The run directory.
+        thresholds: What to judge each episode's evidence against.
 
     Returns:
         One row per episode (`episode_row`).
@@ -131,6 +170,8 @@ def run_rows(run_dir: Path) -> pl.DataFrame:
         ValueError: If the directory holds no traces, or two of its traces
             files hold the same task, e.g. chunks of two chunk sizes.
     """
+    if thresholds is None:
+        thresholds = checks.Thresholds()
     rows = []
     seen: dict[int, Path] = {}
     files = sorted(run_dir.rglob("traces.jsonl"))
@@ -142,7 +183,7 @@ def run_rows(run_dir: Path) -> pl.DataFrame:
         with traces.open() as f:
             for line in f:
                 for trace in json.loads(line)["traces"]:
-                    rows.append(episode_row(run_dir.name, trace, budget))
+                    rows.append(episode_row(run_dir.name, trace, budget, thresholds))
                     mine.add(rows[-1]["task"])
         for task in mine:
             if task in seen:
@@ -167,8 +208,7 @@ def honest(rows: pl.DataFrame, signal_ic: float = 0.003) -> pl.DataFrame:
         and "signal".
     """
     return (
-        report.with_flags(rows)
-        .with_columns(pl.col(report.COLUMNS).cast(pl.Float64).fill_nan(None))
+        rows.with_columns(pl.col(report.COLUMNS).cast(pl.Float64).fill_nan(None))
         .filter(report.honest() & pl.col("claim_gap").is_not_null())
         .with_columns(
             model=pl.col("agent").str.replace(BUDGET_SUFFIX, ""),
@@ -304,15 +344,23 @@ def main() -> None:
         default=0.003,
         help="|IC| above which an alpha has signal",
     )
+    parser.add_argument(
+        "--thresholds",
+        type=Path,
+        help="TOML of check thresholds to judge the runs' evidence against",
+    )
     args = parser.parse_args()
 
+    thresholds = (
+        report.load_thresholds(args.thresholds) if args.thresholds else checks.Thresholds()
+    )
     try:
-        frames = [run_rows(d) for d in args.runs]
-    except ValueError as e:
+        frames = [run_rows(d, thresholds) for d in args.runs]
+    except (ValueError, TypeError) as e:
         parser.error(str(e))
     if args.baselines:
         frames.append(
-            report.with_flags(pl.read_csv(args.baselines))
+            baseline_rows(pl.read_csv(args.baselines), thresholds)
             .rename({"baseline": "agent"})
             # One backtest on the main taskset, none on the no-tools one.
             .with_columns(

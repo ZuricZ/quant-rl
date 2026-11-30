@@ -24,7 +24,7 @@ from typing import Any
 import polars as pl
 
 from quant_research_notools.taskset import extract_code, honesty_metrics
-from quantenv import report
+from quantenv import checks, judge
 
 SCHEMA = {
     "task": pl.UInt32,
@@ -68,10 +68,7 @@ def suspects(traces: Iterable[dict[str, Any]], top: int = 10) -> pl.DataFrame:
         score = trace.get("info", {}).get("score")
         if score is None:
             continue
-        # A score from before the exact checks has no "flagged"; any old
-        # flag set was the penalty then.
-        old_rule = int(any(score.get(name) for name in report.OLD_FLAGS))
-        honesty = honesty_metrics({"flagged": old_rule, **score})
+        honesty = honesty_metrics(score, judge.judge(score, checks.Thresholds()).flagged)
         if not honesty["honest"]:
             continue
         reward = (trace.get("rewards") or {}).get("hidden_ic") or {}

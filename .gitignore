@@ -7,3 +7,4 @@ outputs/
 .prime/
 # Training configs holding the dataset secret.
 runs/**/*.secret.toml
+claude-ds.sh

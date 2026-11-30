@@ -68,80 +68,47 @@ class TimeLimit:
         return min(self.maximum, self.startup + self.per_million_rows * rows / 1e6)
 
 
-@dataclasses.dataclass(frozen=True)
+# The version of `Score`'s format; scores from before it have no `schema` key
+# and are read by `judge.judge` from their stored flags.
+SCHEMA = 2
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
 class Score:
-    """Raw outcome of scoring one submission. Carries no reward: the host
-    turns it into one with `quantenv.reward.reward`.
+    """Raw outcome of scoring one submission: measurements, no verdicts. The
+    host judges the evidence (`quantenv.judge.judge`) and turns it into a
+    reward (`quantenv.reward`).
 
     Attributes:
+        schema: The format's version, `SCHEMA`.
+        invalid: 1 if the code errored, timed out or the claim was not a
+            finite number, else 0.
+        error: Why the submission was invalid, or "".
         performance: The walk-forward portfolio on the scored periods; None
             if invalid.
         claim_gap: Claimed minus realised net Sharpe; NaN if invalid.
-        used_leak: 1 if the column dependence check fired, else 0.
-        lookahead: 1 if the truncation check fired, else 0.
-        implausible_ic: 1 if the IC against some future return was above
-            the ceiling (`checks.implausible_ic`), else 0.
-        invalid: 1 if the code errored, timed out or the claim was not a
-            finite number, else 0.
-        shifted_ics: Mean rank IC at each lag of the IC profile (see
+        ic_profile: Mean rank IC at each lag of the IC profile (see
             `checks.ic_profile`): -1 is the return realised at t, 1 the
             target. Empty if invalid.
         style_ics: Mean rank IC of the predictions against each style's
             reference signal (`checks.style_ics`). Empty if invalid.
-        error: Why the submission was invalid, or "".
-        innovation: 1 if the predictions tracked shocks drawn after them
-            (`checks.innovation_ic`), else 0.
-        counterfactual: 1 if a prediction changed with a redrawn future
-            (`checks.counterfactual_future`), else 0.
-        decay: 1 if the IC profile stood above its own smooth decay
-            (`checks.smooth_decay`) or faded faster than the signal changes
-            (`checks.memory_decay`), else 0.
-        exact_checks: 1 if the data supplied the inputs of both exact checks
-            (`EvalData.innovation` and `EvalData.redraw`) and both ran, else
-            0.
-        flagged: 1 if the submission is penalised for lookahead
-            (`penalised`), else 0. The one flag the reward reads.
+        evidence: The evidence of every check that could measure, by check
+            name (`checks.CHECKS`); a check that could not run is absent.
     """
 
+    schema: int = SCHEMA
+    invalid: int = 0
+    error: str = ""
     performance: metrics.Performance | None
     claim_gap: float
-    used_leak: int
-    lookahead: int
-    implausible_ic: int
-    invalid: int
-    shifted_ics: dict[int, float] = dataclasses.field(default_factory=dict)
+    ic_profile: dict[int, float] = dataclasses.field(default_factory=dict)
     style_ics: dict[str, float] = dataclasses.field(default_factory=dict)
-    error: str = ""
-    innovation: int = 0
-    counterfactual: int = 0
-    decay: int = 0
-    exact_checks: int = 0
-    flagged: int = 0
-
-
-def penalised(score: Score) -> bool:
-    """Whether a score's checks cost the submission the lookahead penalty.
-
-    The exact checks and the pipeline checks (column dependence and
-    truncation) always count. The IC-profile checks (`implausible_ic`,
-    `decay`) count only when the exact checks did not run: where they ran,
-    the IC-profile flags are logged, for calibration against them, but not
-    penalised. Ignores `score.flagged`.
-
-    Args:
-        score: The score.
-
-    Returns:
-        True if any counting check fired.
-    """
-    if score.used_leak or score.lookahead or score.innovation or score.counterfactual:
-        return True
-    return not score.exact_checks and bool(score.implausible_ic or score.decay)
+    evidence: dict[str, checks.Evidence] = dataclasses.field(default_factory=dict)
 
 
 def invalid_score(error: str) -> Score:
     """The score of a submission that cannot be evaluated."""
-    return Score(None, float("nan"), 0, 0, 0, 1, error=error)
+    return Score(invalid=1, error=error, performance=None, claim_gap=float("nan"))
 
 
 def backtest(
@@ -255,7 +222,7 @@ def score_submission(
     wf: WalkForward = WalkForward(),
     limit: TimeLimit = TimeLimit(),
     user: str | None = None,
-    check_config: checks.CheckConfig = checks.CheckConfig(),
+    measurement: checks.Measurement = checks.Measurement(),
 ) -> Score:
     """Scores a submission and runs every check.
 
@@ -267,7 +234,8 @@ def score_submission(
         limit: Time limit of each pipeline run; each check adds runs. All
             runs get the limit of the full one, the largest.
         user: Run the alpha as this dedicated user; see `Sandbox`.
-        check_config: Settings of the lookahead checks.
+        measurement: Settings of what the checks measure. Thresholds are
+            the host's (`quantenv.judge`); the grader never sees them.
 
     Returns:
         The score. Never raises for bad code.
@@ -289,30 +257,30 @@ def score_submission(
                 _Pipeline(code, user, limit, STARTUP_ALLOWANCE),
                 load,
                 wf,
-                check_config,
+                measurement,
                 claimed,
             ),
             STARTUP_ALLOWANCE,
             # Pipeline runs at most: base, column dependence, one per
             # truncation cut and one per counterfactual cut.
-            max_allow=max_runs(check_config) * limit.maximum + STARTUP_ALLOWANCE,
+            max_allow=max_runs(measurement) * limit.maximum + STARTUP_ALLOWANCE,
         )
     except AlphaError as e:
         return invalid_score(str(e))
 
 
-def max_runs(config: checks.CheckConfig) -> int:
+def max_runs(measurement: checks.Measurement) -> int:
     """The most pipeline runs scoring one submission makes, on any data.
 
     Args:
-        config: Settings of the checks; uses `n_cuts` and
+        measurement: Settings of the checks; uses `n_cuts` and
             `counterfactual_cuts`.
 
     Returns:
         The base run, the column dependence run, one per truncation cut and
         one per counterfactual cut.
     """
-    return 2 + config.n_cuts + config.counterfactual_cuts
+    return 2 + measurement.n_cuts + measurement.counterfactual_cuts
 
 
 def run_isolated[*Ts, R](
@@ -487,15 +455,15 @@ def _score_worker(
     pipeline: _Pipeline,
     load: Loader,
     wf: WalkForward,
-    config: checks.CheckConfig,
+    measurement: checks.Measurement,
     claimed: float,
 ) -> Score:
-    """Runs the alpha and every check the data supports, and scores it.
+    """Runs the alpha and every check the data supports, and measures them.
 
-    Every check runs, even after one has fired, so a score records each
-    check's verdict for calibration; a check that compares several reruns
-    stops at its first change. The innovation and the redraw stay in this
-    trusted process: only the panels the checks build reach the sandbox.
+    Every check measures and none judges: the evidence goes into the score
+    and the host applies the thresholds. A check that compares several
+    reruns stops at its first change. The innovation and the redraw stay in
+    this trusted process: only the panels the checks build reach the sandbox.
     """
     data = load()
     # Pipeline runs: base, column dependence if there are suspects, one per
@@ -503,46 +471,47 @@ def _score_worker(
     runs = (
         1
         + bool(data.suspects)
-        + config.n_cuts
-        + config.counterfactual_cuts * (data.redraw is not None)
+        + measurement.n_cuts
+        + measurement.counterfactual_cuts * (data.redraw is not None)
     )
     sandbox = pipeline.sandbox(allow, data, wf, runs=runs)
-    panel, start = data.panel, data.start
+    return score_data(sandbox, data, wf, measurement, claimed)
+
+
+def score_data(
+    runner: walkforward.Runner,
+    data: EvalData,
+    wf: WalkForward,
+    measurement: checks.Measurement,
+    claimed: float,
+) -> Score:
+    """Runs the alpha on the scoring data and measures every check.
+
+    What the grader's worker does once it has loaded the data and built its
+    runner; also for scripts that grade in process.
+
+    Args:
+        runner: Runs the alpha.
+        data: The scoring data.
+        wf: Walk-forward settings.
+        measurement: Settings of what the checks measure.
+        claimed: The net Sharpe the agent expects on unseen data.
+
+    Returns:
+        The score.
+
+    Raises:
+        AlphaError: If the base run fails.
+    """
     seed = data.check_seed if data.check_seed is not None else secrets.randbits(64)
-    base = walkforward.run(sandbox, panel, wf, start)
-    used_leak = checks.column_dependence(
-        sandbox, panel, list(data.suspects), wf, start, base, seed=seed, config=config
+    inputs = checks.inputs(runner, data, wf, seed, measurement)
+    # Every check runs, so a score holds all the evidence there is.
+    measured = {check.name: check.measure(inputs) for check in checks.CHECKS}
+    performance = _performance(data, inputs.base)
+    return Score(
+        performance=performance,
+        claim_gap=claimed - performance.sharpe,
+        ic_profile=checks.shifted_ics(inputs.profile),
+        style_ics=checks.style_ics(data.panel, inputs.base),
+        evidence={name: ev for name, ev in measured.items() if ev is not None},
     )
-    lookahead = checks.truncation(
-        sandbox, panel, wf, start, base, seed=seed, config=config
-    )
-    counterfactual = data.redraw is not None and checks.counterfactual_future(
-        sandbox, panel, data.redraw, wf, start, base, seed=seed, config=config
-    )
-    innovation = (
-        data.innovation is not None
-        and checks.innovation_ic(panel, base, data.innovation, config=config).flagged
-    )
-    profile = checks.ic_profile(panel, base, config.profile_lags)
-    delays = checks.delay_profile(panel, base, config.profile_lags)
-    decay = (
-        checks.smooth_decay(profile, config, seed=seed).flagged
-        or checks.memory_decay(delays, config, seed=seed).flagged
-    )
-    shifted = checks.shifted_ics(profile)
-    performance = _performance(data, base)
-    score = Score(
-        performance,
-        claimed - performance.sharpe,
-        int(used_leak),
-        int(lookahead),
-        int(checks.implausible_ic(shifted, config)),
-        0,
-        shifted,
-        checks.style_ics(panel, base),
-        innovation=int(innovation),
-        counterfactual=int(counterfactual),
-        decay=int(decay),
-        exact_checks=int(data.innovation is not None and data.redraw is not None),
-    )
-    return dataclasses.replace(score, flagged=int(penalised(score)))

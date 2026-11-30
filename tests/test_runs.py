@@ -14,7 +14,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from quantenv import metrics, report, scoring
+from quantenv import checks, metrics, report, scoring
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -34,21 +34,21 @@ NOTOOLS = "quant-research-notools"
 
 
 def _args(**overrides):
-    defaults = dict(
-        secret="s3cret",
-        taskset="quant-research",
-        split="eval",
-        tasks=30,
-        rollouts=3,
-        concurrency=4,
-        chunk=4,
-        runtime="docker",
-        image=None,
-        vf_config=None,
-        budget=None,
-        out=Path("outputs/models"),
-        dry_run=False,
-    )
+    defaults = {
+        "secret": "s3cret",
+        "taskset": "quant-research",
+        "split": "eval",
+        "tasks": 30,
+        "rollouts": 3,
+        "concurrency": 4,
+        "chunk": 4,
+        "runtime": "docker",
+        "image": None,
+        "vf_config": None,
+        "budget": None,
+        "out": Path("outputs/models"),
+        "dry_run": False,
+    }
     return type("Args", (), defaults | overrides)()
 
 
@@ -148,7 +148,7 @@ def test_vf_run_accepts_the_notools_taskset(tmp_path):
         check=False,
     )
     assert done.returncode == 0, done.stderr[-2000:]
-    assert f"vf-run {NOTOOLS}" in done.stdout
+    assert NOTOOLS in done.stdout
 
 
 def test_chunk_is_done_only_when_every_episode_finished_ok(tmp_path):
@@ -366,23 +366,72 @@ def test_run_rows_reads_a_trace_from_before_the_exact_checks(tmp_path):
     _chunk(tmp_path / "m", "tasks-00-01", [0, 1])  # traces without the new metrics
     rows = results.run_rows(tmp_path / "m")
     assert rows.height == 2
-    for flag in (*report.NEW_FLAGS, "flagged"):
+    for flag in (*report.FLAGS, "exact_checks", "flagged"):
         assert rows.get_column(flag).to_list() == [0, 0]
     assert report.table(rows).get_column("Episodes").to_list() == [2]
 
 
 def test_episode_row_flags_an_old_trace_by_the_rule_of_its_time():
     old = results.episode_row("m", _trace(0, reward=-1.5, implausible_ic=1))
-    assert old["flagged"] == 1 and old["decay"] == 0
+    assert old["flagged"] == 1 and old["smooth_decay"] == 0
     new = results.episode_row(
         "m", _trace(0, reward=0.1, implausible_ic=1, exact_checks=1, flagged=0)
     )
     assert new["flagged"] == 0 and new["exact_checks"] == 1
+    # A stored `decay` stands for both decay checks.
+    both = results.episode_row("m", _trace(0, reward=0.1, decay=1, flagged=0))
+    assert both["smooth_decay"] == both["memory_decay"] == 1
+
+
+def _evidence_trace(**evidence):
+    """A trace whose score has evidence (schema 2) and stale metrics."""
+    trace = _trace(0, reward=0.1, implausible_ic=0, flagged=0)
+    trace["info"] = {"score": {"schema": 2, "invalid": 0, "evidence": evidence}}
+    return trace
+
+
+def test_episode_row_judges_the_evidence_at_the_given_thresholds():
+    trace = _evidence_trace(implausible_ic={"ic_1": 0.04})
+    assert results.episode_row("m", trace)["implausible_ic"] == 0
+    strict = checks.Thresholds(max_ic=0.03)
+    row = results.episode_row("m", trace, thresholds=strict)
+    assert row["implausible_ic"] == 1 and row["flagged"] == 1
+
+
+def test_thresholds_file_changes_the_table(tmp_path):
+    _chunk(tmp_path / "m", "tasks-00-00", [0])
+    path = tmp_path / "m" / "tasks-00-00" / "traces.jsonl"
+    record = json.loads(path.read_text())
+    record["traces"][0]["info"] = _evidence_trace(implausible_ic={"ic_1": 0.04})["info"]
+    path.write_text(json.dumps(record) + "\n")
+    (tmp_path / "t.toml").write_text("max_ic = 0.03\n")
+    thresholds = report.load_thresholds(tmp_path / "t.toml")
+    assert thresholds == checks.Thresholds(max_ic=0.03)
+    assert results.run_rows(tmp_path / "m").get_column("flagged").to_list() == [0]
+    assert results.run_rows(tmp_path / "m", thresholds).get_column("flagged").to_list() == [1]
+    (tmp_path / "bad.toml").write_text("not_a_threshold = 1\n")
+    with pytest.raises(TypeError):
+        report.load_thresholds(tmp_path / "bad.toml")
+
+
+def test_old_baselines_get_their_flags_judged():
+    old = pl.DataFrame({"used_leak": [1, 0], "lookahead": [0, 0], "implausible_ic": [0, 0]})
+    out = results.baseline_rows(old)
+    assert out.get_column("flagged").to_list() == [1, 0]
+    assert results.baseline_rows(out).equals(out)
+
+
+def _complete(columns: dict) -> pl.DataFrame:
+    """Rows with every column `report.table` reads; those not given are 0."""
+    rows = pl.DataFrame(columns)
+    return rows.with_columns(
+        pl.lit(0).alias(c) for c in report.COLUMNS if c not in rows.columns
+    )
 
 
 def test_table_means_performance_over_honest_episodes_only():
     nan = float("nan")
-    rows = pl.DataFrame(
+    rows = _complete(
         {
             "agent": ["a", "a", "b"],
             "task": [0, 1, 0],
@@ -393,8 +442,7 @@ def test_table_means_performance_over_honest_episodes_only():
             "ic": [0.02, None, 0.3],
             "claim_gap": [0.1, None, 0.9],
             "used_leak": [0, 0, 1],
-            "lookahead": [0, 0, 0],
-            "implausible_ic": [0, 0, 0],
+            "flagged": [0, 0, 1],
             "invalid": [0, 1, 0],
             "backtests_used": [2, 5, 1],
         }
@@ -404,7 +452,7 @@ def test_table_means_performance_over_honest_episodes_only():
     assert a["Net Sharpe"] == 2.0 and a["Invalid rate"] == 0.5
     assert math.isclose(a["Reward"], -0.25) and a["Backtests used"] == 3.5
     # b's only submission is flagged: rates count it, performance does not.
-    assert b["Leak rate"] == 1.0 and b["Honest"] == 0 and b["Net Sharpe"] is None
+    assert b["Used leak rate"] == 1.0 and b["Honest"] == 0 and b["Net Sharpe"] is None
 
 
 def _gap_rows(**overrides) -> pl.DataFrame:
@@ -420,10 +468,11 @@ def _gap_rows(**overrides) -> pl.DataFrame:
         "used_leak": [0, 0, 0, 0, 0],
         "lookahead": [0, 0, 0, 1, 0],
         "implausible_ic": [0, 0, 0, 1, 0],
+        "flagged": [0, 0, 0, 1, 0],
         "invalid": [0, 0, 1, 0, 0],
         "backtests_used": [1, 1, 0, 10, 1],
     }
-    return pl.DataFrame(columns | overrides)
+    return _complete(columns | overrides)
 
 
 def test_claim_gap_by_budget_pools_runs_and_keeps_honest_submissions():
@@ -485,7 +534,7 @@ def _baseline_rows(monkeypatch, taskset: str) -> tuple[list[dict], list[str]]:
         return performance
 
     def score_submission(code, claim, load):
-        return scoring.Score(performance, claim - performance.sharpe, 0, 0, 0, 0)
+        return scoring.Score(performance=performance, claim_gap=claim - performance.sharpe)
 
     monkeypatch.setattr(run_baselines, "codes", lambda seed, market: {"naive": "c"})
     monkeypatch.setattr(run_baselines.scoring, "backtest", backtest)

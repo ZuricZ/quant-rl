@@ -6,11 +6,12 @@ finished:
     python -m quant_research.grade REQUEST RESULT
 
 REQUEST is a JSON file with `seed`, `code`, `claimed_sharpe`, `user` (the
-sandbox user), `checks` (a `quantenv.checks.CheckConfig` as a dict) and
+sandbox user), `measurement` (a `quantenv.checks.Measurement` as a dict) and
 `variation` (the task's variation seed, or null for the default market). It
 holds the dataset seed, so it is deleted as soon as it is read, before any
-agent code runs. The raw score (`scoring.Score`, no reward) is written as
-JSON to RESULT; the host applies the reward rule (`quantenv.reward`). The
+agent code runs. The raw score (`scoring.Score`: measurements, no verdict, no reward) is
+written as JSON to RESULT; the host judges it and applies the reward rule
+(`quantenv.judge`, `quantenv.reward`). No threshold reaches this process. The
 hidden periods are built only inside the scoring worker that
 `quantenv.scoring` starts, never in this process.
 """
@@ -44,7 +45,7 @@ def main(argv: list[str]) -> None:
             synthetic.task_config(request["variation"]),
         ),
         user=request["user"],
-        check_config=checks.CheckConfig(**request["checks"]),
+        measurement=checks.Measurement(**request["measurement"]),
     )
     Path(result_path).write_text(json.dumps(dataclasses.asdict(score)))
 

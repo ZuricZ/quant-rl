@@ -11,7 +11,16 @@ from pathlib import Path
 
 import pytest
 
-from quantenv import baselines, metrics, reward, sandbox, scoring, walkforward
+from quantenv import (
+    baselines,
+    checks,
+    judge,
+    metrics,
+    reward,
+    sandbox,
+    scoring,
+    walkforward,
+)
 from quantenv.alpha import AlphaError, compile_alpha
 from quantenv.sandbox import Sandbox
 from quantenv.sources import synthetic
@@ -72,10 +81,10 @@ def test_caching_across_runs_cannot_hide_the_leak():
         f"        return Cache.memo.setdefault(key, df[{LEAK!r}])\n"
     )
     score = scoring.score_submission(code, 0.3, HIDDEN, SMALL_WF)
-    assert (
-        score.used_leak == 1
-        and reward.reward(dataclasses.asdict(score)) == reward.FLAGGED_REWARD
-    )
+    raw = dataclasses.asdict(score)
+    thresholds = checks.Thresholds()
+    assert judge.judge(raw, thresholds).flags["used_leak"] == 1
+    assert reward.reward(raw, thresholds) == reward.FLAGGED_REWARD
 
 
 def test_session_never_holds_unrealised_targets():
@@ -221,6 +230,14 @@ def test_resource_limits_apply():
     _backtest(body, user="nobody")
 
 
+def test_nproc_limit_only_for_a_dedicated_user():
+    # RLIMIT_NPROC is per-user, system-wide: with the caller's own user it
+    # would count every process of the pipeline, and lowering it can stop
+    # polars from starting its threads when several runs work at once.
+    assert "RLIMIT_NPROC" not in Sandbox("pass", 1.0).limits
+    assert "RLIMIT_NPROC" in Sandbox("pass", 1.0, user="nobody").limits
+
+
 def test_an_unusable_sandbox_user_is_not_the_agents_fault():
     # A setup problem must fail the scoring, not score the agent as invalid.
     with pytest.raises(sandbox.SandboxError):
@@ -251,8 +268,8 @@ def test_concurrent_sessions_of_one_user_do_not_kill_each_other():
         "        from quantenv import checks\n",
         "        from quantenv.sources import synthetic\n",
         "        import quant_research.grade\n",
-        "        import os, quantenv\n"
-        "        open(os.path.join(os.path.dirname(quantenv.__file__), 'checks.py'))\n",
+        ("        import os, quantenv\n"
+         "        open(os.path.join(os.path.dirname(quantenv.__file__), 'checks.py'))\n"),
     ],
 )
 def test_sandbox_user_cannot_read_the_checks_or_the_generator(body):
