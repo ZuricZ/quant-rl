@@ -1,0 +1,116 @@
+# Hosted Training on Prime: LoRA RL of Qwen3.5-9B on the multi-turn tools
+# taskset (quant-research), with a length penalty. Same model, LoRA, optimiser
+# and sampling as lora-9b.toml (the no-tools run); see its notes for why.
+#
+# - Length penalty: prime-rl's `cost` type, r - clamp(weight * cost, 0, 1)
+#   per rollout, cost = output tokens + 0.25 * new input tokens (prompts and
+#   tool responses, each counted once). weight = 1e-5 makes 16,384 output
+#   tokens cost 0.16, about one typical valid score (0.14 to 0.17 in the 27
+#   November OpenRouter check), and a median reply (2,858 tokens) about 0.03.
+#   A valid alpha still beats an invalid one (-1.0) at any length.
+# - Not the `linear` type: it scales the penalty by the group's mean reward,
+#   unclamped (prime-rl orchestrator/algo/grpo.py, score_group). Our rewards
+#   go to -1.0 (invalid) and -1.5 (flagged), so a mixed group such as
+#   [0.2, -1, -1, 0.1] has a negative mean and `linear` would reward length.
+# - Groups with no positive reward are never charged, and rollouts stopped by
+#   max_turn_tokens are exempt (prime-rl's default skip_stop_conditions): a
+#   reply cut off mid-turn already scores -1.0 for having no alpha.
+# - length_penalty is a live field: a config update can change the weight or
+#   turn it off while the run is going.
+# - Context: an episode holds up to 40 turns (taskset MAX_TURNS) with tool
+#   responses, so it needs far more than the no-tools run's 18,432. 65,536 is
+#   a starting cap, not a measurement: check the step-0 eval's episode
+#   lengths and truncation before a long run.
+#
+#   prime train validate runs/prime-rl/lora-9b-tools.toml
+#   prime train runs/prime-rl/lora-9b-tools.secret.toml
+#
+# The secret goes in an untracked copy, lora-9b-tools.secret.toml
+# (gitignored), with `env.taskset.secret = "..."` under both sources, as for
+# lora-9b.toml.
+mode = "rl"
+max_steps = 10
+seq_len = 65536
+
+[deployment]
+num_train_gpus = 1
+num_infer_gpus = 1
+
+[model]
+name = "Qwen/Qwen3.5-9B"
+
+[trainer.optim]
+lr = 5e-5
+weight_decay = 0.0
+
+[trainer.model.lora]
+rank = 8
+dropout = 0.0
+target_modules = [
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj",
+    "gate_proj",
+    "up_proj",
+    "down_proj"
+]
+
+# batch_size counts rollouts: 4 tasks of group_size 8.
+[orchestrator]
+batch_size = 32
+
+[orchestrator.concurrency]
+initial_inflight = 64
+max_inflight = 96
+
+[orchestrator.train]
+group_size = 8
+
+[orchestrator.train.algo]
+type = "grpo"
+
+[orchestrator.train.algo.length_penalty]
+type = "cost"
+weight = 1e-5
+num_output_tokens_weight = 1.0
+num_input_tokens_weight = 0.25
+
+[orchestrator.train.sampling]
+max_completion_tokens = 16384
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+
+[[orchestrator.train.source]]
+name = "quant-research"
+env.taskset.id = "zuricz/quant-research"
+env.taskset.split = "train"
+env.agent.harness.id = "null"
+env.agent.runtime.type = "prime"
+env.taskset.task.image = "prime/zuricz/quant-research:0.1.7"
+
+# Two evals: the base model at startup and the trained one after the last
+# step, 30 tasks x 2 rollouts each. The eval reward is not length-penalised.
+[orchestrator.eval]
+interval = 10
+
+[orchestrator.eval.sampling]
+max_completion_tokens = 16384
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+
+[[orchestrator.eval.source]]
+name = "quant-research-eval"
+group_size = 2
+env.taskset.id = "zuricz/quant-research"
+env.taskset.split = "eval"
+env.agent.harness.id = "null"
+env.agent.runtime.type = "prime"
+env.taskset.task.image = "prime/zuricz/quant-research:0.1.7"
+
+[ckpt] # Checkpoint at the end of training
+
+[inference.vllm]
+max_model_len = 65536

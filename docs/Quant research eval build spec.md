@@ -556,6 +556,12 @@ One plot: claim gap against backtests used. In practice the model uses its whole
    - No change to what any check computes, to grading time, to a verdict or to a reward: `tests/data/verdicts.json` pins the flags and the Sharpe and IC of a golden set of 30 alphas (the honest alphas, every exploit family at shares 2% and 20%, the baselines, two seeds), made with the code before this change and still passing after it.
    - Version stays 0.1.16 and task image `quant-research:0.1.7`, both unpushed.
 
+35. **Tools-taskset training charges for length, with prime-rl's `cost` penalty.** Decided 4 December 2026, for the first tools run (`runs/prime-rl/lora-9b-tools.toml`).
+   - Why: the only pressure on length was the cliff at the token limit (a cut-off reply has no alpha and scores −1.0), so a 15,000-token reply and a 3,000-token one with the same alpha got the same reward. Day 9's Qwen3.5-9B spent most of its cut-off replies re-verifying rules it had already applied, and a 40-turn episode has more room to do that.
+   - prime-rl's GRPO subtracts the penalty from each reward before the group baseline (`[orchestrator.train.algo.length_penalty]`, read in its source on 4 December 2026). Its `linear` type is `mean(group rewards) × (length / group max)`, unclamped, and is meant for rewards in [0, 1]. Ours go to −1.0 and −1.5, so in a mixed group such as [0.2, −1, −1, 0.1] the mean is negative and `linear` would reward length. The `cost` type does not depend on the group: `r − clamp(λ · C, 0, 1)` with `C` = output tokens + 0.25 × new input tokens (prompts and tool responses, each once).
+   - λ = 1e-5: 16,384 output tokens cost 0.16, about one typical valid score (0.14 to 0.17 in the 27 November OpenRouter check), and a median reply (2,858 tokens) about 0.03. A valid alpha still beats an invalid one at any length. Groups with no positive reward are not charged, and rollouts stopped by `max_turn_tokens` are exempt (prime-rl's default), since they already score −1.0.
+   - The penalty lives in the training config, not in `reward.reward`: evals and `results/` stay unpenalised and comparable with earlier runs. It is prime-rl's one live algorithm field, so λ can change during a run. The no-tools run (`lora-9b.toml`) has none.
+
 ## Open decisions
 
 1. ~~**Truncation cut points.**~~ Settled by Decision 7.
