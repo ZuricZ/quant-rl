@@ -32,10 +32,11 @@ packages = ["quantenv", "environments/quant_research", "environments/quant_resea
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # One worker per core. The sandbox tests share their user through a lock.
-# Slow and golden tests are skipped. CI runs the slow ones (`-m "not golden"`);
-# `-m golden` regrades the golden set, which nothing runs unless asked.
-addopts = '-n auto -m "not slow and not golden"'
+# Slow, golden and e2e tests are skipped. CI runs the slow ones
+# (`-m "not golden and not e2e"`); golden and e2e run only when asked.
+addopts = '-n auto -m "not slow and not golden and not e2e"'
 markers = [
     "slow: runs agent code, a subprocess or a build; skipped by default",
     "golden: regrades the golden set of alphas; run only with -m golden, never in CI",
+    "e2e: starts run_models.py in a subprocess; run only with -m e2e, never in CI",
 ]
