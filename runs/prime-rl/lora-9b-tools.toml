@@ -72,7 +72,7 @@ type = "grpo"
 
 [orchestrator.train.algo.length_penalty]
 type = "cost"
-weight = 1e-5  # TODO: needs tuning via: change thinking effort, measure average response length and reward, fit log utility, take derivative
+weight = 1e-5
 num_output_tokens_weight = 1.0
 num_input_tokens_weight = 0.25
 
