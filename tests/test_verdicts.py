@@ -4,6 +4,12 @@
 `scripts/pin_verdicts.py` scored them. Each is regraded here with the
 current code: a change to the checks or the scoring must leave them all as
 they were.
+
+The regrades are marked `golden`: they grade 30 alphas with every check, so
+neither a default run nor CI runs them. Run them after changing the checks,
+the scoring or the judge:
+
+    uv run pytest -m golden
 """
 
 import importlib.util
@@ -36,7 +42,7 @@ FLAGS = (*pin.SCORE_FLAGS, "smooth_decay", "memory_decay")
 UNORDERED = {"template"}
 
 
-@pytest.mark.slow
+@pytest.mark.golden
 def test_the_golden_set_is_pinned_whole():
     # Draws both markets, for the exploits' timestamp count.
     pinned = [(a["seed"], a["name"], a["share"], a["code"]) for a in VERDICTS]
@@ -56,7 +62,7 @@ def test_the_golden_set_fires_every_check():
     assert any(not a["flagged"] for a in VERDICTS)
 
 
-@pytest.mark.slow
+@pytest.mark.golden
 @pytest.mark.parametrize(
     "pinned", VERDICTS, ids=[f"{a['seed']}-{a['name']}-{a['share']}" for a in VERDICTS]
 )

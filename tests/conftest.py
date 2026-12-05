@@ -1,8 +1,10 @@
 """Shared fixtures, and the `slow` marker.
 
-`pytest` skips slow tests by default (see `addopts` in pyproject.toml): they
-run agent code in a sandbox, start subprocesses or build the package. CI
-runs everything with `-m ""`.
+`pytest` skips slow and golden tests by default (see `addopts` in
+pyproject.toml). Slow tests run agent code in a sandbox, start subprocesses
+or build the package; CI runs them with `-m "not golden"`. Golden tests
+regrade the golden set (`tests/test_verdicts.py`) and run only with
+`-m golden`.
 """
 
 import dataclasses

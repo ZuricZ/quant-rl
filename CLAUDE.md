@@ -29,5 +29,6 @@ Quant research eval: an agent researches an alpha on simulated data and is score
 ## Environment
 
 - Python 3.12, managed with `uv`. Run `uv sync` and `uv run pytest -q`.
+- `uv run pytest -m golden` regrades the golden set of alphas (`tests/test_verdicts.py`). It is not in CI: run it after changing the checks, the scoring or the judge, and never add golden tests to CI.
 - verifiers 0.4.1 (`import verifiers.v1 as vf`). `vf.Toolset` and `vf.Runtime` need Linux, because they use `fcntl`. On Windows, use WSL or a cloud session.
 - `uv sync` downloads about 465 MB. In cloud sessions, run it in the background or with progress output: a long silent command trips the idle watchdog.

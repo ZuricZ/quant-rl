@@ -3,7 +3,8 @@
 Scores a fixed golden set with `scoring.score_submission`, every check
 included, and writes each alpha's flags, Sharpe and IC to `--out`, so that
 `tests/test_verdicts.py` can regrade the same code and assert that a change
-to the checks or the scoring left every verdict as it was.
+to the checks or the scoring left every verdict as it was
+(`uv run pytest -m golden`; neither a default run nor CI runs it).
 
 The golden set, on each seed of `SEEDS`, on markets of `CONFIG` (that of
 `tests/test_exploits.py`, with a leaky column planted so that column
