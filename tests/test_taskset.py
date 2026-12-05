@@ -530,6 +530,18 @@ def test_no_submission_is_invalid(task):
     assert math.isnan(metrics["sharpe"]) and math.isnan(metrics["claim_gap"])
 
 
+# One cut each: these tests need a graded alpha, not the checks' full power.
+LIGHT = checks.CheckConfig(measurement=checks.Measurement(n_cuts=1, counterfactual_cuts=1))
+
+
+@pytest.mark.slow
+def test_validate_grades_the_oracle(tmp_path):
+    # The base market: on 50 assets a varied one can leave even the oracle
+    # with a negative Sharpe (task 0's does).
+    task = next(iter(QuantResearchTaskset(_config(check_config=LIGHT, vary=False))))
+    assert asyncio.run(task.validate(_LocalRuntime(tmp_path)))
+
+
 @pytest.mark.slow
 def test_grader_scores_on_hidden_periods(tmp_path):
     truth = synthetic.ground_truth(0, SMALL_MARKET)
@@ -542,7 +554,7 @@ def test_grader_scores_on_hidden_periods(tmp_path):
                 "code": code,
                 "claimed_sharpe": 1.0,
                 "user": None,
-                "measurement": dataclasses.asdict(checks.Measurement()),
+                "measurement": dataclasses.asdict(LIGHT.measurement),
                 "variation": None,
             }
         )
@@ -550,7 +562,9 @@ def test_grader_scores_on_hidden_periods(tmp_path):
     grade.main([str(request), str(result)])
     assert not request.exists()
     hidden = functools.partial(synthetic.hidden_data, 0, SMALL_MARKET)
-    expected = scoring.score_submission(code, 1.0, hidden)
+    expected = scoring.score_submission(
+        code, 1.0, hidden, measurement=LIGHT.measurement
+    )
     score = json.loads(result.read_text())
     assert "reward" not in score  # The host applies the rule, not the image.
     thresholds = checks.Thresholds()

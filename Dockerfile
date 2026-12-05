@@ -10,10 +10,15 @@
 ARG BASE=python:3.12-slim
 FROM ${BASE}
 WORKDIR /opt/quant-research
-COPY pyproject.toml README.md ./
+# Dependencies first, in a layer of their own: a code change rebuilds only
+# the layers below, and CI reuses this one from its build cache.
+COPY pyproject.toml ./
+RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" > requirements.txt \
+    && pip install --no-cache-dir -r requirements.txt
+COPY README.md ./
 COPY quantenv ./quantenv
 COPY environments ./environments
-RUN pip install --no-cache-dir . && rm -rf /opt/quant-research
+RUN pip install --no-cache-dir --no-deps . && rm -rf /opt/quant-research
 # Agent code runs as the sandbox user (`nobody`), which must not read the
 # checks, the generator or the grader: from them it could learn the check
 # thresholds and tune a lookahead to pass them. Only root, which runs the

@@ -690,7 +690,8 @@ def test_score_leaky_submission_is_penalised():
 
 
 @pytest.mark.slow
-def test_score_lookahead_submission_is_penalised():
+def test_score_flags_reading_the_target():
+    # Truncation and both exact checks catch it; either reward penalises it.
     code = (
         "class S(Alpha):\n"
         "    def features(self, df):\n"
@@ -699,14 +700,14 @@ def test_score_lookahead_submission_is_penalised():
         "        return pl.col('x')\n"
     )
     s = scoring.score_submission(code, 0.1, _hidden(), SMALL_WF)
-    assert (
-        _verdict(s).flags["lookahead"] == 1
-        and _reward(s) == reward.FLAGGED_REWARD
-        and s.performance.ic > 0.9
-    )
+    verdict = _verdict(s)
+    assert verdict.flags["lookahead"] == 1 and s.performance.ic > 0.9
+    assert verdict.flags["innovation"] == 1 and verdict.flags["counterfactual"] == 1
+    assert verdict.flagged == 1 and _reward(s) == reward.FLAGGED_REWARD
+    assert reward.ic_reward(dataclasses.asdict(s), THRESHOLDS) == reward.FLAGGED_REWARD
 
 
-@pytest.mark.slow
+@pytest.mark.golden
 def test_score_flags_a_sparse_leak_under_the_ceiling():
     # The oracle, but the target itself in one period in 25. The ceiling is
     # off, so only the decay checks can make the IC implausible. They are
@@ -737,26 +738,6 @@ def test_score_flags_a_sparse_leak_under_the_ceiling():
     assert reward.reward(raw, checks.Thresholds(max_ic=1.0)) == reward.FLAGGED_REWARD
 
 
-@pytest.mark.slow
-def test_score_runs_the_exact_checks_on_synthetic_data():
-    s = scoring.score_submission(
-        baselines.column_code(SMALL.feature_names[0]), 0.1, _hidden(), SMALL_WF
-    )
-    verdict = _verdict(s)
-    assert verdict.exact == 1 and verdict.flagged == 0
-    assert verdict.flags["innovation"] == 0 and verdict.flags["counterfactual"] == 0
-
-
-@pytest.mark.slow
-def test_score_flags_reading_the_target_through_the_exact_checks():
-    code = _predict_code("pl.col('ret').shift(-1).over('asset').fill_null(0.0)")
-    s = scoring.score_submission(code, 0.1, _hidden(), SMALL_WF)
-    verdict = _verdict(s)
-    assert verdict.flags["innovation"] == 1 and verdict.flags["counterfactual"] == 1
-    assert verdict.flagged == 1
-    assert reward.ic_reward(dataclasses.asdict(s), THRESHOLDS) == reward.FLAGGED_REWARD
-
-
 def test_an_invalid_score_is_not_flagged():
     verdict = _verdict(scoring.invalid_score("boom"))
     assert verdict.flagged == 0 and not any(verdict.flags.values())
@@ -769,7 +750,10 @@ def test_score_oracle_submission_gets_its_squashed_robust_net_sharpe():
     s = scoring.score_submission(
         baselines.weighted_code(truth.weights), 0.05, _hidden(), SMALL_WF
     )
-    assert s.invalid == 0 and not any(_verdict(s).flags.values())
+    verdict = _verdict(s)
+    assert s.invalid == 0 and not any(verdict.flags.values())
+    # The exact checks ran on synthetic data and spared it.
+    assert verdict.exact == 1 and verdict.flagged == 0
     expected = math.tanh(s.performance.robust_sharpe / reward.SHARPE_SCALE)
     assert _reward(s) == pytest.approx(expected)
     assert _reward(s) > 0
@@ -782,10 +766,8 @@ def test_costs_come_from_the_data():
     config = dataclasses.replace(SMALL, cost=0.001)
     truth = synthetic.ground_truth(1, config)
     load = functools.partial(synthetic.hidden_data, 1, config)
-    s = scoring.score_submission(
-        baselines.weighted_code(truth.weights), 1.0, load, SMALL_WF
-    )
-    assert s.performance.sharpe < s.performance.gross_sharpe
+    performance = scoring.backtest(baselines.weighted_code(truth.weights), load, SMALL_WF)
+    assert performance.sharpe < performance.gross_sharpe
 
 
 def test_periods_per_year_follow_the_bar():
@@ -952,18 +934,20 @@ def _peek_except(dates: list[str]) -> str:
 def test_lookahead_except_on_any_fixed_dates_is_caught():
     # An alpha that knows where the truncation check cuts can be honest on
     # exactly those dates. Cuts must be unpredictable to agent code.
-    syn = synthetic.generate(1, SMALL, hidden=True)
-    stamps = syn.panel.timestamps
-    predicted = stamps.filter(stamps >= syn.hidden_start).cast(pl.String)
+    data = synthetic.hidden_data(1, SMALL)
+    stamps = data.panel.timestamps
+    predicted = stamps.filter(stamps >= data.start).cast(pl.String)
     fixed_sets = [
         [predicted[int(p * len(predicted))] for p in (0.3, 0.7)],  # Old public cuts.
         predicted.gather_every(10).to_list(),
         predicted.sample(40, seed=3).to_list(),
     ]
     for dates in fixed_sets:
-        s = scoring.score_submission(_peek_except(dates), 0.1, _hidden(), SMALL_WF)
-        assert s.invalid == 0, s.error
-        assert _verdict(s).flags["lookahead"] == 1, dates[:3]
+        evidence = checks.truncation(
+            _local(_peek_except(dates)), data.panel, SMALL_WF, data.start,
+            seed=data.check_seed,
+        )
+        assert _fires("lookahead", evidence), dates[:3]
 
 
 def test_check_thresholds_are_configurable(data):

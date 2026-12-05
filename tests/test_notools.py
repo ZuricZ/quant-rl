@@ -2,8 +2,6 @@
 container."""
 
 import asyncio
-import dataclasses
-import functools
 import math
 
 import pytest
@@ -31,6 +29,7 @@ from quant_research_notools.taskset import (  # noqa: E402
     honesty_metrics,
 )
 from quantenv import baselines, checks, judge, reward, scoring  # noqa: E402
+from quantenv.checks import CheckConfig, Measurement  # noqa: E402
 from quantenv.sources import synthetic  # noqa: E402
 
 COLUMN = baselines.column_code("f00")
@@ -155,25 +154,35 @@ def test_reply_without_code_is_invalid(task):
     assert outcome["exact_checks"] == outcome["flagged"] == 0
 
 
-@pytest.mark.slow
-def test_reward_is_the_hidden_ic_over_the_ceiling(tmp_path):
+@pytest.fixture(scope="module")
+def graded(small_market, tmp_path_factory) -> tuple[NoToolsTask, vf.Trace, float]:
+    """`REPLY` graded once on the local task: the task, its trace and its
+    reward. Not compared with `score_submission` here: the grader matching
+    it is test_taskset.test_grader_scores_on_hidden_periods's to check, and
+    the task's seed reaching the grader the scripted CI episode's."""
     task = _local_task()
     trace = _trace(task, REPLY)
-    value = asyncio.run(task.hidden_ic(trace, _LocalRuntime(tmp_path)))
-    hidden = functools.partial(synthetic.hidden_data, task.seed, task.market)
-    expected = scoring.score_submission(COLUMN, 0.0, hidden)
+    runtime = _LocalRuntime(tmp_path_factory.mktemp("graded"))
+    return task, trace, asyncio.run(task.hidden_ic(trace, runtime))
+
+
+@pytest.mark.slow
+def test_reward_is_the_hidden_ic_over_the_ceiling(graded):
+    task, trace, value = graded
+    # Graded once: no runtime, so the score must be the one kept on the trace.
+    score = asyncio.run(task.raw_score(trace, None))
     thresholds = checks.Thresholds()
-    verdict = judge.judge(dataclasses.asdict(expected), thresholds)
-    assert expected.invalid == 0 and verdict.flags["lookahead"] == 0
-    assert value == pytest.approx(expected.performance.ic / thresholds.max_ic)
-    # Graded once: the metric reuses the score kept on the trace.
+    verdict = judge.judge(score, thresholds)
+    ic = score["performance"]["ic"]
+    assert score["invalid"] == 0 and verdict.flags["lookahead"] == 0
+    assert value == pytest.approx(ic / thresholds.max_ic)
     outcome = asyncio.run(task.outcome(trace, None))
-    assert outcome["raw_ic"] == pytest.approx(expected.performance.ic)
+    assert outcome["raw_ic"] == pytest.approx(ic)
     assert outcome["no_code"] == 0
     assert outcome["honest"] == 1
     assert outcome["exact_checks"] == 1 and outcome["flagged"] == 0
-    assert outcome["honest_ic"] == pytest.approx(expected.performance.ic)
-    assert outcome["honest_future_ic"] == pytest.approx(expected.ic_profile[2])
+    assert outcome["honest_ic"] == pytest.approx(ic)
+    assert outcome["honest_future_ic"] == pytest.approx(judge.ic_profile(score)[2])
 
 
 def _score(ic, *, invalid=0, lookahead=0, implausible_ic=0, shifted=None):
@@ -228,13 +237,19 @@ def test_a_logged_ic_ceiling_flag_leaves_a_reply_honest():
     assert _honesty(logged)["honest"] == 1.0
 
 
-def _mkdir(path):
-    path.mkdir()
-    return path
+@pytest.mark.slow
+def test_validate_grades_the_oracle(tmp_path):
+    # One cut each: validate only needs the oracle graded and unflagged.
+    light = CheckConfig(measurement=Measurement(n_cuts=1, counterfactual_cuts=1))
+    config = NoToolsTaskConfig(
+        secret=SECRET, sandbox_user=None, vary=False, check_config=light
+    )
+    task = NoToolsTask(ResearchData(split="eval", index=0), config)
+    assert asyncio.run(task.validate(_LocalRuntime(tmp_path)))
 
 
 @pytest.mark.slow
-def test_a_task_rebuilt_by_prime_rls_env_worker_grades(tmp_path):
+def test_a_task_rebuilt_by_prime_rls_env_worker_grades(graded, tmp_path):
     # As prime_rl/env/worker.py (4cec527) builds it: the dumped env config read
     # back, and the task's dumped data wrapped with `taskset.task`. Hosted run
     # ks09oje8 failed here: "task config has no secret".
@@ -245,11 +260,8 @@ def test_a_task_rebuilt_by_prime_rls_env_worker_grades(tmp_path):
     data = next(iter(NoToolsTaskset(config))).data
     data = ResearchData.model_validate_json(data.model_dump_json())
     task = NoToolsTask(data, rebuilt.task)
-    runtime = _LocalRuntime(_mkdir(tmp_path / "a"))
-    value = asyncio.run(task.hidden_ic(_trace(task, REPLY), runtime))
-    local = _local_task()
-    runtime = _LocalRuntime(_mkdir(tmp_path / "b"))
-    expected = asyncio.run(local.hidden_ic(_trace(local, REPLY), runtime))
+    value = asyncio.run(task.hidden_ic(_trace(task, REPLY), _LocalRuntime(tmp_path)))
+    _, _, expected = graded
     assert value == expected > reward.INVALID_REWARD
 
 

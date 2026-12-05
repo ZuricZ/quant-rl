@@ -136,10 +136,12 @@ def test_sandbox_user_leaves_nothing_behind():
     _backtest(body, user="nobody")
     assert not os.path.exists(marker)
     nobody = pwd.getpwnam("nobody").pw_uid
-    deadline = time.monotonic() + 2.0
-    while _live_processes(nobody) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not _live_processes(nobody)
+    # Holding the user's lock keeps other workers' sessions out while looking.
+    with sandbox._exclusive("nobody"):
+        deadline = time.monotonic() + 2.0
+        while _live_processes(nobody) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not _live_processes(nobody)
 
 
 def _live_processes(uid: int) -> list[str]:

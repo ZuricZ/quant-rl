@@ -8,6 +8,7 @@ import math
 import numpy as np
 import polars as pl
 import pytest
+from conftest import SMALL_MARKET
 
 from quantenv import analysis, scoring
 from quantenv.alpha import AlphaError
@@ -214,7 +215,7 @@ def test_intraday_timestamps_and_other_names():
 
 @pytest.mark.slow
 def test_scoring_runs_features_in_a_worker():
-    load = functools.partial(synthetic.visible_data, 0, synthetic.DEFAULT_CONFIG)
+    load = functools.partial(synthetic.visible_data, 0, SMALL_MARKET)
     code = (
         "class A(Alpha):\n"
         "    def features(self, df):\n"
