@@ -210,7 +210,10 @@ container runtime. verifiers needs Linux; on Windows use WSL.
 
 ```bash
 uv sync
-uv run pytest -q
+uv run pytest -q                              # fast tests
+uv run pytest -q -m "not golden and not e2e"  # also the slow ones, as CI runs
+uv run pytest -q -m golden  # regrade the golden set: after changing the checks, scoring or judge
+uv run pytest -q -m e2e     # run_models.py dry runs: after changing it or the model registry
 
 # Scripted baselines on 5 eval tasks; no model or container needed.
 uv run python scripts/run_baselines.py --secret my-secret --tasks 5
