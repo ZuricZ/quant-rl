@@ -1,0 +1,46 @@
+# prime-rl eval of Qwen3.5-9B on the tools taskset, served by OpenRouter:
+# the base model's score and episode lengths before the tools training run
+# (lora-9b-tools.toml), on the same tasks, rollouts and sampling as that
+# run's step-0 eval. Tool calls and grading run in Prime sandboxes on the
+# task image. No length penalty: evals are never penalised.
+#
+# From a prime-rl checkout (~/src/prime-rl), with the secret on the command
+# line so it stays out of the repository:
+#
+#   OPENROUTER_API_KEY=$(cat ~/.secrets/openrouter) uv run eval \
+#       @ <this file> --env.taskset.secret "$SECRET"
+#
+# The episode lengths answer lora-9b-tools.toml's open question: whether
+# 65,536 tokens of context hold a 40-turn episode.
+model = "qwen/qwen3.5-9b"
+group_size = 2
+
+[client]
+base_url = "https://openrouter.ai/api/v1"
+api_key_var = "OPENROUTER_API_KEY"
+
+# 60 episodes; more in flight hits OpenRouter's rate limits (results/day12).
+[concurrency]
+min_inflight = 16
+max_inflight = 16
+
+[select]
+limit = 30
+
+# As lora-9b-tools.toml's eval, plus OpenRouter's routing: thinking on, bf16
+# providers only, no flex tier (runs/openrouter/think-9b.toml).
+[sampling]
+max_completion_tokens = 16384
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+reasoning = { enabled = true }
+provider = { quantizations = ["bf16"], ignore = ["deepinfra/bf16/flex"] }
+
+[[source]]
+name = "quant-research-eval"
+env.taskset.id = "zuricz/quant-research"
+env.taskset.split = "eval"
+env.agent.harness.id = "null"
+env.agent.runtime.type = "prime"
+env.taskset.task.image = "prime/zuricz/quant-research:0.1.7"
