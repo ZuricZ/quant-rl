@@ -37,6 +37,6 @@ testpaths = ["tests"]
 addopts = '-n auto -m "not slow and not golden and not e2e"'
 markers = [
     "slow: runs agent code, a subprocess or a build; skipped by default",
-    "golden: regrades the golden set of alphas; run only with -m golden, never in CI",
+    "golden: long regrades (the golden set, check power on large markets); run only with -m golden, never in CI",
     "e2e: starts run_models.py in a subprocess; run only with -m e2e, never in CI",
 ]

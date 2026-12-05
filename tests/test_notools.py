@@ -157,8 +157,9 @@ def test_reply_without_code_is_invalid(task):
 @pytest.fixture(scope="module")
 def graded(small_market, tmp_path_factory) -> tuple[NoToolsTask, vf.Trace, float]:
     """`REPLY` graded once on the local task: the task, its trace and its
-    reward. The grader matching `score_submission` is
-    test_taskset.test_grader_scores_on_hidden_periods's to check."""
+    reward. Not compared with `score_submission` here: the grader matching
+    it is test_taskset.test_grader_scores_on_hidden_periods's to check, and
+    the task's seed reaching the grader the scripted CI episode's."""
     task = _local_task()
     trace = _trace(task, REPLY)
     runtime = _LocalRuntime(tmp_path_factory.mktemp("graded"))

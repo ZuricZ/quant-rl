@@ -12,9 +12,10 @@ FROM ${BASE}
 WORKDIR /opt/quant-research
 # Dependencies first, in a layer of their own: a code change rebuilds only
 # the layers below, and CI reuses this one from its build cache.
-COPY pyproject.toml README.md ./
+COPY pyproject.toml ./
 RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" > requirements.txt \
     && pip install --no-cache-dir -r requirements.txt
+COPY README.md ./
 COPY quantenv ./quantenv
 COPY environments ./environments
 RUN pip install --no-cache-dir --no-deps . && rm -rf /opt/quant-research

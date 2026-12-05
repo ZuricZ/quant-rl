@@ -2,8 +2,9 @@
 
 `pytest` skips slow, golden and e2e tests by default (see `addopts` in
 pyproject.toml). Slow tests run agent code in a sandbox, start subprocesses
-or build the package; CI runs them. Golden tests regrade the golden set
-(`tests/test_verdicts.py`) and e2e tests start `run_models.py`; they run only
+or build the package; CI runs them. Golden tests are long regrades (the golden
+set of `tests/test_verdicts.py`, check power on large markets) and e2e tests
+start `run_models.py`; they run only
 with `-m golden` or `-m e2e`, never in CI.
 """
 
