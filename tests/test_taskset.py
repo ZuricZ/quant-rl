@@ -207,7 +207,10 @@ def test_prompt_shows_a_subclass_to_copy_and_the_pinned_libraries():
     first_block = prompt.split("```python\n", 1)[1].split("```", 1)[0]
     assert "class Alpha:" not in prompt
     assert first_block.startswith("class MyAlpha(Alpha):")
-    assert "min_periods" not in prompt  # the tools taskset has `docs` instead
+    # Both tasksets list the polars notes (results/day14), and both show
+    # `.over` last, which most flagged replies of day 13 and 14 got wrong.
+    assert taskset.POLARS_NOTES in prompt
+    assert '`(pl.col("x") - pl.col("x").mean().over("timestamp"))' in prompt
     # The libraries named are the ones pinned.
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
     deps = project["project"]["dependencies"]
@@ -460,6 +463,8 @@ def test_budgets_make_research_cheap_and_backtests_scarce():
     notools = next(iter(NoToolsTaskset(NoToolsConfig(secret=SECRET)))).data.prompt
     assert "## Method" in notools
     assert "analyze" not in notools and "backtest" not in notools.lower()
+    assert taskset.POLARS_NOTES in notools
+    assert "at most 8 of its columns per call" in prompt
 
 
 def test_check_refused_after_submit():
