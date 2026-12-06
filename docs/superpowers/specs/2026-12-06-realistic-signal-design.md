@@ -183,6 +183,27 @@ future) lands at G4, and the `template` baseline at G1. The tuning script is
   structure and the state at the visible end, not the drift after it
   (builder's call).
 
+### Two named markets (owner's call, 7 December 2026)
+
+Every earlier run must stay rerunnable on the new code. The generator gets
+two presets, `CLASSIC` (today's market: every new mechanism off, bit for bit
+the same data as `main` before this change) and `REALISTIC` (the new
+defaults), named in `synthetic.MARKETS = {"classic": CLASSIC, "realistic":
+REALISTIC}`. `DEFAULT_CONFIG` is `REALISTIC`.
+
+- The task configs of both tasksets gain `market: "classic" | "realistic"`,
+  default `"realistic"`; the name travels with each task's variation seed to
+  the grader and the tool server, and results record it. Earlier runs rerun
+  with `market = "classic"`.
+- Bit for bit means the new random draws never shift the old streams: the
+  transform and life draws come after every existing draw of `_world`'s
+  metadata stream, and the drift shocks come from a separate child stream of
+  the seed (`SeedSequence.spawn` keeps the first children unchanged when it
+  spawns more), drawn only when drift is on.
+- A fingerprint of `main`'s output (panels, ground truth, a varied eval task)
+  is recorded before the first generator edit, as a test fixture; `CLASSIC`
+  must match it after every change.
+
 ### What else changes
 
 - `baselines.oracle_code`: expresses each `Transform` as polars (`.diff(k)`,

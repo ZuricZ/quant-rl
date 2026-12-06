@@ -17,9 +17,11 @@
 - Every recursion causal: the visible panel is an exact prefix of the full one (`test_visible_panel_is_a_prefix_of_the_full_one`), and `redraw` keeps every draw at or before its cut apart from the target's own shocks.
 - Every new mechanism is a `Config` field and `PLAIN` turns it off.
 - Google docstrings; `X | None`; no `from __future__ import annotations`; no `math.nan`; `uvx ruff check --select UP` clean.
-- Never add golden or e2e tests to CI; run `uv run pytest -m golden` after changing the market (Task 7).
+- Never add golden or e2e tests to CI; run `uv run pytest -m golden` after changing the market (Task 8).
 - Targets (spec, Success criteria): oracle hidden net Sharpe median 1.5 to 2.5 over the 30 eval tasks; `template` median at most a third of the oracle's; `transform_template` between them and at least twice `template`.
 - Commit as ZuricZ, on branch `sim/realistic-signal`; no Co-Authored-By lines.
+- `CLASSIC` reproduces `main`'s market bit for bit: `tests/test_markets.py` (Task 0) passes after every task. `DEFAULT_CONFIG` is `REALISTIC`; task configs default to `market = "realistic"` (spec, "Two named markets").
+- New random draws never shift existing streams: `_world`'s new draws come after all existing ones; per-period drift shocks come from a new child stream (`_streams` spawns 4 instead of 3; children 0 to 2 are unchanged), drawn only when `drift_sd > 0`.
 
 ## Review Focus
 
@@ -28,6 +30,26 @@
 3. Noise variance staying positive when drift doubles a weight (`a_j` near 2) in the "on" regime: expect a clear `ValueError` at `_world` time if the planted signal variance at twice the weights reaches 1. Test in Task 3.
 4. Intraday bars (`Config.bar` set): windows count periods, so everything works on a Datetime timestamp. Test in Task 2.
 5. Short visible periods (`SMALL_MARKET`, 1,200 periods): death and birth times and decay tau scale with `n_visible`, so every life event lands inside the visible data. Test in Task 1.
+
+---
+
+### Task 0: Fingerprint today's market
+
+**Files:**
+- Create: `scripts/fingerprint_market.py`, `tests/data/market_fingerprint.json`, `tests/test_markets.py`
+
+**Interfaces:**
+- Produces: `fingerprint(config: synthetic.Config, seeds: list[int]) -> dict[str, Any]` in `scripts/fingerprint_market.py` (also importable by the test): per seed, the SHA-256 of `generate(seed, config, hidden=True).panel.frame.write_ipc(None)` bytes, of the innovation frame, and the ground truth's pre-existing fields (`real`, `noise`, `leaky`, `planted_ic`, `weights`, `interaction`, `interaction_weight`, `ret_signal`) as JSON; plus the same for eval task variations 0, 1 and 5 (`task_config(variation_seed(i, "eval", dataset_seed(i, "fingerprint", "eval")))` on a market with `n_hidden=500` to stay fast).
+
+- [ ] **Step 1:** On this branch before any generator edit (it equals `main` there), write the script and run `uv run python scripts/fingerprint_market.py > tests/data/market_fingerprint.json` on `synthetic.DEFAULT_CONFIG` shrunk to `n_assets=50, n_visible=300, n_hidden=200`, seeds 0 to 2.
+- [ ] **Step 2:** Write `tests/test_markets.py::test_classic_market_matches_main`: `fingerprint(CLASSIC_SMALL, [0, 1, 2]) == json.load(...)`, where for now `CLASSIC_SMALL` shrinks `synthetic.DEFAULT_CONFIG`; Task 1 switches it to `synthetic.CLASSIC`.
+- [ ] **Step 3:** Run `uv run pytest tests/test_markets.py -q`. Expected: PASS.
+- [ ] **Step 4: Commit**
+
+```bash
+git add scripts/fingerprint_market.py tests/data/market_fingerprint.json tests/test_markets.py
+git commit -m "Pin today's market with a fingerprint test"
+```
 
 ---
 
@@ -44,6 +66,7 @@
   - `GroundTruth.transforms: dict[str, Transform]` and `GroundTruth.lives: dict[str, Life]`, one entry per real feature, default `{}` (all level and steady).
   - New `Config` fields and defaults: `transform_mix: tuple[tuple[str, float], ...] = (("level", 0.15), ("change", 0.30), ("deviation", 0.30), ("conditional", 0.10), ("extremes", 0.15))`, `change_windows = (5, 20, 60)`, `deviation_windows = (20, 60, 120)`, `change_persistence = (0.995, 0.999)`, `deviation_persistence = (0.98, 0.995)`, `decay_prob = 0.4`, `death_prob = 0.15`, `birth_prob = 0.15`, `decay_loss = (0.4, 0.6)` (share of strength lost within the visible period), `event_range = (0.5, 0.9)` (share of the visible period), `drift_persistence = 0.995`, `drift_sd = 0.3`.
   - `PLAIN` sets `transform_mix=(("level", 1.0),)`, `decay_prob=death_prob=birth_prob=0.0`, `drift_sd=0.0`.
+  - `CLASSIC = dataclasses.replace(Config(), transform_mix=(("level", 1.0),), decay_prob=0.0, death_prob=0.0, birth_prob=0.0, drift_sd=0.0)`, `REALISTIC = Config()`, `DEFAULT_CONFIG = REALISTIC`, `MARKETS: dict[str, Config] = {"classic": CLASSIC, "realistic": REALISTIC}`. `LEAKY` derives from `CLASSIC` (the leak machinery's tests predate the realistic market). `tests/test_markets.py` switches `CLASSIC_SMALL` to shrink `synthetic.CLASSIC`.
   - The persistence of a `change` or `deviation` feature's own component is drawn from `change_persistence` or `deviation_persistence` and overrides `_World.persistence` for it.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_generator.py`:
@@ -97,10 +120,10 @@ Expected: FAIL with `AttributeError: 'GroundTruth' object has no attribute 'tran
 
 - [ ] **Step 3: Implement** the dataclasses, the `Config` fields and `_world`'s draws. Draw from `_world`'s metadata stream after every existing draw, so existing seeds keep their roles, ICs and market. A `conditional` draw with no noise column falls back to `change`. `tau = -n_visible / log(1 - loss)` with `loss` from `decay_loss`. Decay, death and birth are exclusive: one uniform draw against the three probabilities.
 
-- [ ] **Step 4: Run the generator tests**
+- [ ] **Step 4: Run the generator and fingerprint tests**
 
-Run: `uv run pytest tests/test_generator.py -q`
-Expected: all pass (existing tests unchanged: the signal does not use the draws yet).
+Run: `uv run pytest tests/test_generator.py tests/test_markets.py -q`
+Expected: all pass (existing tests unchanged: the signal does not use the draws yet; `CLASSIC` matches the fingerprint).
 
 - [ ] **Step 5: Commit**
 
@@ -342,13 +365,51 @@ git commit -m "Tests and scripts: the oracle is the strong honest alpha"
 
 ---
 
-### Task 6: Calibrate to the targets
+### Task 6: Tasks name their market
+
+**Files:**
+- Modify: `environments/quant_research/taskset.py` (`QuantResearchTaskConfig`, the task data next to `variation`, `prompt_values` and `run_rows` callers), `environments/quant_research_notools/taskset.py`, `environments/quant_research/grade.py:45`, `environments/quant_research/servers/research.py:244`, `scripts/run_baselines.py` (`--market`), `scripts/run_models.py` if it builds task configs, the TOML configs under `runs/` (add `market = "realistic"` where the task config is set).
+- Test: `tests/test_taskset.py`, `tests/test_notools.py`
+
+**Interfaces:**
+- Consumes: `synthetic.MARKETS` (Task 1).
+- Produces: `QuantResearchTaskConfig.market: Literal["classic", "realistic"] = "realistic"` (and the no-tools config's); the task's market name stored in its data beside `variation`; every `synthetic.task_config(variation)` call becomes `synthetic.task_config(variation, synthetic.MARKETS[market])`; a task that does not vary uses `synthetic.MARKETS[market]` itself.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_tasks_default_to_the_realistic_market():
+    task = next(iter(QuantResearchTaskset(_config())))
+    assert task.data.market == "realistic"
+
+
+@pytest.mark.parametrize("market", ["classic", "realistic"])
+def test_grader_and_tools_use_the_tasks_market(market):
+    # A task built with market=market: the grader's and the tool server's
+    # task_config equal synthetic.task_config(variation, synthetic.MARKETS[market]).
+```
+
+Same pair for the no-tools taskset in `tests/test_notools.py`.
+
+- [ ] **Step 2:** Run `uv run pytest tests/test_taskset.py tests/test_notools.py -q`. Expected: the new tests FAIL.
+- [ ] **Step 3:** Implement as in Interfaces. `run_baselines.py --market` defaults to `realistic` and is written in the output rows.
+- [ ] **Step 4:** Run `uv run pytest -q`. Expected: all pass.
+- [ ] **Step 5: Commit**
+
+```bash
+git add environments scripts runs tests
+git commit -m "Tasks name their market; realistic by default, classic for old runs"
+```
+
+---
+
+### Task 7: Calibrate to the targets
 
 **Files:**
 - Modify: `quantenv/sources/synthetic.py` (`Config` defaults only: `real_ic_range`, `n_real`, `transform_mix`)
 - Create: `results/realistic-signal/baselines.md`, `results/realistic-signal/baselines.csv`
 
-- [ ] **Step 1:** Run `uv run python scripts/run_baselines.py --secret "$SECRET" --split eval --tasks 30 --workers 8 --out results/realistic-signal/baselines.csv` (the training secret, from `runs/prime-rl/lora-9b.secret.toml`, line `^env.taskset.secret`; never print it).
+- [ ] **Step 1:** Run `uv run python scripts/run_baselines.py --secret calibration --split eval --tasks 30 --workers 8 --market realistic --out results/realistic-signal/baselines.csv`, and the same with `--market classic` into `baselines-classic.csv` for the comparison. The secret only picks the datasets; the eval tasks' variation is fixed by index, so a public calibration secret gives the same distribution as the training secret without exposing it.
 - [ ] **Step 2:** Compare medians with the Global Constraints targets. Adjust, in this order, `n_real` (more real features lowers the share a level feature carries), the `level` share of `transform_mix`, then `real_ic_range`; rerun. Stop when all three targets hold.
 - [ ] **Step 3:** Write `results/realistic-signal/baselines.md`: the final defaults, the median and quartiles of each baseline, and the runs it took.
 - [ ] **Step 4:** Run `uv run pytest -q`. Expected: all pass.
@@ -361,7 +422,7 @@ git commit -m "Calibrate the realistic market: oracle median 1.5 to 2.5"
 
 ---
 
-### Task 7: Checks still hold; spec; versions
+### Task 8: Checks still hold; spec; versions
 
 **Files:**
 - Modify: `docs/Quant research eval build spec.md` (new Decision; the market section), `results/calibration/*` (regenerated), `pyproject.toml` (version), the image tag constant in `environments/quant_research/taskset.py` (`IMAGE`), `README.md` if it states the market.
