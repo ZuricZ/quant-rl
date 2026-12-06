@@ -1,0 +1,8 @@
+# vf-run settings for `scripts/run_models.py --vf-config`: Qwen3.6-35B-A3B
+# with thinking on. OpenRouter has no bf16 provider for it (December 2026):
+# fp8 ones only, plus one fp4. Left out: fp4, and the flex tiers, which may
+# queue calls.
+[sampling]
+top_k = 20
+reasoning = { enabled = true }
+provider = { quantizations = ["fp8"], ignore = ["primeintellect/flex", "deepinfra/fp8/flex"] }
