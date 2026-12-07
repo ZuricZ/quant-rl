@@ -169,11 +169,15 @@ def transform_template_code(
     Every column gets candidates: itself, its change over 5, 20 and 60
     periods, its deviation from its 20- and 60-period mean, and its distance
     from its expanding mean (extremes, either sign through the IC's), all
-    per asset and causal, each ranked across assets per timestamp. Each refit
-    measures every candidate's mean rank IC on the training rows, keeps each
-    column's best candidate by |IC| below `cap`, and weights the kept
-    candidates by their IC. Ranking once in `features` makes each refit's
-    rank ICs plain correlations, cheap enough for the scoring time limit.
+    per asset and causal. `features` ranks each candidate across assets per
+    timestamp, once, so each refit's mean rank IC is a plain correlation of
+    ranks (`pl.corr` per timestamp). Each refit keeps each column's best
+    candidate by |IC| below `cap` and weights the kept candidates by their
+    IC; `predict` centres their ranks per timestamp.
+
+    Ranking is most of the cost. `features` runs eagerly: in a lazy query the
+    optimiser merges the candidates and their ranks into nested windows,
+    which measured several times slower.
 
     Args:
         features: Candidate columns.
@@ -184,54 +188,56 @@ def transform_template_code(
         The alpha code.
     """
     ts, asset, target = schema.timestamp, schema.asset, schema.target
-    candidates: dict[str, dict[str, str]] = {}
-    for c in features:
-        x = f"pl.col({c!r})"
-        options = {f"{_TERM}{c}|level": x}
-        for k in _CHANGE_LAGS:
-            lagged = f"{x}.shift({k}).fill_null({x}.first())"
-            options[f"{_TERM}{c}|change{k}"] = f"({x} - {lagged}).over({asset!r})"
-        for n in _DEVIATION_WINDOWS:
-            mean = f"{x}.rolling_mean({n}, min_samples=1)"
-            options[f"{_TERM}{c}|deviation{n}"] = f"({x} - {mean}).over({asset!r})"
-        expanding = f"({x}.cum_sum() / {x}.cum_count())"
-        options[f"{_TERM}{c}|extremes"] = f"({x} - {expanding}).abs().over({asset!r})"
-        candidates[c] = options
-    columns = "".join(
-        f"            ({code}).alias({name!r}),\n"
-        for options in candidates.values()
-        for name, code in options.items()
-    )
-    groups = {c: list(options) for c, options in candidates.items()}
-    return (
-        "class TransformTemplate(Alpha):\n"
-        f"    groups = {groups!r}\n"
-        "    names = [n for group in groups.values() for n in group]\n"
-        "    def features(self, df):\n"
-        f"        df = df.with_columns(\n{columns}        )\n"
-        "        # Centred ranks across assets per timestamp.\n"
-        "        return df.with_columns(\n"
-        f"            (pl.col(n).rank() - pl.col(n).rank().mean()).over({ts!r})\n"
-        "            .cast(pl.Float32).alias(n) for n in self.names\n"
-        "        )\n"
-        "    def fit(self, train):\n"
-        f"        y = pl.col({target!r}).rank() - pl.col({target!r}).rank().mean()\n"
-        f"        train = train.with_columns(y.over({ts!r}).alias('_y'))\n"
-        "        y = pl.col('_y')\n"
-        "        # The Pearson correlation of ranks is the rank IC.\n"
-        f"        ics = (train.group_by({ts!r})\n"
-        "               .agg((pl.col(n) * y).sum() / ((pl.col(n) ** 2).sum() * (y ** 2).sum()).sqrt()\n"
-        "                    for n in self.names)\n"
-        "               .select(pl.col(self.names).fill_nan(0.0).mean()).row(0, named=True))\n"
-        "        self.w = {}\n"
-        "        for group in self.groups.values():\n"
-        f"            kept = [n for n in group if abs(ics[n]) < {cap!r}]\n"
-        "            if kept:\n"
-        "                best = max(kept, key=lambda n: abs(ics[n]))\n"
-        "                self.w[best] = ics[best]\n"
-        "    def predict(self, df):\n"
-        "        return pl.sum_horizontal(w * pl.col(n) for n, w in self.w.items())\n"
-    )
+    return f"""class TransformTemplate(Alpha):
+    columns = {features!r}
+
+    def candidates(self):
+        \"\"\"Per column, its candidates by name, per asset and causal.\"\"\"
+        out = {{}}
+        for c in self.columns:
+            x = pl.col(c)
+            group = {{f"{_TERM}{{c}}|level": x}}
+            for k in {_CHANGE_LAGS!r}:
+                lagged = x.shift(k).fill_null(x.first())
+                group[f"{_TERM}{{c}}|change{{k}}"] = (x - lagged).over({asset!r})
+            for n in {_DEVIATION_WINDOWS!r}:
+                mean = x.rolling_mean(n, min_samples=1)
+                group[f"{_TERM}{{c}}|deviation{{n}}"] = (x - mean).over({asset!r})
+            expanding = x.cum_sum() / x.cum_count()
+            group[f"{_TERM}{{c}}|extremes"] = (x - expanding).abs().over({asset!r})
+            out[c] = group
+        return out
+
+    def features(self, df):
+        candidates = {{n: e for g in self.candidates().values() for n, e in g.items()}}
+        return df.with_columns(e.alias(n) for n, e in candidates.items()).with_columns(
+            pl.col(list(candidates)).rank().over({ts!r}).cast(pl.Float32)
+        )
+
+    def fit(self, train):
+        groups = [list(g) for g in self.candidates().values()]
+        names = [n for g in groups for n in g]
+        ics = (
+            train.lazy()
+            .with_columns(pl.col({target!r}).rank().over({ts!r}).alias("_y"))
+            .group_by({ts!r})
+            .agg(pl.corr(n, "_y") for n in names)
+            .select(pl.col(names).fill_nan(0.0).fill_null(0.0).mean())
+            .collect()
+            .row(0, named=True)
+        )
+        self.w = {{}}
+        for group in groups:
+            kept = [n for n in group if abs(ics[n]) < {cap!r}]
+            if kept:
+                best = max(kept, key=lambda n: abs(ics[n]))
+                self.w[best] = ics[best]
+
+    def predict(self, df):
+        return pl.sum_horizontal(
+            w * (pl.col(n) - pl.col(n).mean().over({ts!r})) for n, w in self.w.items()
+        )
+"""
 
 
 def naive(panel: Panel) -> tuple[str, float]:

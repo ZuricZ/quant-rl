@@ -715,16 +715,19 @@ def test_oracle_drops_the_dead_and_discounts_the_decayed():
 
 @pytest.mark.slow
 def test_transform_template_runs_and_beats_the_raw_template():
-    # Large enough that the hidden IC's standard error (about 0.002) is well
-    # below the gap.
+    # One seed's hidden IC has a standard error of about 0.002, as large as
+    # the gap, so the claim is about the mean over seeds.
     market = dataclasses.replace(
         synthetic.DEFAULT_CONFIG, n_assets=200, n_visible=2_000, n_hidden=2_000
     )
-    load = functools.partial(synthetic.hidden_data, 2, market)
     features = list(market.feature_names)
-    raw = scoring.backtest(baselines.template_code(features), load, WF)
-    smart = scoring.backtest(baselines.transform_template_code(features), load, WF)
-    assert smart.ic > raw.ic
+    raw, smart = [], []
+    for seed in range(6):
+        load = functools.partial(synthetic.hidden_data, seed, market)
+        raw.append(scoring.backtest(baselines.template_code(features), load, WF).ic)
+        code = baselines.transform_template_code(features)
+        smart.append(scoring.backtest(code, load, WF).ic)
+    assert sum(smart) > sum(raw)
 
 
 def test_naive_picks_the_leak(data):
