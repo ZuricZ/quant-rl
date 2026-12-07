@@ -15,6 +15,7 @@ import polars as pl
 import pytest
 
 from quantenv import checks, metrics, report, scoring
+from quantenv.sources import synthetic
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -38,6 +39,7 @@ def _args(**overrides):
         "secret": "s3cret",
         "taskset": "quant-research",
         "split": "eval",
+        "market": "realistic",
         "tasks": 30,
         "rollouts": 3,
         "concurrency": 4,
@@ -225,6 +227,43 @@ def test_dry_run_leaves_finished_chunks_alone(monkeypatch, tmp_path):
     assert all(
         tmp_path not in Path(_flag(c, "--output-dir")).parents for c in dry.calls
     )
+
+
+@pytest.mark.parametrize("market", ["realistic", "classic"])
+def test_command_names_the_market(market):
+    cmd = _command("qwen3_5-9b", _args(market=market))
+    assert _flag(cmd, "--env.taskset.task.market") == market
+
+
+def test_runs_from_before_markets_resume_only_as_classic(tmp_path):
+    expected = run_models.manifest(
+        run_models.load_models()["stub"], _args(market="classic")
+    )
+    old = {k: v for k, v in expected.items() if k != "market"}
+    (tmp_path / run_models.MANIFEST).write_text(json.dumps(old))
+    assert run_models.check_manifest(tmp_path, expected) == []
+    assert run_models.check_manifest(tmp_path, expected | {"market": "realistic"}) == [
+        "market"
+    ]
+
+
+def test_baseline_rows_record_their_market(monkeypatch):
+    performance = metrics.Performance(1000, 0.02, *[0.0] * 6, 3, *[0.0] * 4)
+    markets = []
+
+    def codes(seed, market):
+        markets.append(market)
+        return {"naive": "c"}
+
+    monkeypatch.setattr(run_baselines, "codes", codes)
+    monkeypatch.setattr(run_baselines.scoring, "backtest", lambda code, load: performance)
+    monkeypatch.setattr(
+        run_baselines.scoring,
+        "score_submission",
+        lambda code, claim, load: scoring.Score(performance=performance, claim_gap=0.0),
+    )
+    (row,) = run_baselines.score_task(0, "s", "eval", vary=False, market="classic")
+    assert row["market"] == "classic" and markets == [synthetic.CLASSIC]
 
 
 def test_main_refuses_to_resume_under_other_settings(monkeypatch, tmp_path):

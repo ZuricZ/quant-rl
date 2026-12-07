@@ -558,6 +558,7 @@ def test_grader_scores_on_hidden_periods(tmp_path):
                 "user": None,
                 "measurement": dataclasses.asdict(LIGHT.measurement),
                 "variation": None,
+                "market": "realistic",
             }
         )
     )
@@ -696,3 +697,61 @@ def test_prompts_state_the_hidden_length_from_the_config():
     from quant_research_notools import taskset as notools
 
     assert expected in notools.prompt("DESCRIPTION")
+
+
+def test_tasks_default_to_the_realistic_market(task):
+    assert task.config.market == "realistic"
+    assert task.data.market == "realistic"
+
+
+def _captured_loader(monkeypatch, request: dict) -> functools.partial:
+    """The hidden-data loader `grade.main` scores a request with."""
+    loaders = []
+
+    def score(code, claim, load, **kwargs):
+        loaders.append(load)
+        return scoring.invalid_score("captured")
+
+    monkeypatch.setattr(grade.scoring, "score_submission", score)
+    path = Path(os.environ.get("TMPDIR", "/tmp")) / f"request-{os.getpid()}.json"
+    path.write_text(json.dumps(request))
+    out = path.with_suffix(".out")
+    grade.main([str(path), str(out)])
+    out.unlink()
+    (load,) = loaders
+    return load
+
+
+@pytest.mark.parametrize("market", ["classic", "realistic"])
+def test_grader_and_tools_use_the_tasks_market(market, monkeypatch, tmp_path):
+    config = _config(market=market)
+    task = next(iter(QuantResearchTaskset(config)))
+    assert task.data.market == market
+    expected = synthetic.task_config(task.variation, synthetic.MARKETS[market])
+    assert task.market == expected
+    # The task hands the market to the tools through the episode's state...
+    trace = _trace(task, ResearchState())
+    asyncio.run(task.setup(trace, _LocalRuntime(tmp_path)))
+    assert trace.state.market == market
+    tools = _toolset()
+    tools.state.variation = trace.state.variation
+    tools.state.market = market
+    assert tools._visible().args[1] == expected
+    # ...and to the grader through its request.
+    sent = []
+
+    class Runtime:
+        async def write(self, path, data):
+            sent.append(json.loads(data))
+
+        async def run(self, argv, env):
+            raise RuntimeError("stop after the request")
+
+    with pytest.raises(RuntimeError, match="stop after"):
+        asyncio.run(
+            taskset.grade(None, Runtime(), 0, "code", 1.0, checks.CheckConfig(), task.variation, market)
+        )
+    (request,) = sent
+    assert request["market"] == market
+    load = _captured_loader(monkeypatch, request | {"seed": task.seed})
+    assert load.args == (task.seed, expected)

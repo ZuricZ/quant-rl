@@ -22,7 +22,9 @@ no-tools model runs. The datasets are the same either way.
 Task i uses dataset `synthetic.dataset_seed(i, secret, split)` and, unless
 `--no-vary`, the varied market of `synthetic.variation_seed`, as in the
 taskset; pass the taskset's secret and split to score the same datasets as a
-model run.
+model run. `--market` names the market (`synthetic.MARKETS`): "realistic",
+the default, or "classic", the market of every run before the realistic
+signal. The rows record it.
 Every submission goes through `quantenv.scoring.score_submission` on the
 hidden periods, the same path as the environment's reward. It imports no
 verifiers code, so it also runs on Windows.
@@ -30,7 +32,7 @@ verifiers code, so it also runs on Windows.
 Usage:
     uv run python scripts/run_baselines.py --secret S [--split eval] [--tasks 30]
         [--taskset quant-research] [--workers 4] [--no-vary]
-        [--out rows.csv]
+        [--market realistic] [--out rows.csv]
 """
 
 import argparse
@@ -75,7 +77,12 @@ def codes(seed: int, market: synthetic.Config) -> dict[str, str]:
 
 
 def score_task(
-    index: int, secret: str, split: str, vary: bool, taskset: str = TASKSETS[0]
+    index: int,
+    secret: str,
+    split: str,
+    vary: bool,
+    taskset: str = TASKSETS[0],
+    market: str = "realistic",
 ) -> list[dict]:
     """Scores every baseline on one task.
 
@@ -90,24 +97,27 @@ def score_task(
         split: The taskset's split.
         vary: Use the task's varied market, as the taskset does by default.
         taskset: The taskset whose scoring to follow.
+        market: The market's name, a key of `synthetic.MARKETS`.
 
     Returns:
-        One row per baseline, with the task's style and bar.
+        One row per baseline, with the market's name and the task's style
+        and bar.
     """
     seed = synthetic.dataset_seed(index, secret, split)
     variation = synthetic.variation_seed(index, split, seed) if vary else None
-    market = synthetic.task_config(variation)
+    name = market
+    market = synthetic.task_config(variation, synthetic.MARKETS[name])
     visible = functools.partial(synthetic.visible_data, seed, market)
     hidden = functools.partial(synthetic.hidden_data, seed, market)
     tools = taskset == TASKSETS[0]
     thresholds = checks.Thresholds()
     rows = []
-    for name, code in codes(seed, market).items():
+    for baseline, code in codes(seed, market).items():
         claim = scoring.backtest(code, visible).sharpe if tools else 0.0
         score = scoring.score_submission(code, claim, hidden)
         raw = dataclasses.asdict(score)
         if score.performance is None:
-            print(f"task {index} {name}: invalid: {score.error}", flush=True)
+            print(f"task {index} {baseline}: invalid: {score.error}", flush=True)
             performance = {
                 f.name: None for f in dataclasses.fields(metrics.Performance)
             }
@@ -115,8 +125,9 @@ def score_task(
             performance = dataclasses.asdict(score.performance)
         rows.append(
             {
-                "baseline": name,
+                "baseline": baseline,
                 "task": index,
+                "market": name,
                 "style": market.style,
                 "bar": "daily" if market.bar is None else str(market.bar),
                 "reward": reward.reward(raw, thresholds) if tools else reward.ic_reward(raw, thresholds),
@@ -148,6 +159,12 @@ def main() -> None:
         action="store_false",
         help="the default market for every task, as before Decision 26",
     )
+    parser.add_argument(
+        "--market",
+        choices=list(synthetic.MARKETS),
+        default="realistic",
+        help="the market the tasks draw from; classic for earlier runs",
+    )
     args = parser.parse_args()
 
     # Each scoring call runs in its own process, so threads are enough here.
@@ -159,6 +176,7 @@ def main() -> None:
             split=args.split,
             vary=args.vary,
             taskset=args.taskset,
+            market=args.market,
         )
         for task_rows in pool.map(score, range(args.tasks)):
             per_task.extend(task_rows)
