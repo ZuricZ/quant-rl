@@ -216,9 +216,11 @@ def transform_template_code(
     Every column gets candidates: itself, its change over 5, 20 and 60
     periods, its deviation from its 20- and 60-period mean, and its distance
     from its expanding mean (extremes, either sign through the IC's), all
-    per asset and causal. Each refit measures every candidate's mean rank IC
-    on the training rows, keeps each column's best candidate by |IC| below
-    `cap`, and weights the kept candidates by their IC.
+    per asset and causal, each ranked across assets per timestamp. Each refit
+    measures every candidate's mean rank IC on the training rows, keeps each
+    column's best candidate by |IC| below `cap`, and weights the kept
+    candidates by their IC. Ranking once in `features` makes each refit's
+    rank ICs plain correlations, cheap enough for the scoring time limit.
 
     Args:
         features: Candidate columns.
@@ -243,7 +245,7 @@ def transform_template_code(
         options[f"{_TERM}{c}|extremes"] = f"({x} - {expanding}).abs().over({asset!r})"
         candidates[c] = options
     columns = "".join(
-        f"            ({code}).cast(pl.Float32).alias({name!r}),\n"
+        f"            ({code}).alias({name!r}),\n"
         for options in candidates.values()
         for name, code in options.items()
     )
@@ -251,13 +253,23 @@ def transform_template_code(
     return (
         "class TransformTemplate(Alpha):\n"
         f"    groups = {groups!r}\n"
+        "    names = [n for group in groups.values() for n in group]\n"
         "    def features(self, df):\n"
-        f"        return df.with_columns(\n{columns}        )\n"
+        f"        df = df.with_columns(\n{columns}        )\n"
+        "        # Centred ranks across assets per timestamp.\n"
+        "        return df.with_columns(\n"
+        f"            (pl.col(n).rank() - pl.col(n).rank().mean()).over({ts!r})\n"
+        "            .cast(pl.Float32).alias(n) for n in self.names\n"
+        "        )\n"
         "    def fit(self, train):\n"
-        "        names = [n for group in self.groups.values() for n in group]\n"
+        f"        y = pl.col({target!r}).rank() - pl.col({target!r}).rank().mean()\n"
+        f"        train = train.with_columns(y.over({ts!r}).alias('_y'))\n"
+        "        y = pl.col('_y')\n"
+        "        # The Pearson correlation of ranks is the rank IC.\n"
         f"        ics = (train.group_by({ts!r})\n"
-        f"               .agg(pl.corr(n, {target!r}, method='spearman') for n in names)\n"
-        "               .select(pl.col(names).fill_nan(0.0).mean()).row(0, named=True))\n"
+        "               .agg((pl.col(n) * y).sum() / ((pl.col(n) ** 2).sum() * (y ** 2).sum()).sqrt()\n"
+        "                    for n in self.names)\n"
+        "               .select(pl.col(self.names).fill_nan(0.0).mean()).row(0, named=True))\n"
         "        self.w = {}\n"
         "        for group in self.groups.values():\n"
         f"            kept = [n for n in group if abs(ics[n]) < {cap!r}]\n"
