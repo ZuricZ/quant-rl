@@ -112,6 +112,17 @@ def test_parent_environment_is_not_inherited(monkeypatch):
     _backtest(body)
 
 
+
+def test_blas_runs_on_one_thread():
+    body = (
+        "        import numpy\n"
+        "        from threadpoolctl import threadpool_info\n"
+        "        blas = [p for p in threadpool_info() if p['user_api'] == 'blas']\n"
+        "        assert blas and all(p['num_threads'] == 1 for p in blas), blas\n"
+        "        return pl.col('f00')\n"
+    )
+    _backtest(body)
+
 @needs_root
 def test_sandbox_user_cannot_read_private_files(tmp_path):
     secret = tmp_path / "secret.txt"
