@@ -93,4 +93,4 @@ def small(config: synthetic.Config) -> synthetic.Config:
 
 
 if __name__ == "__main__":
-    print(json.dumps(fingerprint(small(synthetic.DEFAULT_CONFIG), SEEDS), indent=2))
+    print(json.dumps(fingerprint(small(synthetic.CLASSIC), SEEDS), indent=2))

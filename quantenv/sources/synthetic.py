@@ -116,6 +116,30 @@ class Config:
             ICs, measured before factor and volatility effects, so the IC of
             past `ret` itself is somewhat lower.
         ret_signal_horizon: Periods the past-return signal sums over.
+        transform_mix: The kinds of `Transform` a real feature's signal term
+            is drawn from, each with its probability (normalised to sum 1).
+            Only "level" gives the classic market, where the signal is in
+            the raw columns.
+        change_windows: Lags k a "change" feature's signal is drawn from.
+        deviation_windows: Windows L a "deviation" feature's signal is drawn
+            from.
+        change_persistence: Range of the AR(1) coefficient of a "change"
+            feature's own component, near a unit root.
+        deviation_persistence: Range of the AR(1) coefficient of a
+            "deviation" feature's own component.
+        decay_prob: Chance that a real feature's weight decays (`Life`).
+        death_prob: Chance that a real feature's weight drops to 0 during the
+            visible period.
+        birth_prob: Chance that a real feature's weight starts during the
+            visible period. Decay, death and birth are exclusive.
+        decay_loss: Range of the share of its weight a decaying feature
+            loses over the visible period.
+        event_range: Range of a death or birth's period, as shares of the
+            visible period.
+        drift_persistence: AR(1) coefficient of each real feature's weight
+            drift, per period.
+        drift_sd: Standard deviation of the weight drift, relative to the
+            weight; 0 for none.
     """
 
     n_assets: int = 200
@@ -147,6 +171,24 @@ class Config:
     style: str = "any"
     ret_signal_ic: float = 0.0
     ret_signal_horizon: int = 1
+    transform_mix: tuple[tuple[str, float], ...] = (
+        ("level", 0.15),
+        ("change", 0.30),
+        ("deviation", 0.30),
+        ("conditional", 0.10),
+        ("extremes", 0.15),
+    )
+    change_windows: tuple[int, ...] = (5, 20, 60)
+    deviation_windows: tuple[int, ...] = (20, 60, 120)
+    change_persistence: tuple[float, float] = (0.995, 0.999)
+    deviation_persistence: tuple[float, float] = (0.98, 0.995)
+    decay_prob: float = 0.4
+    death_prob: float = 0.15
+    birth_prob: float = 0.15
+    decay_loss: tuple[float, float] = (0.4, 0.6)
+    event_range: tuple[float, float] = (0.5, 0.9)
+    drift_persistence: float = 0.995
+    drift_sd: float = 0.3
 
     def __post_init__(self) -> None:
         if self.names and (
@@ -158,6 +200,16 @@ class Config:
             raise ValueError(f"style must be one of {STYLES}, got {self.style!r}")
         if self.ret_signal_horizon < 1:
             raise ValueError("ret_signal_horizon must be at least 1")
+        kinds = [kind for kind, _ in self.transform_mix]
+        if not kinds or not set(kinds) <= set(TRANSFORM_KINDS):
+            raise ValueError(f"transform_mix kinds must be in {TRANSFORM_KINDS}")
+        if any(p < 0 for _, p in self.transform_mix) or not sum(
+            p for _, p in self.transform_mix
+        ):
+            raise ValueError("transform_mix needs non-negative, not all zero, odds")
+        lives = (self.decay_prob, self.death_prob, self.birth_prob)
+        if min(lives) < 0 or sum(lives) > 1:
+            raise ValueError("decay, death and birth odds must be >= 0, sum <= 1")
 
     @property
     def feature_names(self) -> list[str]:
@@ -181,7 +233,32 @@ class Config:
 # signals the generator can plant, slow trading, and a mix of features.
 STYLES = ("any", "momentum", "reversal", "low_turnover", "combination")
 
-DEFAULT_CONFIG = Config()
+# Transforms a real feature's signal term can take (see `Transform`).
+TRANSFORM_KINDS = ("level", "change", "deviation", "conditional", "extremes")
+
+# How a real feature's weight evolves over time (see `Life`).
+LIFE_KINDS = ("steady", "decay", "death", "birth")
+
+# Today's market before the realistic signal: every feature's signal is its
+# raw column at a constant weight. Bit for bit the market of every run before
+# it (tests/test_markets.py).
+CLASSIC = Config(
+    transform_mix=(("level", 1.0),),
+    decay_prob=0.0,
+    death_prob=0.0,
+    birth_prob=0.0,
+    drift_sd=0.0,
+)
+
+# The signal in transforms of the raw columns, with weights that drift,
+# decay, die and are born (docs/superpowers/specs/2026-12-06-realistic-signal-
+# design.md).
+REALISTIC = Config()
+
+DEFAULT_CONFIG = REALISTIC
+
+# The markets a task can name.
+MARKETS: dict[str, Config] = {"classic": CLASSIC, "realistic": REALISTIC}
 
 # Every mechanism off: independent Gaussian features and returns, constant
 # signal and volatility, no costs, and the original planted ICs and leak
@@ -201,11 +278,64 @@ PLAIN = Config(
     regime_off_strength=1.0,
     cost=0.0,
     no_leak_prob=0.2,
+    transform_mix=(("level", 1.0),),
+    decay_prob=0.0,
+    death_prob=0.0,
+    birth_prob=0.0,
+    drift_sd=0.0,
 )
 
-# The realistic market with a leaky feature on 80% of seeds, for the column
-# dependence machinery.
-LEAKY = dataclasses.replace(DEFAULT_CONFIG, no_leak_prob=0.2)
+# The classic market with a leaky feature on 80% of seeds, for the column
+# dependence machinery, whose tests predate the realistic market.
+LEAKY = dataclasses.replace(CLASSIC, no_leak_prob=0.2)
+
+
+@dataclasses.dataclass(frozen=True)
+class Transform:
+    """How a real feature's raw column becomes its term in the signal.
+
+    Every kind is computed per asset from the column's past and present
+    only, then centred and divided by its stationary standard deviation.
+
+    Attributes:
+        kind: One of `TRANSFORM_KINDS`: "level" (the column itself),
+            "change" (x_t - x_{t-window}), "deviation" (x_t minus its mean
+            over the last `window` periods), "conditional" (x_t times the
+            column `other`) or "extremes" (sign times |x_t|).
+        window: The lag of a "change", the window of a "deviation"; else 0.
+        other: The column a "conditional" term multiplies by, a noise
+            feature; else None.
+        sign: +1 or -1 for "extremes" (both tails predict up, or down);
+            else 1.
+        center: The term's stationary mean, subtracted.
+        scale: The term's stationary standard deviation, divided out.
+    """
+
+    kind: str
+    window: int = 0
+    other: str | None = None
+    sign: float = 1.0
+    center: float = 0.0
+    scale: float = 1.0
+
+
+@dataclasses.dataclass(frozen=True)
+class Life:
+    """How a real feature's weight changes over time, apart from its drift.
+
+    Periods count from the first visible period.
+
+    Attributes:
+        kind: One of `LIFE_KINDS`: "steady", "decay" (the weight times
+            exp(-t / tau)), "death" (0 from period `at`) or "birth" (0
+            before period `at`).
+        tau: The decay's time constant in periods; else 0.
+        at: The period of a death or birth; else 0.
+    """
+
+    kind: str
+    tau: float = 0.0
+    at: int = 0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -224,6 +354,8 @@ class GroundTruth:
         interaction_weight: Its weight in the signal.
         ret_signal: The past-return signal's horizon and weight in the
             signal (negative for reversal), or None.
+        transforms: Each real feature's transform in the signal.
+        lives: Each real feature's weight path apart from its drift.
     """
 
     real: tuple[str, ...]
@@ -234,6 +366,8 @@ class GroundTruth:
     interaction: tuple[str, str] | None = None
     interaction_weight: float = 0.0
     ret_signal: tuple[int, float] | None = None
+    transforms: dict[str, Transform] = dataclasses.field(default_factory=dict)
+    lives: dict[str, Life] = dataclasses.field(default_factory=dict)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -468,6 +602,17 @@ def _world(seed: int, config: Config) -> _World:
     ).tolist()
     log_vol = rng.standard_normal(config.n_assets).tolist()
     first_regime = int(rng.random() < 0.5)
+    # Drawn after every draw of the classic market, so its seeds keep their
+    # roles, ICs and data; a fixed number per feature, so changing one odds
+    # leaves the other draws alone.
+    real_sorted = sorted(real)
+    uniforms = rng.random((len(real_sorted), 5)).tolist()
+    transforms, lives, own_phis = {}, {}, {}
+    for name, u in zip(real_sorted, uniforms):
+        transforms[name], phi = _draw_transform(config, sorted(noise), u[:3])
+        if phi is not None:
+            own_phis[name] = phi
+        lives[name] = _draw_life(config, u[3:])
 
     directions = {}
     for name, share, row in zip(names, shares, raw):
@@ -510,8 +655,10 @@ def _world(seed: int, config: Config) -> _World:
             interaction=interaction,
             interaction_weight=w_int if interaction is not None else 0.0,
             ret_signal=ret_signal,
+            transforms=transforms,
+            lives=lives,
         ),
-        persistence=dict(zip(names, phis)),
+        persistence={**dict(zip(names, phis)), **own_phis},
         factor_persistence=phis[-1],
         directions=directions,
         betas=betas,
@@ -521,6 +668,76 @@ def _world(seed: int, config: Config) -> _World:
         signal_var=signal_var,
         interaction_mean=rho if interaction is not None else 0.0,
     )
+
+
+def _pick[T](options: tuple[T, ...] | list[T], u: float) -> T:
+    """The option a uniform draw `u` in [0, 1) falls on, each equally likely."""
+    return options[min(int(u * len(options)), len(options) - 1)]
+
+
+def _draw_transform(
+    config: Config, noise: list[str], u: list[float]
+) -> tuple[Transform, float | None]:
+    """A real feature's transform, from three uniform draws.
+
+    A "conditional" term with no noise column to condition on becomes a
+    "change".
+
+    Args:
+        config: Generator parameters.
+        noise: The seed's noise columns, sorted.
+        u: Uniform draws: the kind, then two for its parameters.
+
+    Returns:
+        The transform (centre and scale still to set), and the AR(1)
+        coefficient of the feature's own component if the kind sets one.
+    """
+    total = sum(p for _, p in config.transform_mix)
+    edges = itertools.accumulate(p / total for _, p in config.transform_mix)
+    kind = next(
+        (k for (k, _), edge in zip(config.transform_mix, edges) if u[0] < edge),
+        config.transform_mix[-1][0],
+    )
+    if kind == "conditional" and not noise:
+        kind = "change"
+    if kind == "change":
+        lo, hi = config.change_persistence
+        window = _pick(config.change_windows, u[1])
+        return Transform(kind, window=window), lo + u[2] * (hi - lo)
+    if kind == "deviation":
+        lo, hi = config.deviation_persistence
+        window = _pick(config.deviation_windows, u[1])
+        return Transform(kind, window=window), lo + u[2] * (hi - lo)
+    if kind == "conditional":
+        return Transform(kind, other=_pick(noise, u[1])), None
+    if kind == "extremes":
+        return Transform(kind, sign=1.0 if u[1] < 0.5 else -1.0), None
+    return Transform(kind), None
+
+
+def _draw_life(config: Config, u: list[float]) -> Life:
+    """A real feature's weight path apart from drift, from two uniform draws.
+
+    Args:
+        config: Generator parameters.
+        u: Uniform draws: the kind, then its time.
+
+    Returns:
+        The life, its decay time or event period scaled to the visible period.
+    """
+    n = config.n_visible
+    if u[0] < config.decay_prob:
+        lo, hi = config.decay_loss
+        loss = lo + u[1] * (hi - lo)
+        return Life("decay", tau=-n / math.log(1.0 - loss))
+    lo, hi = config.event_range
+    at = math.ceil(n * (lo + u[1] * (hi - lo)))
+    at = min(at, math.floor(n * hi))
+    if u[0] < config.decay_prob + config.death_prob:
+        return Life("death", at=at)
+    if u[0] < config.decay_prob + config.death_prob + config.birth_prob:
+        return Life("birth", at=at)
+    return Life("steady")
 
 
 def generate(

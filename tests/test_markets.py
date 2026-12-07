@@ -20,7 +20,7 @@ def _script(name: str):
 
 fingerprint_market = _script("fingerprint_market")
 
-CLASSIC_SMALL = fingerprint_market.small(synthetic.DEFAULT_CONFIG)
+CLASSIC_SMALL = fingerprint_market.small(synthetic.CLASSIC)
 
 
 def test_classic_market_matches_main():

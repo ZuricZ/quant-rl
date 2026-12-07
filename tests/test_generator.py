@@ -1,8 +1,10 @@
 """The default generator's market looks like one: each mechanism is visible
 in the data. `PLAIN` turns them all off."""
 
+import collections
 import dataclasses
 import datetime as dt
+import math
 
 import polars as pl
 import pytest
@@ -183,3 +185,51 @@ def test_config_rejects_bad_names_and_styles():
         dataclasses.replace(synthetic.DEFAULT_CONFIG, names=("a", "a"))
     with pytest.raises(ValueError, match="style"):
         dataclasses.replace(synthetic.DEFAULT_CONFIG, style="carry")
+
+
+def test_plain_features_are_level_and_steady():
+    truth = synthetic.ground_truth(SEED, synthetic.PLAIN)
+    assert truth.transforms and truth.lives
+    assert all(t.kind == "level" for t in truth.transforms.values())
+    assert all(life.kind == "steady" for life in truth.lives.values())
+
+
+def test_transform_and_life_draws_follow_the_mix():
+    kinds, lives = collections.Counter(), collections.Counter()
+    for seed in range(400):
+        truth = synthetic.ground_truth(seed)
+        kinds.update(t.kind for t in truth.transforms.values())
+        lives.update(life.kind for life in truth.lives.values())
+    total = sum(kinds.values())
+    assert kinds["change"] / total == pytest.approx(0.30, abs=0.05)
+    assert kinds["extremes"] / total == pytest.approx(0.15, abs=0.04)
+    assert lives["decay"] / total == pytest.approx(0.40, abs=0.05)
+    assert lives["death"] / total == pytest.approx(0.15, abs=0.04)
+
+
+def test_conditional_uses_a_noise_column_and_falls_back_without_one():
+    for seed in range(200):
+        truth = synthetic.ground_truth(seed)
+        for t in truth.transforms.values():
+            if t.kind == "conditional":
+                assert t.other in truth.noise
+    crowded = dataclasses.replace(
+        synthetic.DEFAULT_CONFIG,
+        n_features=5,
+        n_real=4,
+        transform_mix=(("conditional", 1.0),),
+    )
+    truth = synthetic.ground_truth(SEED, crowded)  # No noise column left.
+    assert not truth.noise
+    assert all(t.kind == "change" for t in truth.transforms.values())
+
+
+def test_life_events_land_inside_the_visible_period():
+    n = SMALL_MARKET.n_visible
+    for seed in range(100):
+        truth = synthetic.ground_truth(seed, SMALL_MARKET)
+        for life in truth.lives.values():
+            if life.kind in ("death", "birth"):
+                assert 0.5 * n <= life.at <= 0.9 * n
+            if life.kind == "decay":
+                assert 0.4 <= 1 - math.exp(-n / life.tau) <= 0.6
