@@ -1,7 +1,7 @@
-"""Prints a fingerprint of the generator's output, to pin a market bit for bit.
+"""Prints a fingerprint of the generator's output, to pin a market.
 
-Per seed: the SHA-256 of the full panel (visible and hidden periods) and of
-the innovation frame, both as Arrow IPC bytes, and the ground truth's fields
+Per seed: a digest of the full panel (visible and hidden periods) and of
+the innovation frame (`_digest`), and the ground truth's fields
 that predate the realistic market. The same for three varied eval tasks,
 whose markets are drawn by `synthetic.task_config` from the given config.
 
@@ -46,14 +46,32 @@ SMALL = {"n_assets": 50, "n_visible": 300, "n_hidden": 200}
 SEEDS = [0, 1, 2]
 
 
-def _digest(frame: pl.DataFrame) -> str:
-    """SHA-256 of a frame's Arrow IPC bytes, in one chunk.
+def _digest(frame: pl.DataFrame) -> dict[str, Any]:
+    """Per column: a non-float column's SHA-256, a float column's moments.
 
-    The bytes depend on the chunk layout, which follows polars' thread
-    count: the same values gave another digest on a machine with more or
-    fewer cores. Rechunking first pins the values alone.
+    Float columns are summarised, not hashed: the same generator gave
+    values that differ in the last bit on CI's CPU, so a hash of their
+    bytes pins the machine as well as the market. Their sum, sum of squares
+    and sum weighted by row number, in float64, change with any value or
+    order that matters and agree to about 1e-9 across machines.
     """
-    return hashlib.sha256(frame.rechunk().write_ipc(None).getvalue()).hexdigest()
+    out: dict[str, Any] = {}
+    row = pl.int_range(1, pl.len() + 1).cast(pl.Float64)
+    floats = [c for c, t in frame.schema.items() if t.is_float()]
+    moments = frame.select(
+        pl.struct(
+            sum=x.sum(), squares=(x * x).sum(), weighted=(x * row).sum()
+        ).alias(c)
+        for c in floats
+        for x in [pl.col(c).cast(pl.Float64)]
+    ).row(0, named=True)
+    for c in frame.columns:
+        if c in moments:
+            out[c] = moments[c]
+        else:
+            data = frame.select(pl.col(c).to_physical()).rechunk().write_ipc(None)
+            out[c] = hashlib.sha256(data.getvalue()).hexdigest()
+    return out
 
 
 def _market(seed: int, config: synthetic.Config) -> dict[str, Any]:
