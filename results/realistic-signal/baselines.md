@@ -40,10 +40,11 @@ No honest baseline was flagged or invalid on either market.
 
 Re-run after the warm-up fix (each change or deviation term at unit variance
 before its window fills): the realistic rows above are that run, medians
-unchanged. In it three `transform_template` runs (tasks 11, 25, 27) ran past
-the scoring time limit with three workers on four CPUs; re-scored alone they
-were valid, and their rows are the re-scored ones. The transform template's
-margin to the time limit is thin under load.
+unchanged. A first re-run had three `transform_template` runs (tasks 11, 25,
+27) past the scoring time limit with three workers on four CPUs. The template
+was then made about 40% faster with the same predictions (task 25: 7.3 s per
+pipeline run against a 37.5 s limit, from 11.8 s), and the rows above come
+from a full re-run under the same load: none invalid.
 
 Reading it:
 
