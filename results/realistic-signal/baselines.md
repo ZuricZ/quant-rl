@@ -24,7 +24,7 @@ hidden net Sharpe. Every run graded with the checks.
 | oracle             | classic   | 1.81  | 2.38   | 2.69 | 0.0219 | -0.29     | 0       | 0       |
 | oracle             | realistic | 1.23  | 1.77   | 2.15 | 0.0172 | 0.17      | 0       | 0       |
 | template           | classic   | 0.82  | 1.75   | 2.15 | 0.0159 | -0.21     | 0       | 0       |
-| template           | realistic | -0.43 | 0.02   | 0.3  | 0.0044 | 0.39      | 0       | 0       |
+| template           | realistic | -0.43 | 0.02   | 0.3  | 0.0044 | 0.4       | 0       | 0       |
 | transform_template | classic   | 0.53  | 1.41   | 1.85 | 0.0145 | -0.25     | 0       | 0       |
 | transform_template | realistic | -0.28 | 0.26   | 0.92 | 0.0077 | 0.44      | 0       | 0       |
 
@@ -37,6 +37,13 @@ Targets (design, Success criteria), all met on the realistic market:
 | Transform template median | between template and oracle, at least twice template | 0.26 |
 
 No honest baseline was flagged or invalid on either market.
+
+Re-run after the warm-up fix (each change or deviation term at unit variance
+before its window fills): the realistic rows above are that run, medians
+unchanged. In it three `transform_template` runs (tasks 11, 25, 27) ran past
+the scoring time limit with three workers on four CPUs; re-scored alone they
+were valid, and their rows are the re-scored ones. The transform template's
+margin to the time limit is thin under load.
 
 Reading it:
 
