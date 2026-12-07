@@ -319,6 +319,74 @@ def test_paths_follow_each_life():
 
 
 def test_noise_variance_must_stay_positive():
-    config = dataclasses.replace(synthetic.DEFAULT_CONFIG, real_ic_range=(0.3, 0.3))
+    config = dataclasses.replace(synthetic.DEFAULT_CONFIG, real_ic_range=(0.5, 0.5))
     with pytest.raises(ValueError, match="signal variance"):
         synthetic.generate(SEED, config)
+
+
+def test_noise_variance_is_checked_on_the_realised_weight_paths():
+    # The base signal variance leaves room for noise, but a wide drift takes
+    # weights far past twice their base, so some periods' signal would not.
+    config = dataclasses.replace(
+        SMALL_MARKET, real_ic_range=(0.15, 0.15), drift_sd=3.0, n_hidden=0
+    )
+    with pytest.raises(ValueError, match="signal variance"):
+        synthetic.generate(SEED, config)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        {"decay_loss": (0.5, 1.0)},
+        {"decay_loss": (0.6, 0.4)},
+        {"event_range": (0.5, 1.2)},
+        {"change_windows": (0, 5)},
+        {"deviation_windows": ()},
+    ],
+)
+def test_config_rejects_bad_life_and_window_ranges(field):
+    with pytest.raises(ValueError):
+        dataclasses.replace(synthetic.REALISTIC, **field)
+
+
+@pytest.mark.parametrize(
+    "life",
+    [
+        synthetic.Life("steady"),
+        synthetic.Life("decay", tau=50.0),
+        synthetic.Life("death", at=7),
+        synthetic.Life("birth", at=7),
+    ],
+)
+def test_life_multiplier_matches_the_weight_path(life):
+    config = dataclasses.replace(synthetic.REALISTIC, drift_sd=0.0)
+    frame = pl.DataFrame({config.schema.timestamp: range(20)}).with_columns(
+        pl.int_range(pl.len()).alias(synthetic._PERIOD)
+    )
+    path = frame.with_columns(
+        synthetic.weight_path("f", life, config).alias("m")
+    ).get_column("m")
+    assert path.to_list() == pytest.approx([life.multiplier(t) for t in range(20)])
+
+
+@pytest.mark.parametrize(
+    "transform",
+    [
+        synthetic.Transform("level"),
+        synthetic.Transform("change", window=3, scale=1.5),
+        synthetic.Transform("deviation", window=4, scale=0.7),
+        synthetic.Transform("conditional", other="g", center=0.2, scale=1.1),
+        synthetic.Transform("extremes", sign=-1.0, center=0.8, scale=0.6),
+    ],
+)
+def test_transform_code_matches_the_transformed_column(transform):
+    frame = pl.DataFrame(
+        {
+            "asset": ["a", "b"] * 10,
+            "f": [float(i * i % 7) - 3.0 for i in range(20)],
+            "g": [float(i % 5) - 2.0 for i in range(20)],
+        }
+    )
+    expected = frame.select(synthetic.transformed("f", transform, "asset"))
+    actual = frame.select(eval(transform.code("f", "asset")))
+    assert actual.to_series().to_list() == expected.to_series().to_list()

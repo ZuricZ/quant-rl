@@ -1,7 +1,6 @@
 """Scripted baselines. Each returns alpha code and a claimed IC, the same
 submission an agent makes."""
 
-import math
 from typing import Any
 
 import polars as pl
@@ -84,54 +83,6 @@ def weighted_code(
     )
 
 
-def transform_code(name: str, transform: Any, asset: str) -> str:
-    """Polars code for a real feature's transformed column, as the simulator
-    computes it (`quantenv.sources.synthetic.transformed`).
-
-    Args:
-        name: The feature's column.
-        transform: Its transform, with `kind`, `window`, `other`, `sign`,
-            `center` and `scale` (`quantenv.sources.synthetic.Transform`).
-        asset: The asset column.
-
-    Returns:
-        A polars expression, as code.
-    """
-    x = f"pl.col({name!r})"
-    kind = transform.kind
-    if kind == "change":
-        lagged = f"{x}.shift({transform.window}).fill_null({x}.first())"
-        out = f"({x} - {lagged}).over({asset!r})"
-    elif kind == "deviation":
-        mean = f"{x}.rolling_mean({transform.window}, min_samples=1)"
-        out = f"({x} - {mean}).over({asset!r})"
-    elif kind == "conditional":
-        out = f"{x} * pl.col({transform.other!r})"
-    elif kind == "extremes":
-        out = f"{x}.abs()"
-    else:
-        out = x
-    if transform.center != 0.0:
-        out = f"({out} - {transform.center!r})"
-    if transform.scale != 1.0:
-        out = f"({out} / {transform.scale!r})"
-    if transform.sign != 1.0:
-        out = f"{transform.sign!r} * {out}"
-    return out
-
-
-def _weight_at(weight: float, life: Any, period: int) -> float:
-    """A weight times its life's multiplier at `period`, without drift: the
-    decay, 0 once dead, full once born."""
-    if life.kind == "decay":
-        return weight * math.exp(-period / life.tau)
-    if life.kind == "death" and period >= life.at:
-        return 0.0
-    if life.kind == "birth" and period < life.at:
-        return 0.0
-    return weight
-
-
 def oracle_code(truth: Any, schema: Schema, n_visible: int) -> str:
     """The oracle's alpha: every planted signal, at its true weight as of the
     end of the visible period.
@@ -143,9 +94,10 @@ def oracle_code(truth: Any, schema: Schema, n_visible: int) -> str:
     and the state at the visible end, not the path after it.
 
     Args:
-        truth: The simulator's ground truth, with `weights`, `transforms`,
-            `lives`, `interaction`, `interaction_weight` and `ret_signal`
-            (`quantenv.sources.synthetic.GroundTruth`).
+        truth: The simulator's ground truth, with `weights`, `transforms`
+            (each with `code(name, asset)`), `lives` (each with
+            `multiplier(period)`), `interaction`, `interaction_weight` and
+            `ret_signal` (`quantenv.sources.synthetic.GroundTruth`).
         schema: The panel's column roles.
         n_visible: Periods of the visible data.
 
@@ -156,17 +108,18 @@ def oracle_code(truth: Any, schema: Schema, n_visible: int) -> str:
     for name, weight in truth.weights.items():
         life = truth.lives.get(name)
         if life is not None:
-            weight = _weight_at(weight, life, n_visible)
+            weight *= life.multiplier(n_visible)
         if weight == 0.0:
             continue
         transform = truth.transforms.get(name)
-        if transform is None or (
-            transform.kind == "level" and transform.center == 0.0 and transform.scale == 1.0
-        ):
+        code = f"pl.col({name!r})" if transform is None else transform.code(
+            name, schema.asset
+        )
+        if code == f"pl.col({name!r})":
             weights[name] = weight
             continue
         column = f"{_TERM}{name}"
-        engineered[column] = transform_code(name, transform, schema.asset)
+        engineered[column] = code
         weights[column] = weight
     interactions = (
         {truth.interaction: truth.interaction_weight} if truth.interaction else {}

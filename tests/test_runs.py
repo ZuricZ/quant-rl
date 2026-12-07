@@ -672,3 +672,7 @@ def test_reading_list_keeps_each_run_apart(tmp_path):
         (tmp_path / name / "traces.jsonl").write_text(json.dumps(record) + "\n")
     rows = suspects.reading_list([tmp_path / "step0", tmp_path / "step10"], top=1)
     assert rows.select("run", "task").rows() == [("step0", 1), ("step10", 0)]
+
+
+def test_run_models_offers_every_market():
+    assert set(run_models.MARKETS) == set(synthetic.MARKETS)

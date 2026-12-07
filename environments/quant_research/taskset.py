@@ -472,7 +472,8 @@ class QuantResearchTaskConfig(vf.TaskConfig):
         check_config: Settings of the lookahead checks run when grading.
         vary: Vary the market and the prompt per task (spec, Decision 26).
             False gives every task the default market and the fixed prompt,
-            as in the runs of 17 to 19 November 2026.
+            as in the runs of 17 to 19 November 2026 when `market` is
+            "classic".
         market: The market the tasks' data is drawn from
             (`synthetic.MARKETS`): "realistic", or "classic" to rerun the
             runs before the realistic signal.

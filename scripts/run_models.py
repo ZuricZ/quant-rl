@@ -74,6 +74,9 @@ VF_RUN = str(Path(sys.executable).with_name("vf-run"))
 REGISTRY = ROOT / "runs" / "models.toml"
 # The main taskset first: the default.
 TASKSETS = ("quant-research", "quant-research-notools")
+# The markets a task can name (`quantenv.sources.synthetic.MARKETS`), the
+# default first; written out so this script imports no quantenv code.
+MARKETS = ("realistic", "classic")
 # Sent as the key to local servers without auth.
 LOCAL_KEY_VAR = "LOCAL_MODEL_API_KEY"
 
@@ -286,7 +289,7 @@ def main() -> None:
     parser.add_argument("--taskset", choices=TASKSETS, default=TASKSETS[0])
     parser.add_argument("--split", choices=["eval", "train"], default="eval")
     parser.add_argument(
-        "--market", choices=["realistic", "classic"], default="realistic"
+        "--market", choices=MARKETS, default=MARKETS[0]
     )
     parser.add_argument("--tasks", type=_positive, default=30)
     parser.add_argument("--rollouts", type=_positive, default=3)

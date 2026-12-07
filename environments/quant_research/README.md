@@ -84,7 +84,7 @@ uv run vf-run quant-research --model <model> --client.base-url <url> \
 | `env.taskset.task.tools.analyses` | 20 | Analyze calls per episode, apart from backtests |
 | `env.taskset.task.tools.check` | `false` | Offer the `check(code)` tool and its prompt line |
 | `env.taskset.task.max_turns` | 40 | Model turns per episode |
-| `env.taskset.task.vary` | true | Vary market and prompt per task; false gives the fixed market of the earliest runs |
+| `env.taskset.task.vary` | true | Vary market and prompt per task; false gives every task the fixed market (with `market = "classic"`, that of the earliest runs) |
 | `env.taskset.task.market` | `realistic` | The market the data is drawn from: `realistic` (signal in transforms of the columns, weights that drift, decay, die and are born) or `classic`, the market of every run before image 0.1.8 |
 | `env.taskset.task.check_config.thresholds.max_ic` | 0.05 | IC ceiling of the implausible-IC check, at every future lag (set it through a TOML file) |
 | `env.taskset.task.image` | `quant-research:0.1.8` | Task image; a registry reference for a remote runtime |

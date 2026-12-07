@@ -163,7 +163,10 @@ def measure_task(index: int, secret: str) -> list[dict]:
         One row per alpha.
     """
     seed = synthetic.dataset_seed(index, secret, "eval")
-    market = synthetic.task_config(synthetic.variation_seed(index, "eval", seed))
+    # The classic market, which the committed measurements were made on.
+    market = synthetic.task_config(
+        synthetic.variation_seed(index, "eval", seed), synthetic.CLASSIC
+    )
     visible = synthetic.generate(seed, market)
     hidden = synthetic.hidden_data(seed, market)
     truth = visible.truth

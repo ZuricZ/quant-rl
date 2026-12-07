@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tomllib
+import typing
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,7 @@ from conftest import SMALL_MARKET  # noqa: E402
 from quant_research import grade, taskset  # noqa: E402
 from quant_research.servers.research import (  # noqa: E402
     DOC_LIMIT,
+    MarketName,
     ResearchConfig,
     backtest_report,
     backtest_scope,
@@ -755,3 +757,7 @@ def test_grader_and_tools_use_the_tasks_market(market, monkeypatch, tmp_path):
     assert request["market"] == market
     load = _captured_loader(monkeypatch, request | {"seed": task.seed})
     assert load.args == (task.seed, expected)
+
+
+def test_market_names_are_the_simulators_markets():
+    assert set(typing.get_args(MarketName.__value__)) == set(synthetic.MARKETS)

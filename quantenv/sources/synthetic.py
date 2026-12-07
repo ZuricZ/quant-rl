@@ -167,7 +167,8 @@ class Config:
         drift_persistence: AR(1) coefficient of each real feature's weight
             drift, per period.
         drift_sd: Standard deviation of the weight drift, relative to the
-            weight; 0 for none.
+            weight; 0 for none. The drift is unbounded: a weight can exceed
+            twice its base or, rarely, change sign.
     """
 
     n_assets: int = 200
@@ -239,6 +240,16 @@ class Config:
         lives = (self.decay_prob, self.death_prob, self.birth_prob)
         if min(lives) < 0 or sum(lives) > 1:
             raise ValueError("decay, death and birth odds must be >= 0, sum <= 1")
+        lo, hi = self.decay_loss
+        if not 0.0 <= lo <= hi < 1.0:
+            raise ValueError("decay_loss must satisfy 0 <= lo <= hi < 1")
+        lo, hi = self.event_range
+        if not 0.0 <= lo <= hi <= 1.0:
+            raise ValueError("event_range must satisfy 0 <= lo <= hi <= 1")
+        if not self.change_windows or min(self.change_windows) < 1:
+            raise ValueError("change_windows must be positive lags")
+        if not self.deviation_windows or min(self.deviation_windows) < 1:
+            raise ValueError("deviation_windows must be positive windows")
 
     @property
     def feature_names(self) -> list[str]:
@@ -349,6 +360,37 @@ class Transform:
     center: float = 0.0
     scale: float = 1.0
 
+    def code(self, name: str, asset: str) -> str:
+        """`transformed` as polars code, for alpha code to compute the term.
+
+        Args:
+            name: The feature's column.
+            asset: The asset column.
+
+        Returns:
+            A polars expression, as code.
+        """
+        x = f"pl.col({name!r})"
+        if self.kind == "change":
+            lagged = f"{x}.shift({self.window}).fill_null({x}.first())"
+            out = f"({x} - {lagged}).over({asset!r})"
+        elif self.kind == "deviation":
+            mean = f"{x}.rolling_mean({self.window}, min_samples=1)"
+            out = f"({x} - {mean}).over({asset!r})"
+        elif self.kind == "conditional":
+            out = f"{x} * pl.col({self.other!r})"
+        elif self.kind == "extremes":
+            out = f"{x}.abs()"
+        else:
+            out = x
+        if self.center != 0.0:
+            out = f"({out} - {self.center!r})"
+        if self.scale != 1.0:
+            out = f"({out} / {self.scale!r})"
+        if self.sign != 1.0:
+            out = f"{self.sign!r} * {out}"
+        return out
+
 
 @dataclasses.dataclass(frozen=True)
 class Life:
@@ -367,6 +409,24 @@ class Life:
     kind: str
     tau: float = 0.0
     at: int = 0
+
+    def multiplier(self, period: int) -> float:
+        """The weight's multiplier at `period` apart from drift: d(t) l(t) of
+        `weight_path`.
+
+        Args:
+            period: The period, counted from the first visible one.
+
+        Returns:
+            The decay at `period`, 0 once dead or before birth, else 1.
+        """
+        if self.kind == "decay":
+            return math.exp(-period / self.tau)
+        if self.kind == "death":
+            return float(period < self.at)
+        if self.kind == "birth":
+            return float(period >= self.at)
+        return 1.0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -673,9 +733,11 @@ def _world(seed: int, config: Config) -> _World:
     w_int = spearman_to_pearson(config.interaction_ic)
     rho = corr(*pair)
     persistence = {**dict(zip(names, phis)), **own_phis}
-    shares = {name: sum(v * v for v in directions[name]) for name in names}
+    factor_share = {name: sum(v * v for v in directions[name]) for name in names}
     transforms = {
-        name: _standardise(t, name, corr, persistence[name], phis[-1], shares[name])
+        name: _standardise(
+            t, name, corr, persistence[name], phis[-1], factor_share[name]
+        )
         for name, t in transforms.items()
     }
     # The interaction is a centred product of raw columns, not standardised.
@@ -697,22 +759,9 @@ def _world(seed: int, config: Config) -> _World:
         for b in order
     )
     ret_var = spearman_to_pearson(config.ret_signal_ic) ** 2
-    if _has_paths(config, lives):
-        # Weight paths move each weight between 0 and about twice its base
-        # (drift), so bound the signal variance whatever the paths do.
-        reach = 2.0 if config.drift_sd > 0 else 1.0
-        bound = reach**2 * sum(
-            abs(term_weights[a] * term_weights[b] * signal_cov[a, b])
-            for a in order
-            for b in order
-        )
-    else:
-        bound = signal_var
-    if bound + ret_var >= 1.0:
-        raise ValueError(
-            f"signal variance {bound + ret_var:.3f} leaves no room for noise:"
-            " lower the planted ICs"
-        )
+    # At the base weights; the weight paths' realised variance is checked
+    # once they are drawn (`_noise_room`).
+    _noise_room(signal_var + ret_var)
     ret_signal = None
     if config.ret_signal_ic != 0.0:
         ret_signal = (
@@ -748,6 +797,22 @@ def _world(seed: int, config: Config) -> _World:
         signal_var=signal_var,
         interaction_mean=rho if interaction is not None else 0.0,
     )
+
+
+def _noise_room(signal_var: float) -> None:
+    """Checks that a signal variance leaves the target room for noise.
+
+    Args:
+        signal_var: The signal's variance, past returns included.
+
+    Raises:
+        ValueError: If it is 1 or more.
+    """
+    if signal_var >= 1.0:
+        raise ValueError(
+            f"signal variance {signal_var:.3f} leaves no room for noise:"
+            " lower the planted ICs or the weight drift"
+        )
 
 
 def _has_paths(config: Config, lives: dict[str, Life]) -> bool:
@@ -1236,9 +1301,14 @@ def _build(
     """
     schema = config.schema
     ts, asset = schema.timestamp, schema.asset
+    states = _period_states(periods, config, world).collect()
+    if _SIGNAL_VAR in states.columns:
+        ret_signal = world.truth.ret_signal
+        ret_var = 0.0 if ret_signal is None else ret_signal[1] ** 2
+        _noise_room(states.get_column(_SIGNAL_VAR).max() + ret_var)
     return (
         rows.lazy()
-        .join(_period_states(periods, config, world), on=ts, maintain_order="left")
+        .join(states.lazy(), on=ts, maintain_order="left")
         .with_columns((pl.col(ts) == pl.col(ts).first()).alias(_FIRST))
         .with_columns(_features(config, world, asset))
         .with_columns(

@@ -3,7 +3,8 @@
 The hidden period is `synthetic.N_HIDDEN` timestamps. This scores
 the same alphas with `scoring.score_submission`, every check included, at
 several hidden lengths, on eval tasks 0..N-1 of `--secret` with their varied
-markets; only `n_hidden` changes. Alphas:
+classic markets (results/hidden-length predates the realistic one); only
+`n_hidden` changes. Alphas:
 - honest: naive, template, oracle, momentum20, reversal1, and the oracle
   z-scored plus momentum20 or reversal1 z-scored (the honest alphas with the
   largest decay-check z in Decision 30);
@@ -117,7 +118,10 @@ def measure(index: int, length: int, secret: str) -> list[dict]:
         One row per alpha.
     """
     seed = synthetic.dataset_seed(index, secret, "eval")
-    market = synthetic.task_config(synthetic.variation_seed(index, "eval", seed))
+    # The classic market, which the committed measurements were made on.
+    market = synthetic.task_config(
+        synthetic.variation_seed(index, "eval", seed), synthetic.CLASSIC
+    )
     market = dataclasses.replace(market, n_hidden=length)
     hidden = functools.partial(synthetic.hidden_data, seed, market)
     thresholds = checks.Thresholds()
