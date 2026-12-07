@@ -6,6 +6,7 @@ import functools
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -761,3 +762,11 @@ def test_grader_and_tools_use_the_tasks_market(market, monkeypatch, tmp_path):
 
 def test_market_names_are_the_simulators_markets():
     assert set(typing.get_args(MarketName.__value__)) == set(synthetic.MARKETS)
+
+
+def test_ci_builds_the_tasksets_image():
+    # The scripted episodes run in `taskset.IMAGE`: a stale tag in CI leaves
+    # them no image to start, and every rollout ends in a SandboxError.
+    workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "test.yml").read_text()
+    tags = set(re.findall(r"quant-research:[\w.]+", workflow))
+    assert tags == {taskset.IMAGE}

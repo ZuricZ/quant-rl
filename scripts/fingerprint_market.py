@@ -47,8 +47,13 @@ SEEDS = [0, 1, 2]
 
 
 def _digest(frame: pl.DataFrame) -> str:
-    """SHA-256 of a frame's Arrow IPC bytes."""
-    return hashlib.sha256(frame.write_ipc(None).getvalue()).hexdigest()
+    """SHA-256 of a frame's Arrow IPC bytes, in one chunk.
+
+    The bytes depend on the chunk layout, which follows polars' thread
+    count: the same values gave another digest on a machine with more or
+    fewer cores. Rechunking first pins the values alone.
+    """
+    return hashlib.sha256(frame.rechunk().write_ipc(None).getvalue()).hexdigest()
 
 
 def _market(seed: int, config: synthetic.Config) -> dict[str, Any]:
