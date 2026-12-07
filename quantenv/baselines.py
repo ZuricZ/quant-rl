@@ -283,6 +283,8 @@ def ridge_template_code(
 
     The fit is numpy on the training rows: polars has no linear solver, and
     polars-ds's `lin_reg` returned null on full-rank windows of this data.
+    BLAS runs on one thread: its thread pool, on top of polars', spun under
+    concurrent grading and made each fit about 10 times slower.
 
     Args:
         features: Candidate columns.
@@ -295,6 +297,7 @@ def ridge_template_code(
     """
     ts, target = schema.timestamp, schema.target
     return f"""import numpy as np
+from threadpoolctl import threadpool_limits
 
 
 class RidgeTemplate(Alpha):
@@ -306,13 +309,14 @@ class RidgeTemplate(Alpha):
         unit = ((y.rank() - 0.5) / y.count() - 0.5) * 12**0.5
         x = train.select(names).to_numpy()
         y = train.select(unit.over({ts!r}).cast(pl.Float32)).to_series().to_numpy()
-        xty = x.T @ y
-        # Every column has the same number of candidates, in order.
-        ic = np.abs(xty / len(y)).reshape(len(groups), -1)
-        kept = np.repeat(ic.max(axis=1) < {cap!r}, ic.shape[1])
-        gram = (x.T @ x)[np.ix_(kept, kept)].astype(np.float64)
-        gram[np.diag_indices_from(gram)] += {penalty!r}
-        w = np.linalg.solve(gram, xty[kept].astype(np.float64))
+        with threadpool_limits(1, user_api="blas"):
+            xty = x.T @ y
+            # Every column has the same number of candidates, in order.
+            ic = np.abs(xty / len(y)).reshape(len(groups), -1)
+            kept = np.repeat(ic.max(axis=1) < {cap!r}, ic.shape[1])
+            gram = (x.T @ x)[np.ix_(kept, kept)].astype(np.float64)
+            gram[np.diag_indices_from(gram)] += {penalty!r}
+            w = np.linalg.solve(gram, xty[kept].astype(np.float64))
         self.w = dict(zip((n for n, k in zip(names, kept) if k), w.tolist()))
 
     def predict(self, df):
