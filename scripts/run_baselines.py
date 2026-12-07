@@ -59,7 +59,7 @@ def codes(seed: int, market: synthetic.Config) -> dict[str, str]:
     alphas = {
         "naive": baselines.naive(syn.panel)[0],
         "template": baselines.template_code(list(syn.panel.schema.features)),
-        "oracle": baselines.oracle_code(truth, syn.panel.schema),
+        "oracle": baselines.oracle_code(truth, syn.panel.schema, market.n_visible),
     }
     if truth.leaky is not None:
         alphas["leaky"] = baselines.column_code(truth.leaky)

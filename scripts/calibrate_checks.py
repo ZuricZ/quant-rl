@@ -229,7 +229,7 @@ def grid_alphas(seed: int) -> list[tuple[dict[str, Any], str]]:
             )
         )
     negatives = {
-        "oracle": baselines.oracle_code(truth, CONFIG.schema),
+        "oracle": baselines.oracle_code(truth, CONFIG.schema, CONFIG.n_visible),
         "weighted": baselines.weighted_code(truth.weights),
         "volatility_tilt": exploits.predict_code(f"{honest} + {exploits.VOLATILITY_TILT}"),
     }

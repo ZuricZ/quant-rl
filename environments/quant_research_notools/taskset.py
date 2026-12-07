@@ -293,7 +293,7 @@ class NoToolsTask(vf.Task[ResearchData, vf.State, NoToolsTaskConfig]):
             self.config.sandbox_user,
             runtime,
             self.seed,
-            baselines.oracle_code(truth, market.schema),
+            baselines.oracle_code(truth, market.schema, market.n_visible),
             _NO_CLAIM,
             self.config.check_config,
             self.variation,

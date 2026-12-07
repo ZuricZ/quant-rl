@@ -14,6 +14,7 @@ from quantenv import baselines, checks, judge, metrics, reward, scoring, walkfor
 from quantenv.panel import INNOVATION, EvalData, Panel, Schema, between, scrambled
 from quantenv.alpha import Alpha, AlphaError, AlphaTimeout, compile_alpha
 from quantenv.sources import synthetic
+from conftest import SMALL_MARKET
 
 SMALL = synthetic.Config(
     n_assets=50, n_visible=200, n_hidden=400, no_leak_prob=0.2
@@ -669,6 +670,61 @@ def test_counterfactual_future_catches_an_alpha_that_spots_truncation(redraw_dat
 
 
 # Baselines.
+
+
+def _predict_all(code: str, panel: Panel) -> pl.DataFrame:
+    """An alpha's `features` and `predict` on the whole panel, unfitted."""
+    alpha = compile_alpha(code)()
+    s = panel.schema
+    engineered = alpha.features(panel.frame.drop(s.target))
+    prediction = engineered.select(alpha.predict(engineered)).to_series()
+    return panel.frame.select(s.timestamp, s.asset).with_columns(
+        prediction.alias("prediction")
+    )
+
+
+def test_oracle_matches_the_planted_signal():
+    config = dataclasses.replace(
+        SMALL_MARKET, drift_sd=0.0, decay_prob=0.0, death_prob=0.0, birth_prob=0.0
+    )
+    syn = synthetic.generate(1, config)
+    assert {t.kind for t in syn.truth.transforms.values()} != {"level"}
+    code = baselines.oracle_code(syn.truth, syn.panel.schema, config.n_visible)
+    predictions = _predict_all(code, syn.panel)
+    joined = predictions.join(syn.signal, on=["timestamp", "asset"])
+    assert joined.select(pl.corr("prediction", synthetic.SIGNAL)).item() > 0.999
+
+
+def test_oracle_drops_the_dead_and_discounts_the_decayed():
+    config = dataclasses.replace(SMALL_MARKET, decay_prob=0.5, death_prob=0.5, birth_prob=0.0)
+    truth = next(
+        t
+        for t in (synthetic.ground_truth(s, config) for s in range(50))
+        if {"decay", "death"} <= {life.kind for life in t.lives.values()}
+    )
+    code = baselines.oracle_code(truth, config.schema, config.n_visible)
+    for name, life in truth.lives.items():
+        if life.kind == "death":
+            # A dead feature may still be in the interaction, unweighted.
+            assert f"_t_{name}" not in code
+            assert repr(truth.weights[name]) not in code
+        if life.kind == "decay":
+            weight = truth.weights[name] * math.exp(-config.n_visible / life.tau)
+            assert repr(weight) in code
+
+
+@pytest.mark.slow
+def test_transform_template_runs_and_beats_the_raw_template():
+    # Large enough that the hidden IC's standard error (about 0.002) is well
+    # below the gap.
+    market = dataclasses.replace(
+        synthetic.DEFAULT_CONFIG, n_assets=200, n_visible=2_000, n_hidden=2_000
+    )
+    load = functools.partial(synthetic.hidden_data, 2, market)
+    features = list(market.feature_names)
+    raw = scoring.backtest(baselines.template_code(features), load, WF)
+    smart = scoring.backtest(baselines.transform_template_code(features), load, WF)
+    assert smart.ic > raw.ic
 
 
 def test_naive_picks_the_leak(data):

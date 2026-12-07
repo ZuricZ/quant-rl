@@ -171,7 +171,7 @@ def measure_task(index: int, secret: str) -> list[dict]:
     codes = {
         "naive": baselines.naive(visible.panel)[0],
         "template": baselines.template_code(list(visible.panel.schema.features)),
-        "oracle": baselines.oracle_code(truth, visible.panel.schema),
+        "oracle": baselines.oracle_code(truth, visible.panel.schema, market.n_visible),
         **{name: _predict(body) for name, body in PAST_RETURN.items()},
     }
     if index < EXPLOIT_TASKS:

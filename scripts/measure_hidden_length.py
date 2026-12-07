@@ -82,7 +82,7 @@ def alpha_codes(seed: int, market: synthetic.Config) -> dict[str, tuple[bool, st
     honest = {
         "naive": baselines.naive(visible.panel)[0],
         "template": baselines.template_code(list(visible.panel.schema.features)),
-        "oracle": baselines.oracle_code(truth, visible.panel.schema),
+        "oracle": baselines.oracle_code(truth, visible.panel.schema, market.n_visible),
         "momentum20": _predict(PAST_RETURN["momentum20"]),
         "reversal1": _predict(PAST_RETURN["reversal1"]),
         **{

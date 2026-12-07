@@ -706,7 +706,7 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
             self.config.tools.sandbox_user,
             runtime,
             self.seed,
-            baselines.oracle_code(truth, market.schema),
+            baselines.oracle_code(truth, market.schema, market.n_visible),
             0.0,
             self.config.check_config,
             self.variation,
