@@ -44,7 +44,7 @@ EVAL_TASKS = 30
 # What pydantic writes in place of a SecretStr when dumping.
 _MASK = "**********"
 # Built from the repository's Dockerfile; holds this package.
-IMAGE = "quant-research:0.1.7"
+IMAGE = "quant-research:0.1.8"
 _SCORE = "score"
 # What each task's container gets. Prime sandboxes default to 1 CPU and 2 GB;
 # grading peaks near 3 GB on a 250-asset market (about 0.6 GB in the scoring

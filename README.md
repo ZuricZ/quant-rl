@@ -219,7 +219,7 @@ uv run pytest -q -m e2e     # run_models.py dry runs: after changing it or the m
 uv run python scripts/run_baselines.py --secret my-secret --tasks 5
 
 # Build the task image and validate both tasksets in Docker.
-docker build -t quant-research:0.1.7 .
+docker build -t quant-research:0.1.8 .
 export QUANT_RESEARCH_SECRET=my-secret
 uv run vf-validate quant-research --runtime.type docker -n 2
 uv run vf-validate quant-research-notools --runtime.type docker -n 2
@@ -248,9 +248,9 @@ pass one with `--env.taskset.task.image`.
 with `PRIME_API_KEY` set:
 
 ```bash
-prime images push quant-research:0.1.7 --context .
+prime images push quant-research:0.1.8 --context .
 uv run python scripts/run_models.py --secret my-secret stub --tasks 1 --rollouts 1 \
-    --runtime prime --image prime/zuricz/quant-research:0.1.7
+    --runtime prime --image prime/zuricz/quant-research:0.1.8
 ```
 
 ### Evaluating a training run
