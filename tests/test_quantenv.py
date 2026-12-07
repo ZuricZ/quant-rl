@@ -743,9 +743,10 @@ def _fitted(code: str, panel: Panel) -> Alpha:
     return alpha
 
 
-def test_ridge_template_screens_out_the_leak(data):
+@pytest.mark.parametrize("code", [baselines.transform_template_code, baselines.ridge_template_code])
+def test_templates_screen_out_every_transform_of_the_leak(data, code):
     features = list(data.panel.schema.features)
-    model = _fitted(baselines.ridge_template_code(features), data.panel)
+    model = _fitted(code(features), data.panel)
     leaky = data.truth.leaky
     assert model.w
     assert not [n for n in model.w if n.startswith(f"_t_{leaky}|")]

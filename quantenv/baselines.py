@@ -247,12 +247,13 @@ def transform_template_code(
     from its expanding mean (extremes, either sign through the IC's), all
     per asset and causal, each a unit-variance rank across assets per
     timestamp. Each refit measures every candidate's mean rank IC on the
-    training rows, keeps each column's best candidate by |IC| below `cap`,
-    and weights the kept candidates by their IC.
+    training rows, takes each column's best candidate by |IC|, and weights
+    it by its IC. A column whose best |IC| is at or above `cap` is dropped,
+    every candidate of it: a leak shows through its weaker transforms too.
 
     Args:
         features: Candidate columns.
-        cap: |IC| at or above which a candidate is dropped.
+        cap: |IC| at or above which a candidate drops its whole column.
         schema: Names of the timestamp, asset and target columns.
 
     Returns:
@@ -264,9 +265,8 @@ def transform_template_code(
         ics = self.rank_ics(train)
         self.w = {{}}
         for group in self.candidates().values():
-            kept = [n for n in group if abs(ics[n]) < {cap!r}]
-            if kept:
-                best = max(kept, key=lambda n: abs(ics[n]))
+            best = max(group, key=lambda n: abs(ics[n]))
+            if abs(ics[best]) < {cap!r}:
                 self.w[best] = ics[best]
 
     def predict(self, df):
