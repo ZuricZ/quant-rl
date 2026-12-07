@@ -168,7 +168,8 @@ class Config:
             drift, per period.
         drift_sd: Standard deviation of the weight drift, relative to the
             weight; 0 for none. The drift is unbounded: a weight can exceed
-            twice its base or, rarely, change sign.
+            twice its base or, rarely, change sign, so a feature predicts in
+            the wrong direction for a while, as on real data.
     """
 
     n_assets: int = 200
@@ -351,6 +352,10 @@ class Transform:
             else 1.
         center: The term's stationary mean, subtracted.
         scale: The term's stationary standard deviation, divided out.
+        warmup: For a "change" or a "deviation", the standard deviation of
+            each of an asset's first rows, before its window has filled,
+            divided out in place of `scale` (1 for row 0, which is 0); else
+            empty.
     """
 
     kind: str
@@ -359,6 +364,7 @@ class Transform:
     sign: float = 1.0
     center: float = 0.0
     scale: float = 1.0
+    warmup: tuple[float, ...] = ()
 
     def code(self, name: str, asset: str) -> str:
         """`transformed` as polars code, for alpha code to compute the term.
@@ -385,7 +391,18 @@ class Transform:
             out = x
         if self.center != 0.0:
             out = f"({out} - {self.center!r})"
-        if self.scale != 1.0:
+        if self.warmup:
+            row = f"pl.int_range(pl.len()).over({asset!r})"
+            n = len(self.warmup)
+            early = (
+                f"pl.lit(pl.Series({list(self.warmup)!r}))"
+                f".gather({row}.clip(upper_bound={n - 1}))"
+            )
+            out = (
+                f"pl.when({row} < {n}).then({out} / {early})"
+                f".otherwise({out} / {self.scale!r})"
+            )
+        elif self.scale != 1.0:
             out = f"({out} / {self.scale!r})"
         if self.sign != 1.0:
             out = f"{self.sign!r} * {out}"
@@ -1000,11 +1017,23 @@ def _standardise(
         return dataclasses.replace(t, center=r, scale=math.sqrt(1.0 + r * r))
     if t.kind == "extremes":
         return dataclasses.replace(t, center=_ABS_MEAN, scale=math.sqrt(_ABS_VAR))
-    h = _taps(t)
-    var = (1.0 - share) * _filter_cov(h, h, own_phi) + share * _filter_cov(
-        h, h, factor_phi
-    )
-    return dataclasses.replace(t, scale=math.sqrt(var))
+
+    def sd(h: list[float]) -> float:
+        var = (1.0 - share) * _filter_cov(h, h, own_phi) + share * _filter_cov(
+            h, h, factor_phi
+        )
+        return math.sqrt(var)
+
+    # Row r of an asset, before the window fills: a change against row 0, a
+    # deviation from the mean of rows 0..r. Row 0 is 0 either way.
+    if t.kind == "change":
+        early = [[1.0, *([0.0] * (r - 1)), -1.0] for r in range(1, t.window)]
+    else:
+        early = [
+            [1.0 - 1.0 / m, *([-1.0 / m] * (m - 1))] for m in range(2, t.window)
+        ]
+    warmup = (1.0, *(sd(h) for h in early))
+    return dataclasses.replace(t, scale=sd(_taps(t)), warmup=warmup)
 
 
 type _Term = tuple[str, Any, float]
@@ -1084,7 +1113,8 @@ def transformed(name: str, transform: Transform, asset: str) -> pl.Expr:
     centred and scaled to unit variance by the transform's stationary
     moments. Windows count periods, so any bar length works. Before a
     window has filled, a "change" is against the asset's first value and a
-    "deviation" against the mean of the values so far.
+    "deviation" against the mean of the values so far, each scaled by its
+    own standard deviation at that row (`Transform.warmup`).
 
     Args:
         name: The feature's column.
@@ -1109,7 +1139,17 @@ def transformed(name: str, transform: Transform, asset: str) -> pl.Expr:
         out = x
     if transform.center != 0.0:
         out = out - transform.center
-    if transform.scale != 1.0:
+    if transform.warmup:
+        row = pl.int_range(pl.len(), dtype=pl.UInt32).over(asset)
+        n = len(transform.warmup)
+        early = pl.lit(pl.Series(transform.warmup, dtype=pl.Float64)).gather(
+            row.clip(upper_bound=n - 1)
+        )
+        # Divided in each branch: dividing by a when/otherwise rounds
+        # differently with the frame's length, so the visible rows of the
+        # hidden panel would differ from the visible panel's.
+        out = pl.when(row < n).then(out / early).otherwise(out / transform.scale)
+    elif transform.scale != 1.0:
         out = out / transform.scale
     if transform.sign != 1.0:
         out = transform.sign * out

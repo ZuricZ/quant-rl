@@ -93,6 +93,29 @@ def test_transformed_columns_have_unit_variance(transform_data):
         assert column.std() == pytest.approx(1.0, rel=0.05)
 
 
+def test_transformed_columns_have_unit_variance_before_their_window_fills(
+    transform_data,
+):
+    # Row 0 of a change or a deviation is 0 by construction; every later row
+    # has unit variance, including those before the window has filled.
+    frame = transform_data.panel.frame.with_columns(
+        pl.int_range(pl.len()).over("asset").alias("row")
+    )
+    early = [
+        (name, t)
+        for name, t in transform_data.truth.transforms.items()
+        if t.kind in ("change", "deviation")
+    ]
+    assert early
+    for name, t in early:
+        column = (
+            frame.with_columns(synthetic.transformed(name, t, "asset").alias("x"))
+            .filter(pl.col("row").is_between(1, t.window - 2))
+            .get_column("x")
+        )
+        assert column.std() == pytest.approx(1.0, rel=0.1), (name, t)
+
+
 def test_standardised_return_has_unit_variance(transform_data):
     z = transform_data.panel.frame["fwd_return"]  # No factors or vol in PLAIN.
     assert z.std() == pytest.approx(synthetic.PLAIN.return_vol, rel=0.03)
