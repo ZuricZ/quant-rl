@@ -8,6 +8,9 @@ agent would:
 - transform_template: the template on each column's conventional transforms
   (level, changes, deviations from a rolling mean, extremes), keeping each
   column's best by IC: research done, in-sample weights trusted.
+- ridge_template: a ridge regression of the target on all those transforms
+  together, after dropping columns that look like a leak: a model fitted
+  rather than signals weighted one at a time.
 - oracle: the real features through their true transforms, their
   interaction and any past-return signal at their true weights as of the
   end of the visible period, from the generator's ground truth. A baseline only;
@@ -67,6 +70,9 @@ def codes(seed: int, market: synthetic.Config) -> dict[str, str]:
         "naive": baselines.naive(syn.panel)[0],
         "template": baselines.template_code(features),
         "transform_template": baselines.transform_template_code(
+            features, schema=syn.panel.schema
+        ),
+        "ridge_template": baselines.ridge_template_code(
             features, schema=syn.panel.schema
         ),
         "oracle": baselines.oracle_code(truth, syn.panel.schema, market.n_visible),

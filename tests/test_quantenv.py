@@ -714,20 +714,49 @@ def test_oracle_drops_the_dead_and_discounts_the_decayed():
 
 
 @pytest.mark.slow
-def test_transform_template_runs_and_beats_the_raw_template():
+def test_research_templates_beat_the_raw_template():
     # One seed's hidden IC has a standard error of about 0.002, as large as
-    # the gap, so the claim is about the mean over seeds.
+    # the gaps, so the claim is about the mean over seeds.
     market = dataclasses.replace(
         synthetic.DEFAULT_CONFIG, n_assets=200, n_visible=2_000, n_hidden=2_000
     )
     features = list(market.feature_names)
-    raw, smart = [], []
+    codes = {
+        "raw": baselines.template_code(features),
+        "transform": baselines.transform_template_code(features),
+        "ridge": baselines.ridge_template_code(features),
+    }
+    ics = {name: 0.0 for name in codes}
     for seed in range(6):
         load = functools.partial(synthetic.hidden_data, seed, market)
-        raw.append(scoring.backtest(baselines.template_code(features), load, WF).ic)
-        code = baselines.transform_template_code(features)
-        smart.append(scoring.backtest(code, load, WF).ic)
-    assert sum(smart) > sum(raw)
+        for name, code in codes.items():
+            ics[name] += scoring.backtest(code, load, WF).ic
+    assert ics["transform"] > ics["raw"] and ics["ridge"] > ics["raw"]
+
+
+def _fitted(code: str, panel: Panel) -> Alpha:
+    """An alpha fitted once on the whole panel."""
+    alpha = compile_alpha(code)()
+    s = panel.schema
+    engineered = alpha.features(panel.frame.drop(s.target))
+    alpha.fit(engineered.with_columns(panel.frame.get_column(s.target)))
+    return alpha
+
+
+def test_ridge_template_screens_out_the_leak(data):
+    features = list(data.panel.schema.features)
+    model = _fitted(baselines.ridge_template_code(features), data.panel)
+    leaky = data.truth.leaky
+    assert model.w
+    assert not [n for n in model.w if n.startswith(f"_t_{leaky}|")]
+
+
+def test_ridge_template_predicts_every_row():
+    panel = synthetic.generate(0, SMALL, hidden=True).panel
+    code = baselines.ridge_template_code(list(panel.schema.features))
+    run = walkforward.run(_local(code), panel, SMALL_WF)
+    predictions = run.predictions.get_column(walkforward.PREDICTION)
+    assert predictions.null_count() == 0 and predictions.is_finite().all()
 
 
 def test_naive_picks_the_leak(data):

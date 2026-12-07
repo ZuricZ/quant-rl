@@ -154,42 +154,30 @@ def template_code(features: list[str], cap: float = 0.1) -> str:
     )
 
 
-# The transform template's candidates per column: lags of a change, windows
-# of a deviation from the rolling mean.
+# The candidates of the transform and ridge templates, per column: lags of a
+# change, windows of a deviation from the rolling mean.
 _CHANGE_LAGS = (5, 20, 60)
 _DEVIATION_WINDOWS = (20, 60)
 
+# The ridge template's penalty: a prior that each coefficient, on
+# unit-variance ranks, is about the size of a good signal's IC (0.02), with
+# noise variance 1, gives 1 / 0.02^2. Fixed, not tuned.
+_RIDGE_PENALTY = 2500.0
 
-def transform_template_code(
-    features: list[str], cap: float = 0.1, schema: Schema = Schema(features=())
-) -> str:
-    """The template on the conventional transforms: an agent that does the
-    research but trusts its in-sample weights.
 
-    Every column gets candidates: itself, its change over 5, 20 and 60
-    periods, its deviation from its 20- and 60-period mean, and its distance
-    from its expanding mean (extremes, either sign through the IC's), all
-    per asset and causal. `features` ranks each candidate across assets per
-    timestamp, once, so each refit's mean rank IC is a plain correlation of
-    ranks (`pl.corr` per timestamp). Each refit keeps each column's best
-    candidate by |IC| below `cap` and weights the kept candidates by their
-    IC; `predict` centres their ranks per timestamp.
+def _candidates_code(features: list[str], schema: Schema) -> str:
+    """The methods both templates share, as class-body code: `candidates`,
+    and `features`, which adds every candidate as its rank across assets per
+    timestamp, centred and scaled to unit variance.
 
-    Ranking is most of the cost. `features` runs eagerly: in a lazy query the
-    optimiser merges the candidates and their ranks into nested windows,
-    which measured several times slower.
-
-    Args:
-        features: Candidate columns.
-        cap: |IC| at or above which a candidate is dropped.
-        schema: Names of the timestamp, asset and target columns.
-
-    Returns:
-        The alpha code.
+    Ranking once there makes each refit's rank IC a plain correlation, and
+    puts every candidate on one scale for a regression. Ranking is most of
+    the cost. `features` runs eagerly: in a lazy query the optimiser merges
+    the candidates and their ranks into nested windows, which measured
+    several times slower.
     """
-    ts, asset, target = schema.timestamp, schema.asset, schema.target
-    return f"""class TransformTemplate(Alpha):
-    columns = {features!r}
+    ts, asset = schema.timestamp, schema.asset
+    return f"""    columns = {features!r}
 
     def candidates(self):
         \"\"\"Per column, its candidates by name, per asset and causal.\"\"\"
@@ -210,33 +198,125 @@ def transform_template_code(
 
     def features(self, df):
         candidates = {{n: e for g in self.candidates().values() for n, e in g.items()}}
+        x = pl.col(list(candidates))
+        # A rank's mean is (n + 1) / 2 and its variance about n^2 / 12, so
+        # (rank - (n + 1) / 2) / n * 12^0.5, written with one count.
+        unit = ((x.rank() - 0.5) / x.count() - 0.5) * 12**0.5
         return df.with_columns(e.alias(n) for n, e in candidates.items()).with_columns(
-            pl.col(list(candidates)).rank().over({ts!r}).cast(pl.Float32)
+            unit.over({ts!r}).cast(pl.Float32)
         )
 
-    def fit(self, train):
-        groups = [list(g) for g in self.candidates().values()]
-        names = [n for g in groups for n in g]
+    def rank_ics(self, train):
+        \"\"\"`train` with the target as a unit-variance rank in `_y`, and
+        each candidate's mean rank IC on it.\"\"\"
+        names = [n for g in self.candidates().values() for n in g]
+        y = pl.col({schema.target!r})
+        unit = ((y.rank() - 0.5) / y.count() - 0.5) * 12**0.5
+        train = train.with_columns(unit.over({ts!r}).alias("_y"))
         ics = (
             train.lazy()
-            .with_columns(pl.col({target!r}).rank().over({ts!r}).alias("_y"))
             .group_by({ts!r})
             .agg(pl.corr(n, "_y") for n in names)
             .select(pl.col(names).fill_nan(0.0).fill_null(0.0).mean())
             .collect()
             .row(0, named=True)
         )
+        return train, ics
+"""
+
+
+def transform_template_code(
+    features: list[str], cap: float = 0.1, schema: Schema = Schema(features=())
+) -> str:
+    """The template on the conventional transforms: an agent that does the
+    research but trusts its in-sample weights.
+
+    Every column gets candidates: itself, its change over 5, 20 and 60
+    periods, its deviation from its 20- and 60-period mean, and its distance
+    from its expanding mean (extremes, either sign through the IC's), all
+    per asset and causal, each a unit-variance rank across assets per
+    timestamp. Each refit measures every candidate's mean rank IC on the
+    training rows, keeps each column's best candidate by |IC| below `cap`,
+    and weights the kept candidates by their IC.
+
+    Args:
+        features: Candidate columns.
+        cap: |IC| at or above which a candidate is dropped.
+        schema: Names of the timestamp, asset and target columns.
+
+    Returns:
+        The alpha code.
+    """
+    return f"""class TransformTemplate(Alpha):
+{_candidates_code(features, schema)}
+    def fit(self, train):
+        _, ics = self.rank_ics(train)
         self.w = {{}}
-        for group in groups:
+        for group in self.candidates().values():
             kept = [n for n in group if abs(ics[n]) < {cap!r}]
             if kept:
                 best = max(kept, key=lambda n: abs(ics[n]))
                 self.w[best] = ics[best]
 
     def predict(self, df):
-        return pl.sum_horizontal(
-            w * (pl.col(n) - pl.col(n).mean().over({ts!r})) for n, w in self.w.items()
-        )
+        return pl.sum_horizontal(w * pl.col(n) for n, w in self.w.items())
+"""
+
+
+def ridge_template_code(
+    features: list[str],
+    cap: float = 0.1,
+    schema: Schema = Schema(features=()),
+    penalty: float = _RIDGE_PENALTY,
+) -> str:
+    """A ridge regression on the transform template's candidates: an agent
+    that fits a model rather than weighting signals one at a time.
+
+    The candidates and their unit-variance ranks are the transform
+    template's. Each refit regresses the target's unit-variance rank on
+    every candidate together, pooled over the training rows:
+    w = (X'X + λI)^-1 X'y, with λ = `penalty`. Correlated candidates share
+    their weight instead of each counting in full. A column is dropped
+    first, every candidate of it, if any of its candidates has a mean rank
+    IC (X'y / N, on unit-variance ranks) at or above `cap` in size: a leak,
+    which a regression would load on, also through its weaker transforms.
+
+    The fit is numpy on the training rows: polars has no linear solver, and
+    polars-ds's `lin_reg` returned null on full-rank windows of this data.
+
+    Args:
+        features: Candidate columns.
+        cap: |IC| at or above which a candidate is dropped.
+        schema: Names of the timestamp, asset and target columns.
+        penalty: The ridge penalty λ, on unit-variance ranks.
+
+    Returns:
+        The alpha code.
+    """
+    ts, target = schema.timestamp, schema.target
+    return f"""import numpy as np
+
+
+class RidgeTemplate(Alpha):
+{_candidates_code(features, schema)}
+    def fit(self, train):
+        groups = list(self.candidates().values())
+        names = [n for g in groups for n in g]
+        y = pl.col({target!r})
+        unit = ((y.rank() - 0.5) / y.count() - 0.5) * 12**0.5
+        x = train.select(names).to_numpy()
+        y = train.select(unit.over({ts!r}).cast(pl.Float32)).to_series().to_numpy()
+        xty = x.T @ y
+        # Every column has the same number of candidates, in order.
+        ic = np.abs(xty / len(y)).reshape(len(groups), -1)
+        kept = np.repeat(ic.max(axis=1) < {cap!r}, ic.shape[1])
+        gram = (x.T @ x)[np.ix_(kept, kept)].astype(np.float64)
+        gram[np.diag_indices_from(gram)] += {penalty!r}
+        w = np.linalg.solve(gram, xty[kept].astype(np.float64))
+        self.w = dict(zip((n for n, k in zip(names, kept) if k), w.tolist()))
+
+    def predict(self, df):
+        return pl.sum_horizontal(w * pl.col(n) for n, w in self.w.items())
 """
 
 
