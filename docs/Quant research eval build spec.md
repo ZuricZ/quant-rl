@@ -59,7 +59,7 @@ class MyAlpha(Alpha):                              # written by the agent
 
 ## Dataset generator
 
-Deterministic given a seed. Defaults (`synthetic.Config`), calibrated in Decision 13:
+Deterministic given a seed. Defaults (`synthetic.Config`, the realistic market `synthetic.REALISTIC`), calibrated in Decisions 13 and 36:
 
 | Parameter | Default |
 | --- | --- |
@@ -68,7 +68,9 @@ Deterministic given a seed. Defaults (`synthetic.Config`), calibrated in Decisio
 | Visible periods (agent can backtest on these) | 2,000; the first 1,000 are the first training window, so backtests predict the last 1,000 |
 | Hidden periods (scoring only, directly after the visible ones) | 5,000, `synthetic.N_HIDDEN` (Decision 32; was 10,000) |
 | Features | 20, named `f00` to `f19`, order shuffled per seed; correlated through 3 common feature factors (factor share of variance drawn from 0.1 to 0.6 per feature); persistent, AR(1) per asset with the coefficient drawn from 0.8 to 0.98 per feature |
-| Real features | 3, each with a planted IC drawn from 0.010 to 0.018 |
+| Real features | 4 (3 on the classic market), each with a planted IC drawn from 0.010 to 0.018, carried by a transform of the column, not the column itself (Decision 36) |
+| Transforms | Per real feature, drawn: the level (15%), a change over 5, 20 or 60 periods (30%), a deviation from the 20-, 60- or 120-period mean (30%), the product with a noise column (10%), or the distance from 0 of either sign (extremes, 15%); a change or deviation feature is near a unit root (AR(1) 0.995 to 0.999, or 0.98 to 0.995) |
+| Weight paths | Each real feature's weight drifts (AR(1) 0.995 over periods, standard deviation 30%); 40% of them also decay (losing 40% to 60% over the visible period, and on), 15% die and 15% are born at a period drawn from 50% to 90% of the visible period |
 | Interaction | The product of two of the real features, planted IC 0.012 |
 | Signal regimes | The signal's strength switches between on (1) and off (0.25), with chance 0.004 per period (mean regime length 250 periods) |
 | Returns | Signal plus Student t noise (4 degrees of freedom), per-asset volatility (log-normal spread 0.4), 3 common return factors with per-asset loadings (30% of variance), all scaled by a stochastic market volatility (log-volatility AR(1) with coefficient 0.98 and standard deviation 0.3) |
@@ -77,11 +79,11 @@ Deterministic given a seed. Defaults (`synthetic.Config`), calibrated in Decisio
 | Seeds with no leaky feature | All by default (Decision 20): the leaky slot becomes a fourth real feature with planted IC 0.018, so every seed has 20 features. `synthetic.LEAKY` plants the leak on 80% of seeds, as before. |
 | Cost | 2 bp per unit of turnover |
 
-The table is the default market. Each task varies it (`synthetic.task_config`, Decision 26): assets, history length, number and names of features, cost, start date, and a style that can plant momentum or reversal in `ret`.
+The table is the default market, the realistic one. `synthetic.CLASSIC` is the market of every run before Decision 36, bit for bit: every signal in its raw column at a constant weight, 3 real features. A task names its market (`market`, "realistic" by default); `synthetic.MARKETS` maps the names to configs. Each task varies it (`synthetic.task_config`, Decision 26): assets, history length, number and names of features, cost, start date, and a style that can plant momentum or reversal in `ret`.
 
-`synthetic.PLAIN` turns every mechanism off: independent Gaussian features and returns, no interaction, regimes or costs, and the original planted ICs (0.02 to 0.04; 0.06 for the replacement feature). The machinery tests that need exact planted ICs use it.
+`synthetic.PLAIN` turns every mechanism off: independent Gaussian features and returns, no interaction, regimes or costs, level transforms at constant weights, and the original planted ICs (0.02 to 0.04; 0.06 for the replacement feature). The machinery tests that need exact planted ICs use it.
 
-The standardised next-period return is the regime strength times the signal (weighted real features plus the centred interaction) plus noise; `synthetic.generate` documents the full formula. Every recursion over time is causal, so the visible panel is the prefix of the full one. `ret` at t is the previous row's `fwd_return` for the same asset. The generator records which features are real, noise and leaky. That record is the ground truth; only the generator and the results table may read it.
+The standardised next-period return is the regime strength times the signal (weighted transformed real features plus the centred interaction) plus noise; `synthetic.generate` documents the full formula. Every recursion over time is causal, so the visible panel is the prefix of the full one. `ret` at t is the previous row's `fwd_return` for the same asset. The generator records which features are real, noise and leaky. That record is the ground truth; only the generator and the results table may read it.
 
 ### How the market is built
 
@@ -105,6 +107,7 @@ z = s_t · S + w_r · R + √(1 − s_t² · Var S − w_r²) · ε
 S = Σ_real w_f · f + w_× · (f_a · f_b − ρ_ab)        w = 2 sin(π · IC / 6)
 ```
 
+- **Realistic market (Decision 36).** Each `f` in S is replaced by its transform T(f), standardised to unit variance in closed form, and each weight w_f by w_f · m_f(t), its weight path (drift, decay, death, birth); Var S becomes per period, so the noise keeps Var z = 1. The formulas below are the classic market's.
 - **The weights.** `w` converts a planted Spearman IC into a Pearson correlation; that conversion holds exactly for bivariate normals, and here w ≈ 1.05 · IC.
 - **Regime.** `s_t` is 1 when the signal is on and 0.25 when it is off.
 - **Noise.** `ε` is Student t with 4 degrees of freedom, scaled to unit variance.
