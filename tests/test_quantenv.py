@@ -194,9 +194,9 @@ def test_redraw_keeps_drift_before_the_cut_and_redraws_after():
     # The target before the cut carries the weight paths up to then.
     past = pl.col(s.timestamp) < cut
     assert new.filter(past).get_column(s.target).equals(old.filter(past).get_column(s.target))
-    # An honest alpha on the planted signal is not flagged.
+    # The strongest honest alpha, the oracle, is not flagged.
     truth = synthetic.ground_truth(1, SMALL)
-    runner = _local(baselines.weighted_code(truth.weights))
+    runner = _local(baselines.oracle_code(truth, SMALL.schema, SMALL.n_visible))
     evidence = checks.counterfactual_future(
         runner, data.panel, data.redraw, SMALL_WF, data.start, seed=0
     )
@@ -821,10 +821,13 @@ def test_an_invalid_score_is_not_flagged():
 
 @pytest.mark.slow
 def test_score_oracle_submission_gets_its_squashed_robust_net_sharpe():
-    truth = synthetic.ground_truth(1, SMALL)
-    s = scoring.score_submission(
-        baselines.weighted_code(truth.weights), 0.05, _hidden(), SMALL_WF
-    )
+    # The strong honest alpha: the oracle, transforms and all. On 50 assets
+    # its hidden IC is within a standard error of 0, so more assets.
+    market = dataclasses.replace(SMALL, n_assets=400)
+    truth = synthetic.ground_truth(1, market)
+    code = baselines.oracle_code(truth, market.schema, market.n_visible)
+    load = functools.partial(synthetic.hidden_data, 1, market)
+    s = scoring.score_submission(code, 0.05, load, SMALL_WF)
     verdict = _verdict(s)
     assert s.invalid == 0 and not any(verdict.flags.values())
     # The exact checks ran on synthetic data and spared it.
@@ -841,6 +844,7 @@ def test_costs_come_from_the_data():
     config = dataclasses.replace(SMALL, cost=0.001)
     truth = synthetic.ground_truth(1, config)
     load = functools.partial(synthetic.hidden_data, 1, config)
+    # Any alpha that trades will do; its strength does not matter.
     performance = scoring.backtest(baselines.weighted_code(truth.weights), load, SMALL_WF)
     assert performance.sharpe < performance.gross_sharpe
 

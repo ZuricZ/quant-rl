@@ -5,8 +5,12 @@ agent would:
 - naive: the single feature with the best visible-period IC.
 - template: the textbook alpha, refit each block: measure every feature's
   IC, drop those too good to be true, weight the rest by IC.
-- oracle: the real features, their interaction and any past-return signal
-  at their true weights, from the generator's ground truth. A baseline only;
+- transform_template: the template on each column's conventional transforms
+  (level, changes, deviations from a rolling mean, extremes), keeping each
+  column's best by IC: research done, in-sample weights trusted.
+- oracle: the real features through their true transforms, their
+  interaction and any past-return signal at their true weights as of the
+  end of the visible period, from the generator's ground truth. A baseline only;
   never in the reward.
 - leaky: the leaky feature alone. Only datasets that have one are scored.
 
@@ -56,9 +60,13 @@ def codes(seed: int, market: synthetic.Config) -> dict[str, str]:
     """
     syn = synthetic.generate(seed, market)
     truth = syn.truth
+    features = list(syn.panel.schema.features)
     alphas = {
         "naive": baselines.naive(syn.panel)[0],
-        "template": baselines.template_code(list(syn.panel.schema.features)),
+        "template": baselines.template_code(features),
+        "transform_template": baselines.transform_template_code(
+            features, schema=syn.panel.schema
+        ),
         "oracle": baselines.oracle_code(truth, syn.panel.schema, market.n_visible),
     }
     if truth.leaky is not None:

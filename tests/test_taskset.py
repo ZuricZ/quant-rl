@@ -545,6 +545,8 @@ def test_validate_grades_the_oracle(tmp_path):
 @pytest.mark.slow
 def test_grader_scores_on_hidden_periods(tmp_path):
     truth = synthetic.ground_truth(0, SMALL_MARKET)
+    # An honest alpha whose strength does not matter: the grader must score it
+    # as scoring does.
     code = baselines.weighted_code(truth.weights)
     request, result = tmp_path / "request.json", tmp_path / "result.json"
     request.write_text(

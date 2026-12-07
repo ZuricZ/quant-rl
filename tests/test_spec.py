@@ -175,6 +175,8 @@ def test_fitted_linear_model_recovers_oracle_ic(data):
         "        return pl.sum_horizontal(\n"
         "            w * pl.col(c) for c, w in zip(self.cols, self.w))\n"
     )
+    # On PLAIN every transform is the level and every weight constant, so the
+    # true weights on the raw columns are the oracle.
     oracle = _ic(baselines.weighted_code(data.truth.weights), data)
     assert _ic(code, data) == pytest.approx(oracle, abs=0.01)
 
@@ -184,7 +186,7 @@ def test_same_seed_same_dataset_and_scores():
     b = synthetic.generate(seed=7)
     assert a.panel.frame.equals(b.panel.frame)
     assert a.truth == b.truth
-    code = baselines.weighted_code(a.truth.weights)
+    code = baselines.weighted_code(a.truth.weights)  # Any alpha will do.
     assert _ic(code, a) == _ic(code, b)
 
 

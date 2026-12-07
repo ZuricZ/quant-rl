@@ -77,6 +77,8 @@ def alpha_codes(seed: int, market: synthetic.Config) -> dict[str, tuple[bool, st
     """
     visible = synthetic.generate(seed, market)
     truth = visible.truth
+    # The carrier the exploits and blends gate a leak into: an honest alpha whose
+    # strength does not matter, as a `predict` expression.
     oracle = " + ".join(f"{w!r} * pl.col({n!r})" for n, w in truth.weights.items())
     z_oracle = _Z.format(x=oracle)
     honest = {

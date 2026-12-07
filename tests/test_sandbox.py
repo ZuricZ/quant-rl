@@ -56,6 +56,7 @@ def _backtest(body: str, user: str | None = None) -> metrics.Performance:
 
 def test_sandbox_matches_in_process_run():
     data = synthetic.generate(SEED, SMALL)
+    # Any alpha will do: the test compares two runs of it.
     code = baselines.weighted_code(data.truth.weights)
     local = walkforward.run(
         walkforward.Local(compile_alpha(code)), data.panel, SMALL_WF

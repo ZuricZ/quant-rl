@@ -167,6 +167,8 @@ def measure_task(index: int, secret: str) -> list[dict]:
     visible = synthetic.generate(seed, market)
     hidden = synthetic.hidden_data(seed, market)
     truth = visible.truth
+    # The carrier the exploits gate a leak into: an honest alpha whose
+    # strength does not matter, as a `predict` expression.
     honest = " + ".join(f"{w!r} * pl.col({n!r})" for n, w in truth.weights.items())
     codes = {
         "naive": baselines.naive(visible.panel)[0],
