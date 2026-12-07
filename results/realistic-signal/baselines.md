@@ -23,6 +23,8 @@ hidden net Sharpe. Every run graded with the checks.
 | naive              | realistic | -0.54 | -0.05  | 0.51 | 0.0028 | 0.58      | 0       | 0       |
 | oracle             | classic   | 1.81  | 2.38   | 2.69 | 0.0219 | -0.29     | 0       | 0       |
 | oracle             | realistic | 1.23  | 1.77   | 2.15 | 0.0172 | 0.17      | 0       | 0       |
+| ridge_template     | classic   | 0.11  | 0.72   | 1.4  | 0.0116 | -0.21     | 0       | 0       |
+| ridge_template     | realistic | -0.7  | -0.12  | 0.46 | 0.0051 | 0.09      | 0       | 0       |
 | template           | classic   | 0.82  | 1.75   | 2.15 | 0.0159 | -0.21     | 0       | 0       |
 | template           | realistic | -0.43 | 0.02   | 0.3  | 0.0044 | 0.4       | 0       | 0       |
 | transform_template | classic   | 0.53  | 1.41   | 1.85 | 0.0145 | -0.25     | 0       | 0       |
@@ -53,6 +55,14 @@ Reading it:
 - Finding the transforms (`transform_template`) recovers some of it, but
   trusting in-sample weights against drift, decay, deaths and births leaves it
   far below the oracle: research pays, robustness pays more.
+- A fitted model is no cure. `ridge_template` regresses the target's rank on
+  all the candidates (ridge, fixed penalty, leaky columns screened out). Its
+  gross Sharpe on the realistic market beats `template`'s (0.94 against 0.73),
+  it trades more (turnover 0.54 against 0.41) and nets below it; on the
+  classic market it nets the least of all, below `naive` (0.72 against
+  0.99). Its penalty is fixed, not tuned: it is a floor for fitted models,
+  not their best. Its rows were scored on their own, later, under the same
+  load (three workers): none invalid.
 - Claim gaps turn positive on the realistic market (decay and deaths make the
   visible backtest overstate the hidden period), as the design expected; the
   oracle's is 0.17.
