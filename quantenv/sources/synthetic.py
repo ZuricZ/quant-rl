@@ -175,7 +175,8 @@ class Config:
     n_hidden: int = N_HIDDEN
     bar: dt.timedelta | None = None
     n_features: int = 20
-    n_real: int = 3
+    # Calibrated on the realistic market (results/realistic-signal).
+    n_real: int = 4
     real_ic_range: tuple[float, float] = (0.01, 0.018)
     leaky_ic: float = 0.3
     no_leak_prob: float = 1.0
@@ -271,6 +272,7 @@ LIFE_KINDS = ("steady", "decay", "death", "birth")
 # raw column at a constant weight. Bit for bit the market of every run before
 # it (tests/test_markets.py).
 CLASSIC = Config(
+    n_real=3,
     transform_mix=(("level", 1.0),),
     decay_prob=0.0,
     death_prob=0.0,
@@ -292,6 +294,7 @@ MARKETS: dict[str, Config] = {"classic": CLASSIC, "realistic": REALISTIC}
 # signal and volatility, no costs, and the original planted ICs and leak
 # rate. For tests of the machinery that need exact planted ICs.
 PLAIN = Config(
+    n_real=3,
     real_ic_range=(0.02, 0.04),
     replacement_ic=0.06,
     interaction_ic=0.0,
