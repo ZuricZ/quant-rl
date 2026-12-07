@@ -375,6 +375,8 @@ def test_life_multiplier_matches_the_weight_path(life):
         synthetic.Transform("level"),
         synthetic.Transform("change", window=3, scale=1.5),
         synthetic.Transform("deviation", window=4, scale=0.7),
+        synthetic.Transform("change", window=3, scale=1.5, warmup=(1.0, 0.8, 1.2)),
+        synthetic.Transform("deviation", window=4, scale=0.7, warmup=(1.0, 0.6, 0.9)),
         synthetic.Transform("conditional", other="g", center=0.2, scale=1.1),
         synthetic.Transform("extremes", sign=-1.0, center=0.8, scale=0.6),
     ],

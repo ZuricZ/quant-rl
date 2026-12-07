@@ -759,6 +759,26 @@ def test_ridge_template_predicts_every_row():
     assert predictions.null_count() == 0 and predictions.is_finite().all()
 
 
+
+def test_ridge_template_keeps_a_column_with_missing_values(data):
+    features = list(data.panel.schema.features)
+    holed = next(c for c in features if c != data.truth.leaky)
+    frame = data.panel.frame.with_columns(
+        pl.when(pl.int_range(pl.len()) == 7).then(None).otherwise(pl.col(holed)).alias(holed)
+    )
+    panel = dataclasses.replace(data.panel, frame=frame)
+    model = _fitted(baselines.ridge_template_code(features), panel)
+    assert [n for n in model.w if n.startswith(f"_t_{holed}|")]
+
+
+@pytest.mark.parametrize("code", [baselines.transform_template_code, baselines.ridge_template_code])
+def test_templates_predict_zero_when_every_column_is_screened_out(data, code):
+    features = list(data.panel.schema.features)
+    model = _fitted(code(features, cap=0.0), data.panel)
+    assert model.w == {}
+    frame = data.panel.frame.head(5)
+    assert frame.select(model.predict(frame)).to_series().to_list() == [0.0]
+
 def test_naive_picks_the_leak(data):
     code, claimed = baselines.naive(data.panel)
     assert data.truth.leaky in code

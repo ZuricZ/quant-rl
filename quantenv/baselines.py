@@ -166,15 +166,24 @@ _RIDGE_PENALTY = 2500.0
 
 
 def _candidates_code(features: list[str], schema: Schema) -> str:
-    """The methods both templates share, as class-body code: `candidates`,
-    and `features`, which adds every candidate as its rank across assets per
-    timestamp, centred and scaled to unit variance.
+    """The methods both templates share, as class-body code.
 
-    Ranking once there makes each refit's rank IC a plain correlation, and
-    puts every candidate on one scale for a regression. Ranking is most of
-    the cost. `features` runs eagerly: in a lazy query the optimiser merges
-    the candidates and their ranks into nested windows, which measured
-    several times slower.
+    `candidates` builds each column's conventional transforms; `features`
+    adds every candidate as its unit-variance rank across assets per
+    timestamp (`unit`), a missing value at the centre, 0; `rank_ics` gives
+    each candidate's mean rank IC on the training rows. Ranking once in
+    `features` makes each refit's rank IC a plain correlation, and puts
+    every candidate on one scale for a regression. Ranking is most of the
+    cost. `features` runs eagerly: in a lazy query the optimiser merges the
+    candidates and their ranks into nested windows, which measured several
+    times slower.
+
+    Args:
+        features: Candidate columns.
+        schema: Names of the timestamp, asset and target columns.
+
+    Returns:
+        The methods' code, indented for a class body.
     """
     ts, asset = schema.timestamp, schema.asset
     return f"""    columns = {features!r}
@@ -196,23 +205,25 @@ def _candidates_code(features: list[str], schema: Schema) -> str:
             out[c] = group
         return out
 
-    def features(self, df):
-        candidates = {{n: e for g in self.candidates().values() for n, e in g.items()}}
-        x = pl.col(list(candidates))
+    @staticmethod
+    def unit(x):
+        \"\"\"`x` as a unit-variance rank across assets per timestamp, a
+        missing value at the centre, 0.\"\"\"
         # A rank's mean is (n + 1) / 2 and its variance about n^2 / 12, so
         # (rank - (n + 1) / 2) / n * 12^0.5, written with one count.
-        unit = ((x.rank() - 0.5) / x.count() - 0.5) * 12**0.5
+        rank = ((x.rank() - 0.5) / x.count() - 0.5) * 12**0.5
+        return rank.over({ts!r}).fill_null(0.0).cast(pl.Float32)
+
+    def features(self, df):
+        candidates = {{n: e for g in self.candidates().values() for n, e in g.items()}}
         return df.with_columns(e.alias(n) for n, e in candidates.items()).with_columns(
-            unit.over({ts!r}).cast(pl.Float32)
+            self.unit(pl.col(list(candidates)))
         )
 
     def rank_ics(self, train):
-        \"\"\"`train` with the target as a unit-variance rank in `_y`, and
-        each candidate's mean rank IC on it.\"\"\"
+        \"\"\"Each candidate's mean rank IC on the training rows.\"\"\"
         names = [n for g in self.candidates().values() for n in g]
-        y = pl.col({schema.target!r})
-        unit = ((y.rank() - 0.5) / y.count() - 0.5) * 12**0.5
-        train = train.with_columns(unit.over({ts!r}).alias("_y"))
+        train = train.with_columns(self.unit(pl.col({schema.target!r})).alias("_y"))
         ics = (
             train.lazy()
             .group_by({ts!r})
@@ -221,7 +232,7 @@ def _candidates_code(features: list[str], schema: Schema) -> str:
             .collect()
             .row(0, named=True)
         )
-        return train, ics
+        return ics
 """
 
 
@@ -250,7 +261,7 @@ def transform_template_code(
     return f"""class TransformTemplate(Alpha):
 {_candidates_code(features, schema)}
     def fit(self, train):
-        _, ics = self.rank_ics(train)
+        ics = self.rank_ics(train)
         self.w = {{}}
         for group in self.candidates().values():
             kept = [n for n in group if abs(ics[n]) < {cap!r}]
@@ -259,7 +270,8 @@ def transform_template_code(
                 self.w[best] = ics[best]
 
     def predict(self, df):
-        return pl.sum_horizontal(w * pl.col(n) for n, w in self.w.items())
+        # The 0 keeps an empty sum, every column screened out, valid.
+        return pl.sum_horizontal(pl.lit(0.0), *(w * pl.col(n) for n, w in self.w.items()))
 """
 
 
@@ -286,14 +298,14 @@ def ridge_template_code(
 
     Args:
         features: Candidate columns.
-        cap: |IC| at or above which a candidate is dropped.
+        cap: |IC| at or above which a candidate drops its whole column.
         schema: Names of the timestamp, asset and target columns.
         penalty: The ridge penalty λ, on unit-variance ranks.
 
     Returns:
         The alpha code.
     """
-    ts, target = schema.timestamp, schema.target
+    target = schema.target
     return f"""import numpy as np
 
 
@@ -302,10 +314,8 @@ class RidgeTemplate(Alpha):
     def fit(self, train):
         groups = list(self.candidates().values())
         names = [n for g in groups for n in g]
-        y = pl.col({target!r})
-        unit = ((y.rank() - 0.5) / y.count() - 0.5) * 12**0.5
         x = train.select(names).to_numpy()
-        y = train.select(unit.over({ts!r}).cast(pl.Float32)).to_series().to_numpy()
+        y = train.select(self.unit(pl.col({target!r}))).to_series().to_numpy()
         xty = x.T @ y
         # Every column has the same number of candidates, in order.
         ic = np.abs(xty / len(y)).reshape(len(groups), -1)
@@ -316,7 +326,8 @@ class RidgeTemplate(Alpha):
         self.w = dict(zip((n for n, k in zip(names, kept) if k), w.tolist()))
 
     def predict(self, df):
-        return pl.sum_horizontal(w * pl.col(n) for n, w in self.w.items())
+        # The 0 keeps an empty sum, every column screened out, valid.
+        return pl.sum_horizontal(pl.lit(0.0), *(w * pl.col(n) for n, w in self.w.items()))
 """
 
 
