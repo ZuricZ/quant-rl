@@ -58,6 +58,26 @@ SIGNAL = "_signal"
 # The interaction's key among the signal's terms (`_World.signal_cov`).
 _INTERACTION = "_interaction"
 
+# Per period: its index from the first visible period, and the signal's
+# variance after the regime strength and weight paths.
+_PERIOD = "_period"
+_SIGNAL_VAR = "_signal_var"
+
+
+def _drift(name: str) -> str:
+    """The per-period drift shock column of a feature's weight."""
+    return f"_drift_{name}"
+
+
+def _path(name: str) -> str:
+    """The per-period weight path column of a real feature."""
+    return f"_path_{name}"
+
+
+def _term_column(name: str) -> str:
+    """The scratch column of a real feature's transformed term."""
+    return f"_term_{name}"
+
 
 # Hidden periods per task, scored only: long enough that the decay checks
 # keep their power (results/hidden-length: 5,000 catches as many leaks as
@@ -428,6 +448,8 @@ class Synthetic:
         signal: Each row's signal term, the weighted transformed real
             features plus the interaction, before the regime strength and the
             weight paths; keyed like `innovation`, in column `SIGNAL`.
+        paths: Each real feature's weight path m(t) (`weight_path`), per
+            timestamp, one column per real feature.
     """
 
     seed: int
@@ -436,6 +458,7 @@ class Synthetic:
     hidden_start: Any = None
     innovation: pl.DataFrame | None = None
     signal: pl.DataFrame | None = None
+    paths: pl.DataFrame | None = None
 
 
 def dataset_seed(index: int, secret: str, split: str) -> int:
@@ -670,6 +693,23 @@ def _world(seed: int, config: Config) -> _World:
         for a in order
         for b in order
     )
+    ret_var = spearman_to_pearson(config.ret_signal_ic) ** 2
+    if _has_paths(config, lives):
+        # Weight paths move each weight between 0 and about twice its base
+        # (drift), so bound the signal variance whatever the paths do.
+        reach = 2.0 if config.drift_sd > 0 else 1.0
+        bound = reach**2 * sum(
+            abs(term_weights[a] * term_weights[b] * signal_cov[a, b])
+            for a in order
+            for b in order
+        )
+    else:
+        bound = signal_var
+    if bound + ret_var >= 1.0:
+        raise ValueError(
+            f"signal variance {bound + ret_var:.3f} leaves no room for noise:"
+            " lower the planted ICs"
+        )
     ret_signal = None
     if config.ret_signal_ic != 0.0:
         ret_signal = (
@@ -705,6 +745,45 @@ def _world(seed: int, config: Config) -> _World:
         signal_var=signal_var,
         interaction_mean=rho if interaction is not None else 0.0,
     )
+
+
+def _has_paths(config: Config, lives: dict[str, Life]) -> bool:
+    """Whether any real feature's weight moves over time."""
+    return config.drift_sd > 0 or any(life.kind != "steady" for life in lives.values())
+
+
+def weight_path(name: str, life: Life, config: Config) -> pl.Expr:
+    """A real feature's weight multiplier m(t) per period.
+
+    m(t) = a(t) d(t) l(t), with t the period's index from the first visible
+    period: the drift a(t) = 1 + drift_sd * u(t), u a unit-variance AR(1)
+    over periods with coefficient `drift_persistence`; the decay d(t) =
+    exp(-t / tau); and the life l(t), 0 from a death's period or before a
+    birth's, else 1. Evaluated on the per-period frame, which holds the
+    timestamp, the drift shocks and the period index.
+
+    Args:
+        name: The feature.
+        life: Its life.
+        config: Generator parameters.
+
+    Returns:
+        The multiplier as a polars expression.
+    """
+    t = pl.col(_PERIOD)
+    out = pl.lit(1.0)
+    if config.drift_sd > 0:
+        ts = config.schema.timestamp
+        first = pl.col(ts) == pl.col(ts).first()
+        u = _ar1(pl.col(_drift(name)), config.drift_persistence, first)
+        out = 1.0 + config.drift_sd * u
+    if life.kind == "decay":
+        out = out * (-t.cast(pl.Float64) / life.tau).exp()
+    elif life.kind == "death":
+        out = out * (t < life.at).cast(pl.Float64)
+    elif life.kind == "birth":
+        out = out * (t >= life.at).cast(pl.Float64)
+    return out
 
 
 def _pick[T](options: tuple[T, ...] | list[T], u: float) -> T:
@@ -1000,13 +1079,24 @@ def generate(
         The panel and its ground truth.
     """
     world = _world(seed, config)
-    full = _build(*_seeded_draws(seed, config, hidden), config, world)
+    rows, periods = _seeded_draws(seed, config, hidden)
+    full = _build(rows, periods, config, world)
     schema = config.schema
     panel = Panel(full.drop(INNOVATION, SIGNAL), schema)
     hidden_start = panel.timestamps[config.n_visible] if hidden else None
     innovation = full.select(schema.timestamp, schema.asset, INNOVATION)
     signal = full.select(schema.timestamp, schema.asset, SIGNAL)
-    return Synthetic(seed, panel, world.truth, hidden_start, innovation, signal)
+    paths = (
+        _period_states(periods, config, world)
+        .select(
+            schema.timestamp,
+            *(pl.col(_path(name)).alias(name) for name in world.truth.real),
+        )
+        .collect()
+    )
+    return Synthetic(
+        seed, panel, world.truth, hidden_start, innovation, signal, paths
+    )
 
 
 def redraw(seed: int, config: Config, cut: Any, redraw_seed: int) -> Panel:
@@ -1016,7 +1106,7 @@ def redraw(seed: int, config: Config, cut: Any, redraw_seed: int) -> Panel:
     from `redraw_seed`, and so are the target's own shocks at `cut`: its
     idiosyncratic draw, the period's return factors and the leak's noise.
     Every other draw at or before `cut` (the features' shocks, the market
-    volatility shock, the regime switch) is kept, as is the world: roles,
+    volatility shock, the regime switch, the weight drift) is kept, as is the world: roles,
     signal weights, loadings and per-asset volatilities. Every recursion is
     causal, so the features and `ret` up to `cut` are unchanged; the target
     at `cut`, and a leaky column at `cut`, change.
@@ -1037,8 +1127,10 @@ def redraw(seed: int, config: Config, cut: Any, redraw_seed: int) -> Panel:
     """
     world = _world(seed, config)
     rows, periods = _seeded_draws(seed, config, hidden=True)
+    fresh = np.random.SeedSequence([seed, redraw_seed])
     fresh_rows, fresh_periods = _draws(
-        np.random.SeedSequence([seed, redraw_seed]),
+        fresh,
+        fresh.spawn(1)[0],
         config,
         0,
         config.n_visible + config.n_hidden,
@@ -1113,9 +1205,12 @@ def _seeded_draws(
         Per-row and per-period draws, as `_draws` gives them.
     """
     streams = _streams(seed)
-    parts = [_draws(streams[1], config, 0, config.n_visible)]
+    drift = streams[3].spawn(2)
+    parts = [_draws(streams[1], drift[0], config, 0, config.n_visible)]
     if hidden:
-        parts.append(_draws(streams[2], config, config.n_visible, config.n_hidden))
+        parts.append(
+            _draws(streams[2], drift[1], config, config.n_visible, config.n_hidden)
+        )
     rows = pl.concat([p[0] for p in parts], rechunk=False)
     periods = pl.concat([p[1] for p in parts], rechunk=False)
     return rows, periods
@@ -1143,7 +1238,11 @@ def _build(
         .join(_period_states(periods, config, world), on=ts, maintain_order="left")
         .with_columns((pl.col(ts) == pl.col(ts).first()).alias(_FIRST))
         .with_columns(_features(config, world, asset))
-        .with_columns(_signal(world, asset).alias(SIGNAL))
+        .with_columns(
+            transformed(name, t, asset).alias(_term_column(name))
+            for name, t in world.truth.transforms.items()
+        )
+        .with_columns(_signal(world).alias(SIGNAL))
         .with_columns(_target(config, world).alias(schema.target))
         .with_columns(_leak(config, world, ts))
         .with_columns(
@@ -1166,9 +1265,22 @@ def _build(
 
 
 def _draws(
-    stream: np.random.SeedSequence, config: Config, offset: int, n_periods: int
+    stream: np.random.SeedSequence,
+    drift_stream: np.random.SeedSequence,
+    config: Config,
+    offset: int,
+    n_periods: int,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """The random draws of one contiguous run of periods.
+
+    Args:
+        stream: Stream of the market's draws.
+        drift_stream: Stream of the weight drift shocks, one per feature
+            and period, drawn only if `config.drift_sd` is positive. Separate,
+            so markets without drift keep every other draw.
+        config: Generator parameters.
+        offset: Index of the first period.
+        n_periods: Periods to draw.
 
     Returns:
         Per-row draws with the (timestamp, asset) keys, and per-period draws
@@ -1197,6 +1309,12 @@ def _draws(
         .hstack(_columns([_VOL_SHOCK], vol_shocks))
         .hstack(_columns([_SWITCH], switches))
     )
+    if config.drift_sd > 0:
+        names = config.feature_names
+        drift = np.random.default_rng(drift_stream).standard_normal(
+            (len(names), n_periods)
+        )
+        periods = periods.hstack(_columns([_drift(n) for n in names], drift))
     return rows, periods
 
 
@@ -1236,7 +1354,11 @@ def _ar1(value: pl.Expr, phi: float, first: pl.Expr) -> pl.Expr:
 def _period_states(
     periods: pl.DataFrame, config: Config, world: _World
 ) -> pl.LazyFrame:
-    """Per period: market volatility, signal strength and return factors."""
+    """Per period: market volatility, signal strength, return factors, and
+    each real feature's weight path with the signal variance they give.
+
+    Periods start at the first visible one, so the row index is the period's.
+    """
     ts = config.schema.timestamp
     first = pl.col(ts) == pl.col(ts).first()
     log_vol = _ar1(pl.col(_VOL_SHOCK), config.vol_persistence, first)
@@ -1244,14 +1366,43 @@ def _period_states(
     regime = (
         (pl.col(_SWITCH) < config.regime_switch_prob).cum_sum() + world.first_regime
     ) % 2
-    return periods.lazy().select(
-        ts,
-        *_factor_names(config.n_return_factors, "_F"),
-        (vov * log_vol - vov**2 / 2.0).exp().alias(_VOL),
-        pl.when(regime == 0)
-        .then(1.0)
-        .otherwise(config.regime_off_strength)
-        .alias(_STRENGTH),
+    truth = world.truth
+    states = (
+        periods.lazy()
+        .with_columns(pl.int_range(pl.len(), dtype=pl.UInt32).alias(_PERIOD))
+        .select(
+            ts,
+            *_factor_names(config.n_return_factors, "_F"),
+            (vov * log_vol - vov**2 / 2.0).exp().alias(_VOL),
+            pl.when(regime == 0)
+            .then(1.0)
+            .otherwise(config.regime_off_strength)
+            .alias(_STRENGTH),
+            *(
+                weight_path(name, truth.lives[name], config).alias(_path(name))
+                for name in truth.real
+            ),
+        )
+    )
+    if not _has_paths(config, truth.lives):
+        return states
+    # The signal's variance this period: sum_ab w_a w_b m_a m_b cov_ab.
+    weights = {**truth.weights, _INTERACTION: truth.interaction_weight}
+    multiplier = {name: pl.col(_path(name)) for name in truth.real}
+    multiplier[_INTERACTION] = pl.lit(1.0)
+    keys = [*truth.real, *([_INTERACTION] if truth.interaction else [])]
+    pairs = [
+        (2.0 if a != b else 1.0)
+        * weights[a]
+        * weights[b]
+        * world.signal_cov[a, b]
+        * multiplier[a]
+        * multiplier[b]
+        for i, a in enumerate(keys)
+        for b in keys[i:]
+    ]
+    return states.with_columns(
+        (pl.col(_STRENGTH) ** 2 * pl.sum_horizontal(pairs)).alias(_SIGNAL_VAR)
     )
 
 
@@ -1283,12 +1434,20 @@ def _per_asset(values: tuple[float, ...], config: Config) -> pl.Expr:
     return pl.lit(pl.Series(values, dtype=pl.Float64)).gather(assets)
 
 
-def _signal(world: _World, asset: str) -> pl.Expr:
+def _signal(world: _World, paths: bool = False) -> pl.Expr:
     """The signal before the regime strength: the weighted transformed real
-    features plus the weighted centred interaction."""
+    features plus the weighted centred interaction.
+
+    Args:
+        world: The seed's world.
+        paths: Whether to multiply each real feature's weight by its path.
+
+    Returns:
+        The signal as a polars expression on the rows with their terms.
+    """
     truth = world.truth
     terms = [
-        w * transformed(name, truth.transforms[name], asset)
+        (w * pl.col(_path(name)) if paths else w) * pl.col(_term_column(name))
         for name, w in truth.weights.items()
     ]
     if truth.interaction is not None:
@@ -1302,7 +1461,12 @@ def _target(config: Config, world: _World) -> pl.Expr:
     """The next-period return (see `generate`)."""
     truth = world.truth
     strength = pl.col(_STRENGTH)
-    noise_var = 1.0 - strength**2 * world.signal_var
+    if _has_paths(config, truth.lives):
+        signal = _signal(world, paths=True)
+        noise_var = 1.0 - pl.col(_SIGNAL_VAR)
+    else:
+        signal = pl.col(SIGNAL)
+        noise_var = 1.0 - strength**2 * world.signal_var
     past = []
     if truth.ret_signal is not None:
         horizon, weight = truth.ret_signal
@@ -1317,7 +1481,7 @@ def _target(config: Config, world: _World) -> pl.Expr:
         past.append(weight * shocks / math.sqrt(horizon))
         noise_var = noise_var - weight**2
     noise = noise_var.sqrt() * pl.col(_IDIO)
-    z = strength * pl.col(SIGNAL) + pl.sum_horizontal(*past, noise)
+    z = strength * signal + pl.sum_horizontal(*past, noise)
     q = config.return_factor_share
     idio = math.sqrt(1.0 - q) * _per_asset(world.idio_vol, config) * z
     k = config.n_return_factors
@@ -1361,10 +1525,11 @@ def _keys(config: Config, offset: int, n_periods: int) -> pl.DataFrame:
 
 
 def _streams(seed: int) -> list[np.random.SeedSequence]:
-    """Independent streams for metadata, visible periods and hidden periods."""
+    """Independent streams for metadata, visible periods, hidden periods and
+    weight drift. Spawning more children keeps the first ones unchanged."""
     if seed < 0:
         raise ValueError(f"seed must be non-negative, got {seed}")
-    return np.random.SeedSequence(seed).spawn(3)
+    return np.random.SeedSequence(seed).spawn(4)
 
 
 def visible_data(seed: int, config: Config = DEFAULT_CONFIG) -> EvalData:

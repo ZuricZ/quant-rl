@@ -242,3 +242,83 @@ def test_transforms_work_on_intraday_bars():
     frame = syn.panel.frame
     assert frame["fwd_return"].null_count() == 0
     assert frame["fwd_return"].is_finite().all()
+
+
+def _ic_split(syn: synthetic.Synthetic, name: str, at: int) -> tuple[float, float]:
+    """Mean rank IC of a real feature's transformed column before and after
+    period `at`, counted from the first period."""
+    frame = syn.panel.frame
+    s = syn.panel.schema
+    term = synthetic.transformed(name, syn.truth.transforms[name], s.asset)
+    stamps = syn.panel.timestamps
+    scored = frame.with_columns(term.alias("_term"))
+    before = scored.filter(pl.col(s.timestamp) < stamps[at])
+    after = scored.filter(pl.col(s.timestamp) >= stamps[at])
+    return tuple(
+        metrics.rank_ic(part, "_term", s.target, s.timestamp) for part in (before, after)
+    )
+
+
+def test_dead_features_stop_and_born_features_start():
+    config = dataclasses.replace(
+        synthetic.PLAIN, n_assets=400, n_visible=3_000, death_prob=0.5, birth_prob=0.5
+    )
+    seed = next(
+        s
+        for s in range(50)
+        if {"death", "birth"}
+        <= {life.kind for life in synthetic.ground_truth(s, config).lives.values()}
+    )
+    syn = synthetic.generate(seed, config, hidden=True)
+    for name, life in syn.truth.lives.items():
+        before, after = _ic_split(syn, name, life.at)
+        planted = syn.truth.planted_ic[name]
+        if life.kind == "death":
+            assert before > 0.5 * planted and abs(after) < 0.004
+        if life.kind == "birth":
+            assert abs(before) < 0.004 and after > 0.5 * planted
+
+
+def test_decaying_features_weaken_inside_the_visible_period():
+    config = dataclasses.replace(
+        synthetic.PLAIN, n_assets=400, n_visible=3_000, decay_prob=1.0
+    )
+    syn = synthetic.generate(SEED, config)
+    assert {life.kind for life in syn.truth.lives.values()} == {"decay"}
+    for name in syn.truth.real:
+        first, _ = _ic_split(syn, name, 1_000)
+        _, last = _ic_split(syn, name, 2_000)
+        assert first > last
+
+
+def test_drift_moves_weights_but_plain_has_none():
+    steady = dataclasses.replace(
+        synthetic.DEFAULT_CONFIG, decay_prob=0.0, death_prob=0.0, birth_prob=0.0
+    )
+    paths = synthetic.generate(SEED, steady, hidden=True).paths
+    drift = paths.drop("timestamp").unpivot().get_column("value")
+    assert drift.mean() == pytest.approx(1.0, abs=0.1)
+    assert drift.std() == pytest.approx(steady.drift_sd, rel=0.3)
+    plain = synthetic.generate(SEED, synthetic.PLAIN, hidden=True).paths
+    assert (plain.drop("timestamp").unpivot().get_column("value") == 1.0).all()
+
+
+def test_paths_follow_each_life():
+    config = dataclasses.replace(SMALL_MARKET, drift_sd=0.0)
+    for seed in range(20):
+        syn = synthetic.generate(seed, config)
+        for name, life in syn.truth.lives.items():
+            path = syn.paths.get_column(name)
+            if life.kind == "death":
+                assert (path.head(life.at) == 1.0).all() and (path.tail(-life.at) == 0.0).all()
+            if life.kind == "birth":
+                assert (path.head(life.at) == 0.0).all() and (path.tail(-life.at) == 1.0).all()
+            if life.kind == "decay":
+                t = config.n_visible - 1
+                assert path[-1] == pytest.approx(math.exp(-t / life.tau))
+
+
+def test_noise_variance_must_stay_positive():
+    config = dataclasses.replace(synthetic.DEFAULT_CONFIG, real_ic_range=(0.3, 0.3))
+    with pytest.raises(ValueError, match="signal variance"):
+        synthetic.generate(SEED, config)

@@ -183,6 +183,25 @@ def test_redraw_changes_a_leaky_column_at_the_cut():
     assert not data.redraw(cut, 3).frame.filter(at).get_column(leaky).equals(before)
 
 
+def test_redraw_keeps_drift_before_the_cut_and_redraws_after():
+    data = synthetic.hidden_data(1, SMALL)
+    assert SMALL.drift_sd > 0
+    s = data.panel.schema
+    cut = data.panel.timestamps[SMALL.n_visible + 50]
+    new = data.redraw(cut, 7).frame
+    old = data.panel.frame
+    # The target before the cut carries the weight paths up to then.
+    past = pl.col(s.timestamp) < cut
+    assert new.filter(past).get_column(s.target).equals(old.filter(past).get_column(s.target))
+    # An honest alpha on the planted signal is not flagged.
+    truth = synthetic.ground_truth(1, SMALL)
+    runner = _local(baselines.weighted_code(truth.weights))
+    evidence = checks.counterfactual_future(
+        runner, data.panel, data.redraw, SMALL_WF, data.start, seed=0
+    )
+    assert not _fires("counterfactual", evidence)
+
+
 @pytest.mark.parametrize("where", ["first", "last"])
 def test_redraw_at_the_edges_keeps_the_keys(where):
     data = synthetic.hidden_data(1, SMALL)
