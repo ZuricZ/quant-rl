@@ -233,3 +233,12 @@ def test_life_events_land_inside_the_visible_period():
                 assert 0.5 * n <= life.at <= 0.9 * n
             if life.kind == "decay":
                 assert 0.4 <= 1 - math.exp(-n / life.tau) <= 0.6
+
+
+def test_transforms_work_on_intraday_bars():
+    config = dataclasses.replace(SMALL_MARKET, bar=dt.timedelta(minutes=5))
+    syn = synthetic.generate(SEED, config)
+    assert {t.kind for t in syn.truth.transforms.values()} != {"level"}
+    frame = syn.panel.frame
+    assert frame["fwd_return"].null_count() == 0
+    assert frame["fwd_return"].is_finite().all()

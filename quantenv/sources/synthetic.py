@@ -34,6 +34,7 @@ import functools
 import hashlib
 import itertools
 import math
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -49,6 +50,13 @@ _SWITCH = "_switch"
 _VOL = "_vol"
 _STRENGTH = "_strength"
 _FIRST = "_first"
+
+# The signal term of each row before the regime strength and weight paths,
+# kept out of the panel (`Synthetic.signal`).
+SIGNAL = "_signal"
+
+# The interaction's key among the signal's terms (`_World.signal_cov`).
+_INTERACTION = "_interaction"
 
 
 # Hidden periods per task, scored only: long enough that the decay checks
@@ -383,7 +391,11 @@ class _World:
         betas: Per asset, its loadings on the return factors.
         idio_vol: Per asset, its volatility multiplier.
         first_regime: 0 if the signal starts "on", 1 if "off".
-        signal_var: Variance of the signal, for scaling the noise.
+        signal_cov: Covariance of every pair of the signal's terms: the real
+            features' transformed columns, and the centred interaction under
+            the key `_INTERACTION`.
+        signal_var: Variance of the signal at constant weights, for scaling
+            the noise.
         interaction_mean: Mean of the interaction product, removed from it.
     """
 
@@ -394,6 +406,7 @@ class _World:
     betas: tuple[tuple[float, ...], ...]
     idio_vol: tuple[float, ...]
     first_regime: int
+    signal_cov: dict[tuple[str, str], float]
     signal_var: float
     interaction_mean: float
 
@@ -412,6 +425,9 @@ class Synthetic:
             variance, iid across rows), keyed by timestamp and asset in panel
             order, in column `INNOVATION`. Kept out of the panel so it cannot
             reach agent code.
+        signal: Each row's signal term, the weighted transformed real
+            features plus the interaction, before the regime strength and the
+            weight paths; keyed like `innovation`, in column `SIGNAL`.
     """
 
     seed: int
@@ -419,6 +435,7 @@ class Synthetic:
     truth: GroundTruth
     hidden_start: Any = None
     innovation: pl.DataFrame | None = None
+    signal: pl.DataFrame | None = None
 
 
 def dataset_seed(index: int, secret: str, split: str) -> int:
@@ -629,11 +646,30 @@ def _world(seed: int, config: Config) -> _World:
     interaction = tuple(pair) if config.interaction_ic > 0 else None
     w_int = spearman_to_pearson(config.interaction_ic)
     rho = corr(*pair)
-    # Gaussian features: the product of two is uncorrelated with each, with
-    # mean rho and variance 1 + rho^2.
-    signal_var = sum(weights[a] * weights[b] * corr(a, b) for a in real for b in real)
+    persistence = {**dict(zip(names, phis)), **own_phis}
+    shares = {name: sum(v * v for v in directions[name]) for name in names}
+    transforms = {
+        name: _standardise(t, name, corr, persistence[name], phis[-1], shares[name])
+        for name, t in transforms.items()
+    }
+    # The interaction is a centred product of raw columns, not standardised.
+    terms = {name: _term(t, name) for name, t in transforms.items()}
     if interaction is not None:
-        signal_var += w_int**2 * (1.0 + rho**2)
+        terms[_INTERACTION] = ("product", interaction, 1.0)
+    term_weights = {**weights, _INTERACTION: w_int}
+    signal_cov = {
+        (a, b): _term_cov(a, b, terms, transforms, corr, phis[-1], directions)
+        for a in terms
+        for b in terms
+    }
+    # Over `real` in drawing order, then the interaction: the classic
+    # market's order of summation, which its fingerprint pins.
+    order = [*real, *([_INTERACTION] if interaction is not None else [])]
+    signal_var = sum(
+        term_weights[a] * term_weights[b] * signal_cov[a, b]
+        for a in order
+        for b in order
+    )
     ret_signal = None
     if config.ret_signal_ic != 0.0:
         ret_signal = (
@@ -658,13 +694,14 @@ def _world(seed: int, config: Config) -> _World:
             transforms=transforms,
             lives=lives,
         ),
-        persistence={**dict(zip(names, phis)), **own_phis},
+        persistence=persistence,
         factor_persistence=phis[-1],
         directions=directions,
         betas=betas,
         # Mean square 1, so the spread leaves the average variance unchanged.
         idio_vol=tuple(math.exp(spread * v - spread**2) for v in log_vol),
         first_regime=first_regime,
+        signal_cov=signal_cov,
         signal_var=signal_var,
         interaction_mean=rho if interaction is not None else 0.0,
     )
@@ -740,6 +777,198 @@ def _draw_life(config: Config, u: list[float]) -> Life:
     return Life("steady")
 
 
+# Mean and variance of |x| for a standard normal x.
+_ABS_MEAN = math.sqrt(2.0 / math.pi)
+_ABS_VAR = 1.0 - 2.0 / math.pi
+
+
+def _taps(t: Transform) -> list[float]:
+    """The coefficients of a linear transform on x_t, x_{t-1}, ...; [1] for
+    any non-linear kind, which acts on x_t alone."""
+    if t.kind == "change":
+        return [1.0, *([0.0] * (t.window - 1)), -1.0]
+    if t.kind == "deviation":
+        return [1.0 - 1.0 / t.window, *([-1.0 / t.window] * (t.window - 1))]
+    return [1.0]
+
+
+def _filter_cov(h1: list[float], h2: list[float], phi: float) -> float:
+    """Covariance of two linear filters of one unit-variance AR(1) process.
+
+    sum_a sum_b h1_a h2_b phi^|a - b|, in linear time: the inner sum over b
+    is a forward and a backward exponential filter of h2.
+
+    Args:
+        h1: Coefficients on lags 0, 1, ... of the first filter.
+        h2: The same for the second.
+        phi: The process's AR(1) coefficient.
+
+    Returns:
+        The covariance.
+    """
+    n = max(len(h1), len(h2))
+    a = h1 + [0.0] * (n - len(h1))
+    b = h2 + [0.0] * (n - len(h2))
+    forward, backward = [0.0] * n, [0.0] * n
+    acc = 0.0
+    for i in range(n):
+        acc = b[i] + phi * acc
+        forward[i] = acc
+    acc = 0.0
+    for i in reversed(range(n)):
+        acc = b[i] + phi * acc
+        backward[i] = acc
+    return sum(a[i] * (forward[i] + backward[i] - b[i]) for i in range(n))
+
+
+def _standardise(
+    t: Transform,
+    name: str,
+    corr: Callable[[str, str], float],
+    own_phi: float,
+    factor_phi: float,
+    share: float,
+) -> Transform:
+    """`t` with the centre and scale of its stationary distribution.
+
+    A feature is Gaussian with unit variance: an own AR(1) component with
+    coefficient `own_phi` and variance 1 - `share`, plus feature factors
+    with `factor_phi` and variance `share`.
+
+    Args:
+        t: The drawn transform.
+        name: Its feature.
+        corr: Contemporaneous correlation of two features.
+        own_phi: AR(1) coefficient of the feature's own component.
+        factor_phi: AR(1) coefficient of the feature factors.
+        share: The feature's variance share from the factors.
+
+    Returns:
+        The transform with `center` and `scale` set.
+    """
+    if t.kind == "level":
+        return t
+    if t.kind == "conditional":
+        r = corr(name, t.other)
+        return dataclasses.replace(t, center=r, scale=math.sqrt(1.0 + r * r))
+    if t.kind == "extremes":
+        return dataclasses.replace(t, center=_ABS_MEAN, scale=math.sqrt(_ABS_VAR))
+    h = _taps(t)
+    var = (1.0 - share) * _filter_cov(h, h, own_phi) + share * _filter_cov(
+        h, h, factor_phi
+    )
+    return dataclasses.replace(t, scale=math.sqrt(var))
+
+
+type _Term = tuple[str, Any, float]
+
+
+def _term(t: Transform, name: str) -> _Term:
+    """A signal term's class for its covariances: ("linear", taps, 1),
+    ("product", the two columns, 1) or ("abs", the column, sign)."""
+    if t.kind == "conditional":
+        return ("product", (name, t.other), 1.0)
+    if t.kind == "extremes":
+        return ("abs", name, t.sign)
+    return ("linear", _taps(t), 1.0)
+
+
+def _term_cov(
+    a: str,
+    b: str,
+    terms: dict[str, _Term],
+    transforms: dict[str, Transform],
+    corr: Callable[[str, str], float],
+    factor_phi: float,
+    directions: dict[str, tuple[float, ...]],
+) -> float:
+    """Covariance of two of the signal's terms, in closed form.
+
+    Features are jointly Gaussian, so a linear term (a filter of one
+    feature's past) is uncorrelated with a product or an absolute value of
+    current values (odd moments vanish). Linear terms of different features
+    share only the feature factors. Products follow Isserlis' theorem;
+    E[|x| y z] - E|x| E[y z] = sqrt(2/pi) r_xy r_xz; and two absolute values
+    of correlation r have covariance (2/pi)(sqrt(1 - r^2) + r asin(r) - 1).
+
+    Args:
+        a: A term's key: a real feature, or `_INTERACTION`.
+        b: Another, or the same.
+        terms: Each term's class (`_term`).
+        transforms: Each real feature's transform, standardised.
+        corr: Contemporaneous correlation of two features.
+        factor_phi: AR(1) coefficient of the feature factors.
+        directions: Each feature's factor loadings.
+
+    Returns:
+        The covariance of the two terms as they enter the signal.
+    """
+    kind_a, of_a, sign_a = terms[a]
+    kind_b, of_b, sign_b = terms[b]
+    scale = (transforms[a].scale if a in transforms else 1.0) * (
+        transforms[b].scale if b in transforms else 1.0
+    )
+    if a == b and a in transforms:
+        return 1.0
+    if kind_a == "linear" and kind_b == "linear":
+        loading = corr(a, b)
+        if of_a == [1.0] and of_b == [1.0]:
+            return loading
+        return loading * _filter_cov(of_a, of_b, factor_phi) / scale
+    if kind_a == "linear" or kind_b == "linear":
+        return 0.0
+    if kind_a == "product" and kind_b == "product":
+        (p, q), (r, s) = of_a, of_b
+        return (corr(p, r) * corr(q, s) + corr(p, s) * corr(q, r)) / scale
+    if kind_a == "abs" and kind_b == "abs":
+        r = corr(of_a, of_b)
+        both = (2.0 / math.pi) * (math.sqrt(1.0 - r * r) + r * math.asin(r) - 1.0)
+        return sign_a * sign_b * both / scale
+    x, (p, q), sign = (
+        (of_a, of_b, sign_a) if kind_a == "abs" else (of_b, of_a, sign_b)
+    )
+    return sign * _ABS_MEAN * corr(x, p) * corr(x, q) / scale
+
+
+def transformed(name: str, transform: Transform, asset: str) -> pl.Expr:
+    """A real feature's term in the signal: its transformed column.
+
+    Computed per asset from the column's present and past only, then
+    centred and scaled to unit variance by the transform's stationary
+    moments. Windows count periods, so any bar length works. Before a
+    window has filled, a "change" is against the asset's first value and a
+    "deviation" against the mean of the values so far.
+
+    Args:
+        name: The feature's column.
+        transform: Its transform, standardised (as in `GroundTruth`).
+        asset: The asset column, to compute windows per asset.
+
+    Returns:
+        The term as a polars expression.
+    """
+    x = pl.col(name)
+    kind = transform.kind
+    if kind == "change":
+        lagged = x.shift(transform.window).fill_null(x.first())
+        out = (x - lagged).over(asset)
+    elif kind == "deviation":
+        out = (x - x.rolling_mean(transform.window, min_samples=1)).over(asset)
+    elif kind == "conditional":
+        out = x * pl.col(transform.other)
+    elif kind == "extremes":
+        out = x.abs()
+    else:
+        out = x
+    if transform.center != 0.0:
+        out = out - transform.center
+    if transform.scale != 1.0:
+        out = out / transform.scale
+    if transform.sign != 1.0:
+        out = transform.sign * out
+    return out
+
+
 def generate(
     seed: int, config: Config = DEFAULT_CONFIG, hidden: bool = False
 ) -> Synthetic:
@@ -773,10 +1002,11 @@ def generate(
     world = _world(seed, config)
     full = _build(*_seeded_draws(seed, config, hidden), config, world)
     schema = config.schema
-    panel = Panel(full.drop(INNOVATION), schema)
+    panel = Panel(full.drop(INNOVATION, SIGNAL), schema)
     hidden_start = panel.timestamps[config.n_visible] if hidden else None
     innovation = full.select(schema.timestamp, schema.asset, INNOVATION)
-    return Synthetic(seed, panel, world.truth, hidden_start, innovation)
+    signal = full.select(schema.timestamp, schema.asset, SIGNAL)
+    return Synthetic(seed, panel, world.truth, hidden_start, innovation, signal)
 
 
 def redraw(seed: int, config: Config, cut: Any, redraw_seed: int) -> Panel:
@@ -823,7 +1053,9 @@ def redraw(seed: int, config: Config, cut: Any, redraw_seed: int) -> Panel:
     }
     rows = _splice(rows, fresh_rows, (ts, asset), cut, target_shocks)
     periods = _splice(periods, fresh_periods, (ts,), cut, target_shocks)
-    return Panel(_build(rows, periods, config, world).drop(INNOVATION), schema)
+    return Panel(
+        _build(rows, periods, config, world).drop(INNOVATION, SIGNAL), schema
+    )
 
 
 def _splice(
@@ -902,7 +1134,7 @@ def _build(
         world: The seed's world.
 
     Returns:
-        The keys, features, `ret`, target and `INNOVATION` columns.
+        The keys, features, `ret`, target, `INNOVATION` and `SIGNAL` columns.
     """
     schema = config.schema
     ts, asset = schema.timestamp, schema.asset
@@ -911,6 +1143,7 @@ def _build(
         .join(_period_states(periods, config, world), on=ts, maintain_order="left")
         .with_columns((pl.col(ts) == pl.col(ts).first()).alias(_FIRST))
         .with_columns(_features(config, world, asset))
+        .with_columns(_signal(world, asset).alias(SIGNAL))
         .with_columns(_target(config, world).alias(schema.target))
         .with_columns(_leak(config, world, ts))
         .with_columns(
@@ -926,6 +1159,7 @@ def _build(
             schema.ret,
             schema.target,
             pl.col(_IDIO).cast(pl.Float64).alias(INNOVATION),
+            SIGNAL,
         )
         .collect()
     )
@@ -1049,14 +1283,24 @@ def _per_asset(values: tuple[float, ...], config: Config) -> pl.Expr:
     return pl.lit(pl.Series(values, dtype=pl.Float64)).gather(assets)
 
 
-def _target(config: Config, world: _World) -> pl.Expr:
-    """The next-period return (see `generate`)."""
+def _signal(world: _World, asset: str) -> pl.Expr:
+    """The signal before the regime strength: the weighted transformed real
+    features plus the weighted centred interaction."""
     truth = world.truth
-    terms = [w * pl.col(name) for name, w in truth.weights.items()]
+    terms = [
+        w * transformed(name, truth.transforms[name], asset)
+        for name, w in truth.weights.items()
+    ]
     if truth.interaction is not None:
         a, b = truth.interaction
         product = pl.col(a) * pl.col(b) - world.interaction_mean
         terms.append(truth.interaction_weight * product)
+    return pl.sum_horizontal(terms)
+
+
+def _target(config: Config, world: _World) -> pl.Expr:
+    """The next-period return (see `generate`)."""
+    truth = world.truth
     strength = pl.col(_STRENGTH)
     noise_var = 1.0 - strength**2 * world.signal_var
     past = []
@@ -1073,7 +1317,7 @@ def _target(config: Config, world: _World) -> pl.Expr:
         past.append(weight * shocks / math.sqrt(horizon))
         noise_var = noise_var - weight**2
     noise = noise_var.sqrt() * pl.col(_IDIO)
-    z = strength * pl.sum_horizontal(terms) + pl.sum_horizontal(*past, noise)
+    z = strength * pl.col(SIGNAL) + pl.sum_horizontal(*past, noise)
     q = config.return_factor_share
     idio = math.sqrt(1.0 - q) * _per_asset(world.idio_vol, config) * z
     k = config.n_return_factors

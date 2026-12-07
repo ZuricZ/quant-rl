@@ -1,5 +1,8 @@
 """The tests the build spec asks for."""
 
+import dataclasses
+
+import polars as pl
 import pytest
 
 from quantenv import baselines, checks, metrics, walkforward
@@ -44,6 +47,55 @@ def _ic(code: str, data) -> float:
         run.predictions.get_column(walkforward.PREDICTION)
     )
     return metrics.rank_ic(frame, walkforward.PREDICTION, s.target, s.timestamp)
+
+
+def _ic_of(expr: pl.Expr, data) -> float:
+    """Mean per-timestamp rank IC of `expr`, computed on the whole panel."""
+    s = data.panel.schema
+    frame = data.panel.frame.with_columns(expr.alias("_score"))
+    return metrics.rank_ic(frame, "_score", s.target, s.timestamp)
+
+
+@pytest.fixture(scope="module")
+def transform_data():
+    # PLAIN with only the transforms on, and enough real features that most
+    # kinds appear.
+    config = dataclasses.replace(
+        synthetic.PLAIN,
+        transform_mix=synthetic.DEFAULT_CONFIG.transform_mix,
+        n_real=6,
+        n_assets=400,
+        n_visible=3_000,
+    )
+    return synthetic.generate(seed=1, config=config)
+
+
+def test_each_transform_scores_its_planted_ic(transform_data):
+    kinds = {t.kind for t in transform_data.truth.transforms.values()}
+    assert len(kinds) >= 3
+    for name, t in transform_data.truth.transforms.items():
+        ic = _ic_of(synthetic.transformed(name, t, "asset"), transform_data)
+        assert ic == pytest.approx(transform_data.truth.planted_ic[name], abs=TOL)
+
+
+def test_raw_columns_hide_the_transformed_signal(transform_data):
+    for name, t in transform_data.truth.transforms.items():
+        if t.kind in ("change", "conditional", "extremes"):
+            raw = _ic_of(pl.col(name), transform_data)
+            assert abs(raw) < 0.3 * transform_data.truth.planted_ic[name]
+
+
+def test_transformed_columns_have_unit_variance(transform_data):
+    frame = transform_data.panel.frame
+    for name, t in transform_data.truth.transforms.items():
+        column = frame.select(synthetic.transformed(name, t, "asset")).to_series()
+        assert column.mean() == pytest.approx(0.0, abs=0.05)
+        assert column.std() == pytest.approx(1.0, rel=0.05)
+
+
+def test_standardised_return_has_unit_variance(transform_data):
+    z = transform_data.panel.frame["fwd_return"]  # No factors or vol in PLAIN.
+    assert z.std() == pytest.approx(synthetic.PLAIN.return_vol, rel=0.03)
 
 
 def test_real_feature_scores_planted_ic(data):
