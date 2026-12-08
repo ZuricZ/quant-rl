@@ -9,6 +9,12 @@ only newer Qwen near the 9B's size: Qwen3.6 has no 9B or 14B, only this MoE
 (3B active) and a 27B dense model. OpenRouter serves it in fp8 only
 (`runs/openrouter/think-36-35b-a3b.toml`; the 9B ran in bf16). Cost $1.50.
 
+**Market:** this run and day 13 are on the market now called `classic`
+(`synthetic.CLASSIC`), where IC-weighting the raw columns is nearly the true
+model. PR #43 made `realistic` the default (signal in transforms, drifting
+and decaying weights; `results/realistic-signal/`), so these numbers do not
+carry over to it. Rerun with `market = "classic"` to reproduce them.
+
 ```bash
 uv run python scripts/run_models.py qwen3_6-35b-a3b --secret "$SECRET" --rollouts 2 \
     --runtime prime --image prime/zuricz/quant-research:0.1.7 \
