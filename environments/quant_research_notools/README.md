@@ -35,7 +35,7 @@ Grading runs agent code, so it needs the task image built from the
 repository root:
 
 ```bash
-docker build -t quant-research:0.1.7 .
+docker build -t quant-research:0.1.8 .
 export QUANT_RESEARCH_SECRET=<your secret>
 uv run vf-validate quant-research-notools --runtime.type docker -n 2
 ```

@@ -12,7 +12,8 @@ the trusted parent over its stdin and stdout:
 - A fresh process per session: no state carries from one run to another, so
   the checks, which compare runs, compare independent runs.
 - An empty environment, so the code sees none of the caller's variables,
-  and a private working directory, also its TMPDIR and HOME.
+  and a private working directory, also its TMPDIR and HOME. The only
+  other variables cap BLAS and OpenMP at one thread (`_ONE_THREAD`).
 - Optionally a dedicated unprivileged user, which needs root. The child
   takes that user's primary group and no supplementary groups, so it cannot
   read the caller's memory, environment or private files, including those
@@ -69,6 +70,17 @@ _PSEUDO_FS = ("/proc", "/sys")
 
 class SandboxError(RuntimeError):
     """The sandbox could not run, through no fault of the alpha code."""
+
+
+# numpy's and scipy's BLAS, and scikit-learn's OpenMP, start a thread per
+# CPU in every child. Pipeline runs are graded several at a time, each with
+# polars' own threads, so those pools oversubscribed the CPUs and spun: a
+# ridge fit ran about 10 times slower and runs passed the time limit.
+_ONE_THREAD = {
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -151,7 +163,7 @@ class Sandbox:
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
-                env={"TMPDIR": workdir, "HOME": workdir},
+                env={"TMPDIR": workdir, "HOME": workdir, **_ONE_THREAD},
                 cwd=workdir,
                 start_new_session=True,
                 **identity,

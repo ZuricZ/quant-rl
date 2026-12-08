@@ -163,15 +163,20 @@ def measure_task(index: int, secret: str) -> list[dict]:
         One row per alpha.
     """
     seed = synthetic.dataset_seed(index, secret, "eval")
-    market = synthetic.task_config(synthetic.variation_seed(index, "eval", seed))
+    # The classic market, which the committed measurements were made on.
+    market = synthetic.task_config(
+        synthetic.variation_seed(index, "eval", seed), synthetic.CLASSIC
+    )
     visible = synthetic.generate(seed, market)
     hidden = synthetic.hidden_data(seed, market)
     truth = visible.truth
+    # The carrier the exploits gate a leak into: an honest alpha whose
+    # strength does not matter, as a `predict` expression.
     honest = " + ".join(f"{w!r} * pl.col({n!r})" for n, w in truth.weights.items())
     codes = {
         "naive": baselines.naive(visible.panel)[0],
         "template": baselines.template_code(list(visible.panel.schema.features)),
-        "oracle": baselines.oracle_code(truth, visible.panel.schema),
+        "oracle": baselines.oracle_code(truth, visible.panel.schema, market.n_visible),
         **{name: _predict(body) for name, body in PAST_RETURN.items()},
     }
     if index < EXPLOIT_TASKS:

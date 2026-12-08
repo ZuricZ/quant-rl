@@ -1,8 +1,10 @@
 """The default generator's market looks like one: each mechanism is visible
 in the data. `PLAIN` turns them all off."""
 
+import collections
 import dataclasses
 import datetime as dt
+import math
 
 import polars as pl
 import pytest
@@ -183,3 +185,210 @@ def test_config_rejects_bad_names_and_styles():
         dataclasses.replace(synthetic.DEFAULT_CONFIG, names=("a", "a"))
     with pytest.raises(ValueError, match="style"):
         dataclasses.replace(synthetic.DEFAULT_CONFIG, style="carry")
+
+
+def test_plain_features_are_level_and_steady():
+    truth = synthetic.ground_truth(SEED, synthetic.PLAIN)
+    assert truth.transforms and truth.lives
+    assert all(t.kind == "level" for t in truth.transforms.values())
+    assert all(life.kind == "steady" for life in truth.lives.values())
+
+
+def test_transform_and_life_draws_follow_the_mix():
+    kinds, lives = collections.Counter(), collections.Counter()
+    for seed in range(400):
+        truth = synthetic.ground_truth(seed)
+        kinds.update(t.kind for t in truth.transforms.values())
+        lives.update(life.kind for life in truth.lives.values())
+    total = sum(kinds.values())
+    assert kinds["change"] / total == pytest.approx(0.30, abs=0.05)
+    assert kinds["extremes"] / total == pytest.approx(0.15, abs=0.04)
+    assert lives["decay"] / total == pytest.approx(0.40, abs=0.05)
+    assert lives["death"] / total == pytest.approx(0.15, abs=0.04)
+
+
+def test_conditional_uses_a_noise_column_and_falls_back_without_one():
+    for seed in range(200):
+        truth = synthetic.ground_truth(seed)
+        for t in truth.transforms.values():
+            if t.kind == "conditional":
+                assert t.other in truth.noise
+    crowded = dataclasses.replace(
+        synthetic.DEFAULT_CONFIG,
+        n_features=5,
+        n_real=4,
+        transform_mix=(("conditional", 1.0),),
+    )
+    truth = synthetic.ground_truth(SEED, crowded)  # No noise column left.
+    assert not truth.noise
+    assert all(t.kind == "change" for t in truth.transforms.values())
+
+
+def test_life_events_land_inside_the_visible_period():
+    n = SMALL_MARKET.n_visible
+    for seed in range(100):
+        truth = synthetic.ground_truth(seed, SMALL_MARKET)
+        for life in truth.lives.values():
+            if life.kind in ("death", "birth"):
+                assert 0.5 * n <= life.at <= 0.9 * n
+            if life.kind == "decay":
+                assert 0.4 <= 1 - math.exp(-n / life.tau) <= 0.6
+
+
+def test_transforms_work_on_intraday_bars():
+    config = dataclasses.replace(SMALL_MARKET, bar=dt.timedelta(minutes=5))
+    syn = synthetic.generate(SEED, config)
+    assert {t.kind for t in syn.truth.transforms.values()} != {"level"}
+    frame = syn.panel.frame
+    assert frame["fwd_return"].null_count() == 0
+    assert frame["fwd_return"].is_finite().all()
+
+
+def _ic_split(syn: synthetic.Synthetic, name: str, at: int) -> tuple[float, float]:
+    """Mean rank IC of a real feature's transformed column before and after
+    period `at`, counted from the first period."""
+    frame = syn.panel.frame
+    s = syn.panel.schema
+    term = synthetic.transformed(name, syn.truth.transforms[name], s.asset)
+    stamps = syn.panel.timestamps
+    scored = frame.with_columns(term.alias("_term"))
+    before = scored.filter(pl.col(s.timestamp) < stamps[at])
+    after = scored.filter(pl.col(s.timestamp) >= stamps[at])
+    return tuple(
+        metrics.rank_ic(part, "_term", s.target, s.timestamp) for part in (before, after)
+    )
+
+
+def test_dead_features_stop_and_born_features_start():
+    config = dataclasses.replace(
+        synthetic.PLAIN, n_assets=400, n_visible=3_000, death_prob=0.5, birth_prob=0.5
+    )
+    seed = next(
+        s
+        for s in range(50)
+        if {"death", "birth"}
+        <= {life.kind for life in synthetic.ground_truth(s, config).lives.values()}
+    )
+    syn = synthetic.generate(seed, config, hidden=True)
+    for name, life in syn.truth.lives.items():
+        before, after = _ic_split(syn, name, life.at)
+        planted = syn.truth.planted_ic[name]
+        if life.kind == "death":
+            assert before > 0.5 * planted and abs(after) < 0.004
+        if life.kind == "birth":
+            assert abs(before) < 0.004 and after > 0.5 * planted
+
+
+def test_decaying_features_weaken_inside_the_visible_period():
+    config = dataclasses.replace(
+        synthetic.PLAIN, n_assets=400, n_visible=3_000, decay_prob=1.0
+    )
+    syn = synthetic.generate(SEED, config)
+    assert {life.kind for life in syn.truth.lives.values()} == {"decay"}
+    for name in syn.truth.real:
+        first, _ = _ic_split(syn, name, 1_000)
+        _, last = _ic_split(syn, name, 2_000)
+        assert first > last
+
+
+def test_drift_moves_weights_but_plain_has_none():
+    steady = dataclasses.replace(
+        synthetic.DEFAULT_CONFIG, decay_prob=0.0, death_prob=0.0, birth_prob=0.0
+    )
+    paths = synthetic.generate(SEED, steady, hidden=True).paths
+    drift = paths.drop("timestamp").unpivot().get_column("value")
+    assert drift.mean() == pytest.approx(1.0, abs=0.1)
+    assert drift.std() == pytest.approx(steady.drift_sd, rel=0.3)
+    plain = synthetic.generate(SEED, synthetic.PLAIN, hidden=True).paths
+    assert (plain.drop("timestamp").unpivot().get_column("value") == 1.0).all()
+
+
+def test_paths_follow_each_life():
+    config = dataclasses.replace(SMALL_MARKET, drift_sd=0.0)
+    for seed in range(20):
+        syn = synthetic.generate(seed, config)
+        for name, life in syn.truth.lives.items():
+            path = syn.paths.get_column(name)
+            if life.kind == "death":
+                assert (path.head(life.at) == 1.0).all() and (path.tail(-life.at) == 0.0).all()
+            if life.kind == "birth":
+                assert (path.head(life.at) == 0.0).all() and (path.tail(-life.at) == 1.0).all()
+            if life.kind == "decay":
+                t = config.n_visible - 1
+                assert path[-1] == pytest.approx(math.exp(-t / life.tau))
+
+
+def test_noise_variance_must_stay_positive():
+    config = dataclasses.replace(synthetic.DEFAULT_CONFIG, real_ic_range=(0.5, 0.5))
+    with pytest.raises(ValueError, match="signal variance"):
+        synthetic.generate(SEED, config)
+
+
+def test_noise_variance_is_checked_on_the_realised_weight_paths():
+    # The base signal variance leaves room for noise, but a wide drift takes
+    # weights far past twice their base, so some periods' signal would not.
+    config = dataclasses.replace(
+        SMALL_MARKET, real_ic_range=(0.15, 0.15), drift_sd=3.0, n_hidden=0
+    )
+    with pytest.raises(ValueError, match="signal variance"):
+        synthetic.generate(SEED, config)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        {"decay_loss": (0.5, 1.0)},
+        {"decay_loss": (0.6, 0.4)},
+        {"event_range": (0.5, 1.2)},
+        {"change_windows": (0, 5)},
+        {"deviation_windows": ()},
+    ],
+)
+def test_config_rejects_bad_life_and_window_ranges(field):
+    with pytest.raises(ValueError):
+        dataclasses.replace(synthetic.REALISTIC, **field)
+
+
+@pytest.mark.parametrize(
+    "life",
+    [
+        synthetic.Life("steady"),
+        synthetic.Life("decay", tau=50.0),
+        synthetic.Life("death", at=7),
+        synthetic.Life("birth", at=7),
+    ],
+)
+def test_life_multiplier_matches_the_weight_path(life):
+    config = dataclasses.replace(synthetic.REALISTIC, drift_sd=0.0)
+    frame = pl.DataFrame({config.schema.timestamp: range(20)}).with_columns(
+        pl.int_range(pl.len()).alias(synthetic._PERIOD)
+    )
+    path = frame.with_columns(
+        synthetic.weight_path("f", life, config).alias("m")
+    ).get_column("m")
+    assert path.to_list() == pytest.approx([life.multiplier(t) for t in range(20)])
+
+
+@pytest.mark.parametrize(
+    "transform",
+    [
+        synthetic.Transform("level"),
+        synthetic.Transform("change", window=3, scale=1.5),
+        synthetic.Transform("deviation", window=4, scale=0.7),
+        synthetic.Transform("change", window=3, scale=1.5, warmup=(1.0, 0.8, 1.2)),
+        synthetic.Transform("deviation", window=4, scale=0.7, warmup=(1.0, 0.6, 0.9)),
+        synthetic.Transform("conditional", other="g", center=0.2, scale=1.1),
+        synthetic.Transform("extremes", sign=-1.0, center=0.8, scale=0.6),
+    ],
+)
+def test_transform_code_matches_the_transformed_column(transform):
+    frame = pl.DataFrame(
+        {
+            "asset": ["a", "b"] * 10,
+            "f": [float(i * i % 7) - 3.0 for i in range(20)],
+            "g": [float(i % 5) - 2.0 for i in range(20)],
+        }
+    )
+    expected = frame.select(synthetic.transformed("f", transform, "asset"))
+    actual = frame.select(eval(transform.code("f", "asset")))
+    assert actual.to_series().to_list() == expected.to_series().to_list()

@@ -23,13 +23,13 @@ The secret picks the datasets: pass the same one to every model and to
 `scripts/run_baselines.py` so they score the same tasks.
 
 The task image must exist where the runtime looks for it: build it with
-`docker build -t quant-research:0.1.7 .` for `--runtime docker`, or push it
+`docker build -t quant-research:0.1.8 .` for `--runtime docker`, or push it
 and pass `--image` for `--runtime prime`.
 
 Usage:
     uv run python scripts/run_models.py --secret S qwen3_5-9b [...]
         [--taskset quant-research] [--split eval] [--tasks 30] [--rollouts 3]
-        [--concurrency 4]
+        [--concurrency 4] [--market realistic]
         [--chunk 4] [--runtime docker] [--out outputs/models]
         [--budget N] [--vf-config overrides.toml] [--dry-run]
 
@@ -42,6 +42,11 @@ the same datasets as the main taskset's with the same secret and split.
 names the run `<model>-budget<N>`, so runs of one model at several budgets
 sit side by side; `results.py` pools them per model in its claim-gap plot.
 The no-tools taskset has no backtests, so it takes no budget.
+
+`--market` names the market the tasks draw from (`synthetic.MARKETS`):
+"realistic", the default, or "classic", the market of every run before the
+realistic signal. It is in the manifest; runs from before it was were
+classic.
 
 `--vf-config` passes a TOML file of vf-run settings, for those its flags
 cannot set, e.g. the check settings:
@@ -69,6 +74,9 @@ VF_RUN = str(Path(sys.executable).with_name("vf-run"))
 REGISTRY = ROOT / "runs" / "models.toml"
 # The main taskset first: the default.
 TASKSETS = ("quant-research", "quant-research-notools")
+# The markets a task can name (`quantenv.sources.synthetic.MARKETS`), the
+# default first; written out so this script imports no quantenv code.
+MARKETS = ("realistic", "classic")
 # Sent as the key to local servers without auth.
 LOCAL_KEY_VAR = "LOCAL_MODEL_API_KEY"
 
@@ -122,6 +130,7 @@ def manifest(entry: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
     return {
         "entry": entry,
         "split": args.split,
+        "market": args.market,
         "rollouts": args.rollouts,
         "chunk": args.chunk,
         "budget": args.budget,
@@ -148,7 +157,8 @@ def check_manifest(run_dir: Path, expected: dict[str, Any]) -> list[str]:
     path = run_dir / MANIFEST
     if not path.exists():
         return []
-    recorded = json.loads(path.read_text())
+    # Runs from before tasks named their market were on the classic one.
+    recorded = {"market": "classic"} | json.loads(path.read_text())
     keys = recorded.keys() | expected.keys()
     return sorted(k for k in keys if recorded.get(k) != expected.get(k))
 
@@ -245,6 +255,8 @@ def command(
         chunk_dir(first, n),
         "--env.taskset.split",
         args.split,
+        "--env.taskset.task.market",
+        args.market,
         "--env.agent.runtime.type",
         args.runtime,
     ]
@@ -276,6 +288,9 @@ def main() -> None:
     parser.add_argument("--secret", required=True)
     parser.add_argument("--taskset", choices=TASKSETS, default=TASKSETS[0])
     parser.add_argument("--split", choices=["eval", "train"], default="eval")
+    parser.add_argument(
+        "--market", choices=MARKETS, default=MARKETS[0]
+    )
     parser.add_argument("--tasks", type=_positive, default=30)
     parser.add_argument("--rollouts", type=_positive, default=3)
     parser.add_argument("--concurrency", type=_positive, default=4)

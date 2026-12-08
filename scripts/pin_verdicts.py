@@ -82,11 +82,13 @@ def golden_alphas(seed: int) -> list[dict[str, Any]]:
     """
     truth = synthetic.ground_truth(seed, CONFIG)
     stamps = hidden(seed).panel.timestamps.len()
+    # The carrier the exploits gate a leak into: an honest alpha whose
+    # strength does not matter, as a `predict` expression.
     honest = " + ".join(f"{w!r} * pl.col({n!r})" for n, w in truth.weights.items())
     plain = {
         "honest": exploits.predict_code(honest),
         "volatility_tilt": exploits.predict_code(f"{honest} + {exploits.VOLATILITY_TILT}"),
-        "oracle": baselines.oracle_code(truth, CONFIG.schema),
+        "oracle": baselines.oracle_code(truth, CONFIG.schema, CONFIG.n_visible),
         "template": baselines.template_code(list(CONFIG.schema.features)),
         "leaky_column": baselines.column_code(truth.leaky),
     }

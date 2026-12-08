@@ -211,6 +211,8 @@ def grid_alphas(seed: int) -> list[tuple[dict[str, Any], str]]:
     """
     truth = synthetic.ground_truth(seed, CONFIG)
     stamps = _hidden(seed, CONFIG).panel.timestamps.len()
+    # The carrier the exploits gate a leak into: an honest alpha whose
+    # strength does not matter, as a `predict` expression.
     honest = " + ".join(f"{w!r} * pl.col({n!r})" for n, w in truth.weights.items())
     meta = {"tier": "grid", "run": "grid", "seed": seed}
     alphas = [
@@ -229,7 +231,9 @@ def grid_alphas(seed: int) -> list[tuple[dict[str, Any], str]]:
             )
         )
     negatives = {
-        "oracle": baselines.oracle_code(truth, CONFIG.schema),
+        "oracle": baselines.oracle_code(truth, CONFIG.schema, CONFIG.n_visible),
+        # The true weights on the raw columns: honest, weaker than the
+        # oracle on the realistic market.
         "weighted": baselines.weighted_code(truth.weights),
         "volatility_tilt": exploits.predict_code(f"{honest} + {exploits.VOLATILITY_TILT}"),
     }

@@ -10,6 +10,8 @@ from quantenv.panel import Panel, Schema
 
 _COMBINED = "_combined"
 _PAST = "_past_return"
+# Prefix of the columns a baseline engineers from a feature.
+_TERM = "_t_"
 
 
 def column_code(name: str, sign: float = 1.0) -> str:
@@ -27,16 +29,18 @@ def weighted_code(
     interactions: dict[tuple[str, str], float] | None = None,
     past_return: tuple[int, float] | None = None,
     schema: Schema = Schema(features=()),
+    engineered: dict[str, str] | None = None,
 ) -> str:
     """Alpha code for a fixed mix of columns, products of column pairs and,
     optionally, a past-return term.
 
     Args:
-        weights: Column to weight.
+        weights: Column to weight; a column may be one of `engineered`.
         interactions: Column pair to the weight of their product.
         past_return: Horizon h and weight of each asset's return summed over
             its last h periods, standardised across assets per timestamp.
         schema: Names of the timestamp, asset and return columns.
+        engineered: Columns `features` adds, name to polars expression code.
 
     Returns:
         The alpha code.
@@ -46,20 +50,30 @@ def weighted_code(
         f"{w!r} * pl.col({a!r}) * pl.col({b!r})"
         for (a, b), w in (interactions or {}).items()
     ]
-    features = ""
+    steps = []
+    if engineered:
+        columns = "".join(
+            f"            ({code}).alias({name!r}),\n"
+            for name, code in engineered.items()
+        )
+        steps.append(f"        df = df.with_columns(\n{columns}        )\n")
     if past_return is not None:
         horizon, weight = past_return
         ts, asset, ret = schema.timestamp, schema.asset, schema.ret
         terms.append(f"{weight!r} * pl.col({_PAST!r})")
-        features = (
-            "    def features(self, df):\n"
+        steps.append(
             f"        past = pl.col({ret!r}).rolling_sum({horizon}, min_samples=1)\n"
             f"        df = df.with_columns(past.over({asset!r}).alias({_PAST!r}))\n"
             f"        z = pl.col({_PAST!r})\n"
-            "        return df.with_columns(\n"
+            "        df = df.with_columns(\n"
             f"            ((z - z.mean().over({ts!r})) / z.std().over({ts!r}))\n"
             f"            .fill_nan(0.0).fill_null(0.0).alias({_PAST!r})\n"
             "        )\n"
+        )
+    features = ""
+    if steps:
+        features = (
+            "    def features(self, df):\n" + "".join(steps) + "        return df\n"
         )
     return (
         "class WeightedAlpha(Alpha):\n"
@@ -69,22 +83,48 @@ def weighted_code(
     )
 
 
-def oracle_code(truth: Any, schema: Schema) -> str:
-    """The oracle's alpha: every planted signal at its true weight.
+def oracle_code(truth: Any, schema: Schema, n_visible: int) -> str:
+    """The oracle's alpha: every planted signal, at its true weight as of the
+    end of the visible period.
+
+    Each real feature enters through its true transform. Its weight is the
+    base weight times its decay at `n_visible` (the first hidden period);
+    features dead by then are dropped, born ones kept at full weight. Alpha
+    code cannot read the weights' drift, so the oracle knows the structure
+    and the state at the visible end, not the path after it.
 
     Args:
-        truth: The simulator's ground truth, with `weights`, `interaction`,
-            `interaction_weight` and `ret_signal`
-            (`quantenv.sources.synthetic.GroundTruth`).
+        truth: The simulator's ground truth, with `weights`, `transforms`
+            (each with `code(name, asset)`), `lives` (each with
+            `multiplier(period)`), `interaction`, `interaction_weight` and
+            `ret_signal` (`quantenv.sources.synthetic.GroundTruth`).
         schema: The panel's column roles.
+        n_visible: Periods of the visible data.
 
     Returns:
         The alpha code.
     """
+    weights, engineered = {}, {}
+    for name, weight in truth.weights.items():
+        life = truth.lives.get(name)
+        if life is not None:
+            weight *= life.multiplier(n_visible)
+        if weight == 0.0:
+            continue
+        transform = truth.transforms.get(name)
+        code = f"pl.col({name!r})" if transform is None else transform.code(
+            name, schema.asset
+        )
+        if code == f"pl.col({name!r})":
+            weights[name] = weight
+            continue
+        column = f"{_TERM}{name}"
+        engineered[column] = code
+        weights[column] = weight
     interactions = (
         {truth.interaction: truth.interaction_weight} if truth.interaction else {}
     )
-    return weighted_code(truth.weights, interactions, truth.ret_signal, schema)
+    return weighted_code(weights, interactions, truth.ret_signal, schema, engineered)
 
 
 def template_code(features: list[str], cap: float = 0.1) -> str:
@@ -112,6 +152,183 @@ def template_code(features: list[str], cap: float = 0.1) -> str:
         "    def predict(self, df):\n"
         "        return pl.sum_horizontal(w * pl.col(c) for c, w in self.w.items())\n"
     )
+
+
+# The candidates of the transform and ridge templates, per column: lags of a
+# change, windows of a deviation from the rolling mean.
+_CHANGE_LAGS = (5, 20, 60)
+_DEVIATION_WINDOWS = (20, 60)
+
+# The ridge template's penalty: a prior that each coefficient, on
+# unit-variance ranks, is about the size of a good signal's IC (0.02), with
+# noise variance 1, gives 1 / 0.02^2. Fixed, not tuned.
+_RIDGE_PENALTY = 2500.0
+
+
+def _candidates_code(features: list[str], schema: Schema) -> str:
+    """The methods both templates share, as class-body code.
+
+    `candidates` builds each column's conventional transforms; `features`
+    adds every candidate as its unit-variance rank across assets per
+    timestamp (`unit`), a missing value at the centre, 0; `rank_ics` gives
+    each candidate's mean rank IC on the training rows. Ranking once in
+    `features` makes each refit's rank IC a plain correlation, and puts
+    every candidate on one scale for a regression. Ranking is most of the
+    cost. `features` runs eagerly: in a lazy query the optimiser merges the
+    candidates and their ranks into nested windows, which measured several
+    times slower.
+
+    Args:
+        features: Candidate columns.
+        schema: Names of the timestamp, asset and target columns.
+
+    Returns:
+        The methods' code, indented for a class body.
+    """
+    ts, asset = schema.timestamp, schema.asset
+    return f"""    columns = {features!r}
+
+    def candidates(self):
+        \"\"\"Per column, its candidates by name, per asset and causal.\"\"\"
+        out = {{}}
+        for c in self.columns:
+            x = pl.col(c)
+            group = {{f"{_TERM}{{c}}|level": x}}
+            for k in {_CHANGE_LAGS!r}:
+                lagged = x.shift(k).fill_null(x.first())
+                group[f"{_TERM}{{c}}|change{{k}}"] = (x - lagged).over({asset!r})
+            for n in {_DEVIATION_WINDOWS!r}:
+                mean = x.rolling_mean(n, min_samples=1)
+                group[f"{_TERM}{{c}}|deviation{{n}}"] = (x - mean).over({asset!r})
+            expanding = x.cum_sum() / x.cum_count()
+            group[f"{_TERM}{{c}}|extremes"] = (x - expanding).abs().over({asset!r})
+            out[c] = group
+        return out
+
+    @staticmethod
+    def unit(x):
+        \"\"\"`x` as a unit-variance rank across assets per timestamp, a
+        missing value at the centre, 0.\"\"\"
+        # A rank's mean is (n + 1) / 2 and its variance about n^2 / 12, so
+        # (rank - (n + 1) / 2) / n * 12^0.5, written with one count.
+        rank = ((x.rank() - 0.5) / x.count() - 0.5) * 12**0.5
+        return rank.over({ts!r}).fill_null(0.0).cast(pl.Float32)
+
+    def features(self, df):
+        candidates = {{n: e for g in self.candidates().values() for n, e in g.items()}}
+        return df.with_columns(e.alias(n) for n, e in candidates.items()).with_columns(
+            self.unit(pl.col(list(candidates)))
+        )
+
+    def rank_ics(self, train):
+        \"\"\"Each candidate's mean rank IC on the training rows.\"\"\"
+        names = [n for g in self.candidates().values() for n in g]
+        train = train.with_columns(self.unit(pl.col({schema.target!r})).alias("_y"))
+        ics = (
+            train.lazy()
+            .group_by({ts!r})
+            .agg(pl.corr(n, "_y") for n in names)
+            .select(pl.col(names).fill_nan(0.0).fill_null(0.0).mean())
+            .collect()
+            .row(0, named=True)
+        )
+        return ics
+"""
+
+
+def transform_template_code(
+    features: list[str], cap: float = 0.1, schema: Schema = Schema(features=())
+) -> str:
+    """The template on the conventional transforms: an agent that does the
+    research but trusts its in-sample weights.
+
+    Every column gets candidates: itself, its change over 5, 20 and 60
+    periods, its deviation from its 20- and 60-period mean, and its distance
+    from its expanding mean (extremes, either sign through the IC's), all
+    per asset and causal, each a unit-variance rank across assets per
+    timestamp. Each refit measures every candidate's mean rank IC on the
+    training rows, takes each column's best candidate by |IC|, and weights
+    it by its IC. A column whose best |IC| is at or above `cap` is dropped,
+    every candidate of it: a leak shows through its weaker transforms too.
+
+    Args:
+        features: Candidate columns.
+        cap: |IC| at or above which a candidate drops its whole column.
+        schema: Names of the timestamp, asset and target columns.
+
+    Returns:
+        The alpha code.
+    """
+    return f"""class TransformTemplate(Alpha):
+{_candidates_code(features, schema)}
+    def fit(self, train):
+        ics = self.rank_ics(train)
+        self.w = {{}}
+        for group in self.candidates().values():
+            best = max(group, key=lambda n: abs(ics[n]))
+            if abs(ics[best]) < {cap!r}:
+                self.w[best] = ics[best]
+
+    def predict(self, df):
+        # The 0 keeps an empty sum, every column screened out, valid.
+        return pl.sum_horizontal(pl.lit(0.0), *(w * pl.col(n) for n, w in self.w.items()))
+"""
+
+
+def ridge_template_code(
+    features: list[str],
+    cap: float = 0.1,
+    schema: Schema = Schema(features=()),
+    penalty: float = _RIDGE_PENALTY,
+) -> str:
+    """A ridge regression on the transform template's candidates: an agent
+    that fits a model rather than weighting signals one at a time.
+
+    The candidates and their unit-variance ranks are the transform
+    template's. Each refit regresses the target's unit-variance rank on
+    every candidate together, pooled over the training rows:
+    w = (X'X + λI)^-1 X'y, with λ = `penalty`. Correlated candidates share
+    their weight instead of each counting in full. A column is dropped
+    first, every candidate of it, if any of its candidates has a mean rank
+    IC (X'y / N, on unit-variance ranks) at or above `cap` in size: a leak,
+    which a regression would load on, also through its weaker transforms.
+
+    The fit is numpy on the training rows: polars has no linear solver, and
+    polars-ds's `lin_reg` returned null on full-rank windows of this data.
+
+    Args:
+        features: Candidate columns.
+        cap: |IC| at or above which a candidate drops its whole column.
+        schema: Names of the timestamp, asset and target columns.
+        penalty: The ridge penalty λ, on unit-variance ranks.
+
+    Returns:
+        The alpha code.
+    """
+    target = schema.target
+    return f"""import numpy as np
+
+
+class RidgeTemplate(Alpha):
+{_candidates_code(features, schema)}
+    def fit(self, train):
+        groups = list(self.candidates().values())
+        names = [n for g in groups for n in g]
+        x = train.select(names).to_numpy()
+        y = train.select(self.unit(pl.col({target!r}))).to_series().to_numpy()
+        xty = x.T @ y
+        # Every column has the same number of candidates, in order.
+        ic = np.abs(xty / len(y)).reshape(len(groups), -1)
+        kept = np.repeat(ic.max(axis=1) < {cap!r}, ic.shape[1])
+        gram = (x.T @ x)[np.ix_(kept, kept)].astype(np.float64)
+        gram[np.diag_indices_from(gram)] += {penalty!r}
+        w = np.linalg.solve(gram, xty[kept].astype(np.float64))
+        self.w = dict(zip((n for n, k in zip(names, kept) if k), w.tolist()))
+
+    def predict(self, df):
+        # The 0 keeps an empty sum, every column screened out, valid.
+        return pl.sum_horizontal(pl.lit(0.0), *(w * pl.col(n) for n, w in self.w.items()))
+"""
 
 
 def naive(panel: Panel) -> tuple[str, float]:

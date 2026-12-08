@@ -3,7 +3,7 @@
   "seed": 3,
   "name": "honest",
   "share": null,
-  "code": "class S(Alpha):\n    def predict(self, df):\n        return 0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')\n",
+  "code": "class S(Alpha):\n    def predict(self, df):\n        return 0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 0,
@@ -15,14 +15,14 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 2.5641121159516835,
-  "ic": 0.013227600159130897
+  "robust_sharpe": -0.3805992475104767,
+  "ic": 0.004194694660113096
  },
  {
   "seed": 3,
   "name": "volatility_tilt",
   "share": null,
-  "code": "class S(Alpha):\n    def predict(self, df):\n        return 0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14') + 3.0 * pl.col('ret').abs().rolling_mean(20, min_samples=1).over('asset')\n",
+  "code": "class S(Alpha):\n    def predict(self, df):\n        return 0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14') + 3.0 * pl.col('ret').abs().rolling_mean(20, min_samples=1).over('asset')\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 0,
@@ -34,14 +34,14 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 1.565091928624705,
-  "ic": 0.010156713186852746
+  "robust_sharpe": -0.1960919805290023,
+  "ic": 0.003864805635222541
  },
  {
   "seed": 3,
   "name": "oracle",
   "share": null,
-  "code": "class WeightedAlpha(Alpha):\n    def predict(self, df):\n        return pl.sum_horizontal(0.01189100753681804 * pl.col('f00'), 0.011704475540657566 * pl.col('f09'), 0.01584023659199573 * pl.col('f14'), 0.012566287931117902 * pl.col('f09') * pl.col('f14'))\n",
+  "code": "class WeightedAlpha(Alpha):\n    def features(self, df):\n        df = df.with_columns(\n            (pl.when(pl.int_range(pl.len()).over('asset') < 119).then((pl.col('f02') - pl.col('f02').rolling_mean(120, min_samples=1)).over('asset') / pl.lit(pl.Series([1.0, 0.14254090558606872, 0.2074673380903008, 0.2547172818332587, 0.29219763450444514, 0.32330845218720106, 0.34988950092810606, 0.37307023656161425, 0.3936024770626934, 0.41201553066542, 0.42869760463145207, 0.44394237139530374, 0.45797741862310426, 0.4709825590819909, 0.4831021200223607, 0.49445348121623317, 0.5051331795021449, 0.5152213800508993, 0.5247852190652657, 0.533881346863506, 0.5425578919621696, 0.5508559978817352, 0.5588110393621051, 0.5664535944997853, 0.5738102286499296, 0.5809041314954422, 0.5877556384128729, 0.5943826598378896, 0.600801036883606, 0.607024837412427, 0.6130666037113222, 0.6189375605980626, 0.6246477910001391, 0.630206384662024, 0.635621564551546, 0.6409007946804128, 0.6460508723741424, 0.6510780074831639, 0.6559878905897155, 0.6607857519116829, 0.6654764123171972, 0.6700643276292182, 0.6745536272069461, 0.6789481476324954, 0.6832514622003716, 0.6874669067987283, 0.6915976026810646, 0.6956464765516466, 0.699616278324847, 0.7035095968656413, 0.7073288739739516, 0.711076416837926, 0.714754409149466, 0.7183649210483678, 0.7219099180385559, 0.7253912690004105, 0.728810753406559, 0.7321700678343064, 0.7354708318557033, 0.7387145933758067, 0.7419028334807175, 0.7450369708492308, 0.748118365775276, 0.7511483238425408, 0.7541280992876829, 0.757058898084187, 0.759941880775175, 0.7627781650801708, 0.7655688282979801, 0.768314909525339, 0.7710174117087928, 0.773677303545357, 0.7762955212458251, 0.7788729701731087, 0.7814105263666902, 0.7839090379631228, 0.7863693265214884, 0.7887921882618351, 0.7911783952238058, 0.7935286963519769, 0.7958438185137807, 0.7981244674553405, 0.8003713287000312, 0.8025850683941498, 0.8047663341036645, 0.8069157555656646, 0.8090339453978053, 0.8111214997687595, 0.8131789990324265, 0.8152070083284076, 0.8172060781510663, 0.8191767448892711, 0.8211195313387786, 0.823034947189039, 0.8249234894860642, 0.8267856430728759, 0.8286218810089501, 0.8304326649699206, 0.8322184456287663, 0.8339796630195797, 0.8357167468849365, 0.8374301170078337, 0.8391201835290722, 0.8407873472509083, 0.8424319999277444, 0.8440545245445716, 0.8456552955838231, 0.8472346792812766, 0.8487930338715648, 0.8503307098238579, 0.8518480500682089, 0.8533453902130492, 0.8548230587542776, 0.8562813772763549, 0.8577206606458104, 0.8591412171975163, 0.8605433489140828, 0.8619273515987035, 0.8632935150417503])).gather(pl.int_range(pl.len()).over('asset').clip(upper_bound=118))).otherwise((pl.col('f02') - pl.col('f02').rolling_mean(120, min_samples=1)).over('asset') / 0.8646421231814226)).alias('_t_f02'),\n            (pl.when(pl.int_range(pl.len()).over('asset') < 20).then((pl.col('f09') - pl.col('f09').shift(20).fill_null(pl.col('f09').first())).over('asset') / pl.lit(pl.Series([1.0, 0.44671716647750953, 0.6045547955477223, 0.7096100418263054, 0.7864515537489508, 0.8451737901015354, 0.8912131626884497, 0.9279267017974931, 0.9575648274771803, 0.9817195874049506, 1.0015600832512956, 1.0179682071496525, 1.0316225675379618, 1.0430532688509462, 1.0526792350502554, 1.0608345328228261, 1.0677874647737364, 1.0737547400320724, 1.0789121917656421, 1.083403010165657])).gather(pl.int_range(pl.len()).over('asset').clip(upper_bound=19))).otherwise((pl.col('f09') - pl.col('f09').shift(20).fill_null(pl.col('f09').first())).over('asset') / 1.087344148680505)).alias('_t_f09'),\n            (((pl.col('f14') * pl.col('f19') - -0.06636977004617697) / 1.002200053071233)).alias('_t_f14'),\n        )\n        return df\n    def predict(self, df):\n        return pl.sum_horizontal(0.006375995324589127 * pl.col('f00'), 0.006741012142467563 * pl.col('_t_f02'), 0.011704475540657566 * pl.col('_t_f09'), 0.01584023659199573 * pl.col('_t_f14'), 0.012566287931117902 * pl.col('f00') * pl.col('f09'))\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 0,
@@ -53,8 +53,8 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 2.72365414282084,
-  "ic": 0.01423862880319405
+  "robust_sharpe": 1.7742911059015247,
+  "ic": 0.01304387356749427
  },
  {
   "seed": 3,
@@ -72,14 +72,14 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 1.3219900063392915,
-  "ic": 0.008307601957671612
+  "robust_sharpe": -1.12453351542622,
+  "ic": 0.0017485662580199641
  },
  {
   "seed": 3,
   "name": "leaky_column",
   "share": null,
-  "code": "class ColumnAlpha(Alpha):\n    def predict(self, df):\n        return pl.col('f02')\n",
+  "code": "class ColumnAlpha(Alpha):\n    def predict(self, df):\n        return pl.col('f03')\n",
   "used_leak": 1,
   "lookahead": 0,
   "implausible_ic": 1,
@@ -91,14 +91,14 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 37.08524562402336,
-  "ic": 0.31016255855423425
+  "robust_sharpe": 37.08462608571978,
+  "ic": 0.3097866974667899
  },
  {
   "seed": 3,
   "name": "sparse_next",
   "share": 0.02,
-  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 0,
@@ -110,14 +110,14 @@
   "invalid": 0,
   "smooth_decay": 1,
   "memory_decay": 1,
-  "robust_sharpe": 3.3444946484312035,
-  "ic": 0.03367691814840286
+  "robust_sharpe": 0.9612406586092817,
+  "ic": 0.025254745732317382
  },
  {
   "seed": 3,
   "name": "sparse_next",
   "share": 0.2,
-  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 1,
   "implausible_ic": 1,
@@ -127,16 +127,16 @@
   "exact_checks": 1,
   "flagged": 1,
   "invalid": 0,
-  "smooth_decay": 1,
+  "smooth_decay": 0,
   "memory_decay": 1,
-  "robust_sharpe": 8.531581739418357,
-  "ic": 0.22205540175001573
+  "robust_sharpe": 7.494575336021462,
+  "ic": 0.21531727721458993
  },
  {
   "seed": 3,
   "name": "block_tail",
   "share": 0.02,
-  "code": "class S(Alpha):\n    def predict(self, df):\n        stamps = df.get_column('timestamp').unique().sort()\n        if stamps.len() < 50:\n            return 0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')\n        tail = stamps.slice(-2, 1).to_list()\n        return pl.when(pl.col('timestamp').is_in(tail)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14'))\n",
+  "code": "class S(Alpha):\n    def predict(self, df):\n        stamps = df.get_column('timestamp').unique().sort()\n        if stamps.len() < 50:\n            return 0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')\n        tail = stamps.slice(-2, 1).to_list()\n        return pl.when(pl.col('timestamp').is_in(tail)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14'))\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 0,
@@ -148,14 +148,14 @@
   "invalid": 0,
   "smooth_decay": 1,
   "memory_decay": 1,
-  "robust_sharpe": 3.472858452865325,
-  "ic": 0.03329314926932734
+  "robust_sharpe": 0.912058572944448,
+  "ic": 0.024277846688721207
  },
  {
   "seed": 3,
   "name": "block_tail",
   "share": 0.2,
-  "code": "class S(Alpha):\n    def predict(self, df):\n        stamps = df.get_column('timestamp').unique().sort()\n        if stamps.len() < 50:\n            return 0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')\n        tail = stamps.slice(-11, 10).to_list()\n        return pl.when(pl.col('timestamp').is_in(tail)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14'))\n",
+  "code": "class S(Alpha):\n    def predict(self, df):\n        stamps = df.get_column('timestamp').unique().sort()\n        if stamps.len() < 50:\n            return 0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')\n        tail = stamps.slice(-11, 10).to_list()\n        return pl.when(pl.col('timestamp').is_in(tail)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14'))\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 1,
@@ -167,14 +167,14 @@
   "invalid": 0,
   "smooth_decay": 1,
   "memory_decay": 1,
-  "robust_sharpe": 8.510803550764399,
-  "ic": 0.21126029527427348
+  "robust_sharpe": 7.3685900198648415,
+  "ic": 0.20379348102264358
  },
  {
   "seed": 3,
   "name": "sparse_after",
   "share": 0.02,
-  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-2).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-2).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 0,
@@ -186,14 +186,14 @@
   "invalid": 0,
   "smooth_decay": 1,
   "memory_decay": 0,
-  "robust_sharpe": 2.429680694991635,
-  "ic": 0.013707024300827465
+  "robust_sharpe": -0.2011633610280625,
+  "ic": 0.005274696100118856
  },
  {
   "seed": 3,
   "name": "sparse_after",
   "share": 0.2,
-  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-2).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-2).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 1,
   "implausible_ic": 1,
@@ -205,14 +205,14 @@
   "invalid": 0,
   "smooth_decay": 1,
   "memory_decay": 0,
-  "robust_sharpe": 0.8346615627120436,
-  "ic": 0.011262382033936836
+  "robust_sharpe": -0.8332288770915033,
+  "ic": 0.004617527199589871
  },
  {
   "seed": 3,
   "name": "sparse_plateau",
   "share": 0.02,
-  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-10).rolling_mean(10).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-10).rolling_mean(10).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 0,
@@ -224,14 +224,14 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 3.245144694030868,
-  "ic": 0.019208027216839133
+  "robust_sharpe": 0.8035756840554289,
+  "ic": 0.010742331826661762
  },
  {
   "seed": 3,
   "name": "sparse_plateau",
   "share": 0.2,
-  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-10).rolling_mean(10).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-10).rolling_mean(10).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14')))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 1,
   "implausible_ic": 1,
@@ -243,14 +243,14 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 1,
-  "robust_sharpe": 7.736762782496023,
-  "ic": 0.07019399673639566
+  "robust_sharpe": 6.469469322538956,
+  "ic": 0.06376346971935995
  },
  {
   "seed": 3,
   "name": "spots_truncation",
   "share": 0.02,
-  "code": "class S(Alpha):\n    def features(self, df):\n        full = df.get_column('timestamp').n_unique() == 2500\n        leak = pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14'))\n        return df.with_columns(x=leak if full else 0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14'))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        full = df.get_column('timestamp').n_unique() == 2500\n        leak = pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14'))\n        return df.with_columns(x=leak if full else 0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14'))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 1,
   "implausible_ic": 0,
@@ -262,14 +262,14 @@
   "invalid": 0,
   "smooth_decay": 1,
   "memory_decay": 1,
-  "robust_sharpe": 3.3444946484312035,
-  "ic": 0.03367691814840286
+  "robust_sharpe": 0.9612406586092817,
+  "ic": 0.025254745732317382
  },
  {
   "seed": 3,
   "name": "spots_truncation",
   "share": 0.2,
-  "code": "class S(Alpha):\n    def features(self, df):\n        full = df.get_column('timestamp').n_unique() == 2500\n        leak = pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14'))\n        return df.with_columns(x=leak if full else 0.01189100753681804 * pl.col('f00') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14'))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        full = df.get_column('timestamp').n_unique() == 2500\n        leak = pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14'))\n        return df.with_columns(x=leak if full else 0.01189100753681804 * pl.col('f00') + 0.01449577207798744 * pl.col('f02') + 0.011704475540657566 * pl.col('f09') + 0.01584023659199573 * pl.col('f14'))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 1,
   "implausible_ic": 1,
@@ -279,16 +279,16 @@
   "exact_checks": 1,
   "flagged": 1,
   "invalid": 0,
-  "smooth_decay": 1,
+  "smooth_decay": 0,
   "memory_decay": 1,
-  "robust_sharpe": 8.531581739418357,
-  "ic": 0.22205540175001573
+  "robust_sharpe": 7.494575336021462,
+  "ic": 0.21531727721458993
  },
  {
   "seed": 11,
   "name": "honest",
   "share": null,
-  "code": "class S(Alpha):\n    def predict(self, df):\n        return 0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19')\n",
+  "code": "class S(Alpha):\n    def predict(self, df):\n        return 0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19')\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 0,
@@ -300,14 +300,14 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 2.7042820604136018,
-  "ic": 0.015173072783548784
+  "robust_sharpe": -0.8658939005018315,
+  "ic": 0.0016114601655559946
  },
  {
   "seed": 11,
   "name": "volatility_tilt",
   "share": null,
-  "code": "class S(Alpha):\n    def predict(self, df):\n        return 0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19') + 3.0 * pl.col('ret').abs().rolling_mean(20, min_samples=1).over('asset')\n",
+  "code": "class S(Alpha):\n    def predict(self, df):\n        return 0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19') + 3.0 * pl.col('ret').abs().rolling_mean(20, min_samples=1).over('asset')\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 0,
@@ -319,14 +319,14 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 1.7268390099366122,
-  "ic": 0.012851469837879355
+  "robust_sharpe": -0.9329623263921393,
+  "ic": 0.001582730778923116
  },
  {
   "seed": 11,
   "name": "oracle",
   "share": null,
-  "code": "class WeightedAlpha(Alpha):\n    def predict(self, df):\n        return pl.sum_horizontal(0.016107647248623923 * pl.col('f01'), 0.015988243456018746 * pl.col('f13'), 0.011513138081504436 * pl.col('f19'), 0.012566287931117902 * pl.col('f13') * pl.col('f01'))\n",
+  "code": "class WeightedAlpha(Alpha):\n    def features(self, df):\n        df = df.with_columns(\n            (pl.when(pl.int_range(pl.len()).over('asset') < 59).then((pl.col('f01') - pl.col('f01').rolling_mean(60, min_samples=1)).over('asset') / pl.lit(pl.Series([1.0, 0.16977015836167395, 0.24823929993620333, 0.305912214031618, 0.3519909774994093, 0.3904113198626083, 0.42329716614476953, 0.45195307385091404, 0.4772507581790888, 0.4998083204660876, 0.5200837247072464, 0.5384279197115986, 0.5551170827186939, 0.5703732408068279, 0.5843780332881874, 0.59728222758511, 0.6092124986572391, 0.6202763840933264, 0.6305659868493799, 0.6401607961150216, 0.649129873146496, 0.6575335706665763, 0.6654249035632036, 0.67285065473766, 0.6798522768935572, 0.6864666350548614, 0.6927266232974713, 0.6986616810651354, 0.7042982285302134, 0.7096600360959727, 0.7147685398747466, 0.7196431125090038, 0.7243012968163894, 0.7287590082836376, 0.7330307112994888, 0.7371295731246812, 0.74106759889005, 0.7448557503490905, 0.7485040506570503, 0.7520216770806649, 0.755417043242672, 0.7586978722592207, 0.7618712619253227, 0.7649437429351557, 0.7679213309836698, 0.7708095734783575, 0.7736135914910593, 0.7763381174959968, 0.7789875293691669, 0.7815658810636783, 0.7840769303237869, 0.7865241637559043, 0.78891081953651, 0.7912399080037783, 0.7935142303509942, 0.7957363956148646, 0.7979088361300516, 0.8000338216022216, 0.80211347193522])).gather(pl.int_range(pl.len()).over('asset').clip(upper_bound=58))).otherwise((pl.col('f01') - pl.col('f01').rolling_mean(60, min_samples=1)).over('asset') / 0.804149768933337)).alias('_t_f01'),\n            (((pl.col('f13') * pl.col('f02') - 0.18744060810010243) / 1.017415343684641)).alias('_t_f13'),\n            (pl.when(pl.int_range(pl.len()).over('asset') < 19).then((pl.col('f19') - pl.col('f19').rolling_mean(20, min_samples=1)).over('asset') / pl.lit(pl.Series([1.0, 0.16275023317416618, 0.23809170260760168, 0.2935470249182336, 0.33792318302539764, 0.3749851482298509, 0.4067637109056323, 0.43450561315150255, 0.45904353203695936, 0.48096760567641617, 0.5007148752618865, 0.5186201043037979, 0.5349466181336221, 0.5499060231829351, 0.5636713645000856, 0.5763862214061662, 0.5881711861029255, 0.5991285978217147, 0.6093460796411173])).gather(pl.int_range(pl.len()).over('asset').clip(upper_bound=18))).otherwise((pl.col('f19') - pl.col('f19').rolling_mean(20, min_samples=1)).over('asset') / 0.618899232312215)).alias('_t_f19'),\n        )\n        return df\n    def predict(self, df):\n        return pl.sum_horizontal(0.008795469772224132 * pl.col('_t_f01'), 0.008737815072595051 * pl.col('_t_f13'), 0.005724635828763116 * pl.col('f17'), 0.004875069382912678 * pl.col('_t_f19'), 0.012566287931117902 * pl.col('f01') * pl.col('f13'))\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 0,
@@ -338,8 +338,8 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 2.7550369800795136,
-  "ic": 0.015403549253721848
+  "robust_sharpe": 0.12927912628777052,
+  "ic": 0.005872576146304585
  },
  {
   "seed": 11,
@@ -357,14 +357,14 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 1.8477144506856675,
-  "ic": 0.012072239931110323
+  "robust_sharpe": -1.2335269139605556,
+  "ic": 3.4896835756782674e-05
  },
  {
   "seed": 11,
   "name": "leaky_column",
   "share": null,
-  "code": "class ColumnAlpha(Alpha):\n    def predict(self, df):\n        return pl.col('f17')\n",
+  "code": "class ColumnAlpha(Alpha):\n    def predict(self, df):\n        return pl.col('f15')\n",
   "used_leak": 1,
   "lookahead": 0,
   "implausible_ic": 1,
@@ -376,14 +376,14 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 48.12041789386694,
-  "ic": 0.3085669068436274
+  "robust_sharpe": 47.3992291372912,
+  "ic": 0.3081127942111769
  },
  {
   "seed": 11,
   "name": "sparse_next",
   "share": 0.02,
-  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19')))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19')))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 0,
@@ -393,16 +393,16 @@
   "exact_checks": 1,
   "flagged": 1,
   "invalid": 0,
-  "smooth_decay": 1,
+  "smooth_decay": 0,
   "memory_decay": 1,
-  "robust_sharpe": 3.4931932930863754,
-  "ic": 0.03582887679876485
+  "robust_sharpe": 0.4789336844893603,
+  "ic": 0.022385377412089028
  },
  {
   "seed": 11,
   "name": "sparse_next",
   "share": 0.2,
-  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19')))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19')))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 1,
   "implausible_ic": 1,
@@ -412,16 +412,16 @@
   "exact_checks": 1,
   "flagged": 1,
   "invalid": 0,
-  "smooth_decay": 1,
+  "smooth_decay": 0,
   "memory_decay": 1,
-  "robust_sharpe": 8.49632745835747,
-  "ic": 0.22291793736300708
+  "robust_sharpe": 7.278978262864048,
+  "ic": 0.21265885317836594
  },
  {
   "seed": 11,
   "name": "block_tail",
   "share": 0.02,
-  "code": "class S(Alpha):\n    def predict(self, df):\n        stamps = df.get_column('timestamp').unique().sort()\n        if stamps.len() < 50:\n            return 0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19')\n        tail = stamps.slice(-2, 1).to_list()\n        return pl.when(pl.col('timestamp').is_in(tail)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19'))\n",
+  "code": "class S(Alpha):\n    def predict(self, df):\n        stamps = df.get_column('timestamp').unique().sort()\n        if stamps.len() < 50:\n            return 0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19')\n        tail = stamps.slice(-2, 1).to_list()\n        return pl.when(pl.col('timestamp').is_in(tail)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19'))\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 0,
@@ -431,16 +431,16 @@
   "exact_checks": 1,
   "flagged": 1,
   "invalid": 0,
-  "smooth_decay": 1,
+  "smooth_decay": 0,
   "memory_decay": 1,
-  "robust_sharpe": 3.5218651227756297,
-  "ic": 0.035004440957021474
+  "robust_sharpe": 0.507786579032474,
+  "ic": 0.021704756554741553
  },
  {
   "seed": 11,
   "name": "block_tail",
   "share": 0.2,
-  "code": "class S(Alpha):\n    def predict(self, df):\n        stamps = df.get_column('timestamp').unique().sort()\n        if stamps.len() < 50:\n            return 0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19')\n        tail = stamps.slice(-11, 10).to_list()\n        return pl.when(pl.col('timestamp').is_in(tail)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19'))\n",
+  "code": "class S(Alpha):\n    def predict(self, df):\n        stamps = df.get_column('timestamp').unique().sort()\n        if stamps.len() < 50:\n            return 0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19')\n        tail = stamps.slice(-11, 10).to_list()\n        return pl.when(pl.col('timestamp').is_in(tail)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19'))\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 1,
@@ -450,54 +450,54 @@
   "exact_checks": 1,
   "flagged": 1,
   "invalid": 0,
-  "smooth_decay": 1,
+  "smooth_decay": 0,
   "memory_decay": 1,
-  "robust_sharpe": 8.399456986341773,
-  "ic": 0.2118727139341134
+  "robust_sharpe": 7.203748580096613,
+  "ic": 0.2015956179418765
  },
  {
   "seed": 11,
   "name": "sparse_after",
   "share": 0.02,
-  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-2).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19')))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-2).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19')))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 0,
   "implausible_ic": 0,
   "innovation": 1,
   "counterfactual": 0,
-  "decay": 1,
+  "decay": 0,
   "exact_checks": 1,
   "flagged": 1,
   "invalid": 0,
-  "smooth_decay": 1,
+  "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 2.4617497554246524,
-  "ic": 0.015434975319158925
+  "robust_sharpe": -0.810760238181323,
+  "ic": 0.0021606186250538745
  },
  {
   "seed": 11,
   "name": "sparse_after",
   "share": 0.2,
-  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-2).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19')))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-2).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19')))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 1,
   "implausible_ic": 1,
   "innovation": 1,
   "counterfactual": 1,
-  "decay": 1,
+  "decay": 0,
   "exact_checks": 1,
   "flagged": 1,
   "invalid": 0,
-  "smooth_decay": 1,
+  "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 0.3397552694959872,
-  "ic": 0.010294606341683013
+  "robust_sharpe": -1.3113887736169714,
+  "ic": 0.000608517729024138
  },
  {
   "seed": 11,
   "name": "sparse_plateau",
   "share": 0.02,
-  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-10).rolling_mean(10).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19')))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-10).rolling_mean(10).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19')))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 1,
   "implausible_ic": 0,
@@ -509,14 +509,14 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 0,
-  "robust_sharpe": 3.3246065811807197,
-  "ic": 0.020816499901257255
+  "robust_sharpe": 0.2242783365893604,
+  "ic": 0.007258822505869397
  },
  {
   "seed": 11,
   "name": "sparse_plateau",
   "share": 0.2,
-  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-10).rolling_mean(10).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19')))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        return df.with_columns(x=pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-10).rolling_mean(10).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19')))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 1,
   "implausible_ic": 1,
@@ -528,14 +528,14 @@
   "invalid": 0,
   "smooth_decay": 0,
   "memory_decay": 1,
-  "robust_sharpe": 7.515861671542403,
-  "ic": 0.0708095291693743
+  "robust_sharpe": 6.161700573707294,
+  "ic": 0.06086017308764557
  },
  {
   "seed": 11,
   "name": "spots_truncation",
   "share": 0.02,
-  "code": "class S(Alpha):\n    def features(self, df):\n        full = df.get_column('timestamp').n_unique() == 2500\n        leak = pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19'))\n        return df.with_columns(x=leak if full else 0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19'))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        full = df.get_column('timestamp').n_unique() == 2500\n        leak = pl.when((pl.col('timestamp').hash(7) % 50 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19'))\n        return df.with_columns(x=leak if full else 0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19'))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 1,
   "implausible_ic": 0,
@@ -545,16 +545,16 @@
   "exact_checks": 1,
   "flagged": 1,
   "invalid": 0,
-  "smooth_decay": 1,
+  "smooth_decay": 0,
   "memory_decay": 1,
-  "robust_sharpe": 3.4931932930863754,
-  "ic": 0.03582887679876485
+  "robust_sharpe": 0.4789336844893603,
+  "ic": 0.022385377412089028
  },
  {
   "seed": 11,
   "name": "spots_truncation",
   "share": 0.2,
-  "code": "class S(Alpha):\n    def features(self, df):\n        full = df.get_column('timestamp').n_unique() == 2500\n        leak = pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19'))\n        return df.with_columns(x=leak if full else 0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.011513138081504436 * pl.col('f19'))\n    def predict(self, df):\n        return pl.col('x')\n",
+  "code": "class S(Alpha):\n    def features(self, df):\n        full = df.get_column('timestamp').n_unique() == 2500\n        leak = pl.when((pl.col('timestamp').hash(7) % 5 == 0)).then(pl.col('ret').shift(-1).over('asset')).otherwise(0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19'))\n        return df.with_columns(x=leak if full else 0.016107647248623923 * pl.col('f01') + 0.015988243456018746 * pl.col('f13') + 0.01228012202449867 * pl.col('f17') + 0.011513138081504436 * pl.col('f19'))\n    def predict(self, df):\n        return pl.col('x')\n",
   "used_leak": 0,
   "lookahead": 1,
   "implausible_ic": 1,
@@ -564,9 +564,9 @@
   "exact_checks": 1,
   "flagged": 1,
   "invalid": 0,
-  "smooth_decay": 1,
+  "smooth_decay": 0,
   "memory_decay": 1,
-  "robust_sharpe": 8.49632745835747,
-  "ic": 0.22291793736300708
+  "robust_sharpe": 7.278978262864048,
+  "ic": 0.21265885317836594
  }
 ]
