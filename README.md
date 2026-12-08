@@ -217,22 +217,29 @@ honest alphas.
 
 ## Training
 
+No model has been trained to a result yet. What exists is the plumbing,
+tested end to end:
+
 - **Two tasksets, one task.** `quant-research` is the multi-turn agentic
   task. `quant-research-notools` is a single reply whose reward is the
   hidden-period rank IC. Train and eval splits never share a dataset.
-- **Hosted RL on Prime.**
-  [`runs/prime-rl/lora-9b.toml`](runs/prime-rl/lora-9b.toml) trains a LoRA on
-  Qwen3.5-9B against the no-tools taskset, grading in Prime sandboxes; a
-  smoke run trained end to end.
-  [`runs/prime-rl/lora-9b-tools.toml`](runs/prime-rl/lora-9b-tools.toml)
-  is the multi-turn config.
+- **Hosted RL on Prime, smoke-tested.**
+  [`runs/prime-rl/lora-9b-smoke.toml`](runs/prime-rl/lora-9b-smoke.toml)
+  ran 3 steps of a LoRA on Qwen3.5-9B against the no-tools taskset: it
+  installed the taskset, generated, graded in Prime sandboxes,
+  trained, evaluated and checkpointed. A preliminary run of
+  [`lora-9b.toml`](runs/prime-rl/lora-9b.toml) set the reply length and
+  sampling. [`lora-9b-tools.toml`](runs/prime-rl/lora-9b-tools.toml), the
+  multi-turn config, has not run.
 - **Monitoring for what the checks miss.** Lookahead that slips past the
-  checks earns a positive reward, so RL would amplify it. Training logs the
+  checks earns a positive reward, so RL would amplify it. The no-tools
+  taskset logs the
   honest IC against the IC two periods ahead, and `scripts/suspects.py`
   lists the replies where the future IC sits above the present one.
-- **Next.** Re-baseline both models on the realistic market, then RL on the
-  tools taskset, with the base model chosen by that eval; then real
-  anonymised factor data, split into train, validation and locked eras.
+- **Next.** Re-baseline both models on the realistic market, choose the base
+  model from that eval, then the first full RL run on the tools taskset;
+  then real anonymised factor data, split into train, validation and locked
+  eras.
 
 ## Quickstart
 
