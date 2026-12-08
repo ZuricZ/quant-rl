@@ -28,6 +28,7 @@ from quant_research.taskset import (
     DATA_SECTION,
     EVAL_TASKS,
     IMAGE,
+    POLARS_NOTES,
     RESOURCES,
     Secret,
     SplitConfig,
@@ -56,26 +57,6 @@ STYLES = ("momentum", "reversal")
 # oracle reaches about 0.02, the ceiling (`Thresholds.max_ic`) is 0.05.
 NEAR_CEILING_IC = 0.03
 
-# Polars mistakes that base models make without docs or a console: polars 1
-# APIs that polars 2 removed (19 of 60 Qwen3.5-9B replies), and the two errors
-# behind about 20 of the 37 invalid replies of hosted run ny1g1uq3. Only this
-# taskset lists them: the tools taskset can run code and read the docs.
-# Part of a format string: no braces.
-POLARS_2_NOTES = """\
-Polars notes, since you cannot test your code:
-
-- `rolling_*` and `ewm_*` take `min_samples`, not `min_periods`.
-- There is no `Expr.corr` or `pl.spearman_corr`: use \
-`pl.corr(a, b, method="spearman")`, with `.over("timestamp")` for one value \
-per timestamp.
-- A column made in a `with_columns` call does not exist until that call \
-returns: to use it, chain another `with_columns`, not the same \
-`with_columns` call.
-- Call `.item()` only on a 1x1 frame or a one-value series; an aggregation \
-with `.over(...)` keeps every row.
-
-"""
-
 # The reward is the hidden rank IC, so the prompt leaves out the portfolio,
 # which the reward does not use. It shows no per-column scores: on the
 # visible data they are noise (|IC| near 0.005), and a model would only
@@ -86,7 +67,7 @@ PROMPT = (
     + DATA_SECTION
     + "{request}"
     + ALPHA_SECTION
-    + POLARS_2_NOTES
+    + POLARS_NOTES
     + method_section(tools=False)
     + """\
 ## Answer

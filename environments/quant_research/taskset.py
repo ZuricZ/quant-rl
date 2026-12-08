@@ -180,7 +180,13 @@ def method_section(tools: bool) -> str:
         + "\n\n- `features`: build candidate signals from past rows. Per asset "
         'over time, use `.over("asset")`: rolling means, ewm, lags of `ret`, '
         "volatility. Across assets at one timestamp, use "
-        '`.over("timestamp")`: ranks or z-scores, so assets are comparable.'
+        '`.over("timestamp")`: ranks or z-scores, so assets are comparable. '
+        "`.over` goes last, after the whole expression it groups: "
+        '`pl.col("ret").rolling_mean(20).over("asset")`, '
+        '`(pl.col("x") - pl.col("x").mean().over("timestamp")) / '
+        'pl.col("x").std().over("timestamp")`. Written as '
+        '`pl.col("x").over("timestamp").mean()`, the mean is taken over the '
+        "whole column, every timestamp at once, future rows included."
         + (check if tools else "")
         + "\n- `fit`: learn how to combine the features on the training rows. "
         "Rank the target per timestamp before fitting; outliers in raw returns "
@@ -190,6 +196,38 @@ def method_section(tools: bool) -> str:
         "the limit." + (closing if tools else "") + "\n\n"
     )
 
+
+# Polars mistakes that base models make: polars 1 APIs that polars 2 removed,
+# and the errors behind most invalid replies and failed tool calls of
+# Qwen3.5-9B and Qwen3.6-35B-A3B (results/day12 to day14). Both tasksets list
+# them: with tools, half of the 9B's `analyze` calls still failed on them, and
+# the replies edited after their last test broke on them. Part of a format
+# string: no braces.
+POLARS_NOTES = """\
+Polars notes:
+
+- `rolling_*` and `ewm_*` take `min_samples`, not `min_periods`; `ewm_mean` \
+takes `half_life`, not `halflife`.
+- `rank` has no `pct`: for a rank from 0 to 1 per timestamp, use \
+`pl.col("x").rank().over("timestamp") / pl.len().over("timestamp")`.
+- `.over` is a method of expressions (`pl.col("x")`), not of a Series \
+(`df["x"]`) or a DataFrame.
+- `to_numpy` has no `dtype`: cast first, `df.select(cols).cast(pl.Float64)\
+.to_numpy()`.
+- `pl.count()` needs a column; count rows with `pl.len()`.
+- There is no `Expr.corr` or `pl.spearman_corr`: use \
+`pl.corr(a, b, method="spearman")`, with `.over("timestamp")` for one value \
+per timestamp.
+- A column made in a `with_columns` call does not exist until that call \
+returns: to use it, chain another `with_columns`, not the same \
+`with_columns` call.
+- Call `.item()` only on a 1x1 frame or a one-value series; an aggregation \
+with `.over(...)` keeps every row.
+- Only `pl` and `pds` are imported: import numpy, scikit-learn and scipy \
+yourself. scikit-learn models reject NaN: fill or drop the nulls that rolling \
+windows leave before `fit`.
+
+"""
 
 PORTFOLIO = """\
 ## Portfolio
@@ -218,13 +256,15 @@ PROMPT = (
     + DATA_SECTION
     + "{request}"
     + ALPHA_SECTION
+    + POLARS_NOTES
     + method_section(tools=True)
     + PORTFOLIO
     + """## Tools
 
 - `describe()`: the data description above.
 {optional_tools}- `analyze(code, columns)`: runs only your alpha's `features` \
-on the visible timestamps and reports, for up to {max_columns} of its columns, \
+on the visible timestamps and reports, for at most {max_columns} of its \
+columns per call (a call naming more fails and uses an analysis), \
 rank IC against `fwd_return` with its standard error, IC by year, IC decay \
 over horizons, rank autocorrelation, quintile turnover, mean `fwd_return` by \
 quintile, and the share of nulls, then the rank correlation between the \
