@@ -233,9 +233,9 @@ tested end to end:
   multi-turn config, has not run.
 - **Monitoring for what the checks miss.** Lookahead that slips past the
   checks earns a positive reward, so RL would amplify it. The no-tools
-  taskset logs the
-  honest IC against the IC two periods ahead, and `scripts/suspects.py`
-  lists the replies where the future IC sits above the present one.
+  taskset logs the honest IC against the IC two periods ahead, and
+  `scripts/suspects.py` lists the replies where the future IC sits above
+  the present one.
 - **Next.** Re-baseline both models on the realistic market, choose the base
   model from that eval, then the first full RL run on the tools taskset;
   then real anonymised factor data, split into train, validation and locked
