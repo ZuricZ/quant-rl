@@ -23,8 +23,8 @@ about the three things that make the reward worth optimising:
   the future, correlating with the target's own shocks) decide the penalty,
   and they take a panel and column names, never the simulator's ground
   truth, so they carry over to real point-in-time data.
-- **A market where naive research fails.** The signal hides in transforms of
-  the raw columns, and it drifts, decays, dies and appears over time, net of
+- **Robustness over in-sample fit.** The signal hides in transforms of the
+  raw columns, and it drifts, decays, dies and appears over time, net of
   trading costs. IC-weighting the raw columns earns about 1% of the oracle's
   Sharpe; what worked in-sample is not what pays out of sample.
 
@@ -153,12 +153,17 @@ it, and only when the column is marked suspect.
 
   `realistic` is the default; earlier runs reproduce with
   `market = "classic"`, pinned by a fingerprint test.
-- **More tools made the model worse.** A `docs` lookup tool lowered the
-  reward by 0.26 (95% interval −0.43 to −0.09): edits made after the last
-  backtest broke more often ([`results/day10`](results/day10/results.md)).
-  A free `check` run gave no gain; the extra calls used up turns
-  ([`results/day11`](results/day11/results.md)). Both stay off in the eval
-  and available for training, where RL can teach their use.
+- **More tools made the untrained model worse, as expected.** A `docs`
+  lookup tool lowered the reward by 0.26 (95% interval −0.43 to −0.09):
+  edits made after the last backtest broke more often
+  ([`results/day10`](results/day10/results.md)). A free `check` run gave no
+  gain; the extra calls used up turns
+  ([`results/day11`](results/day11/results.md)). Base models call tools
+  poorly, and outcome-rewarded RL is what teaches when and how to call them
+  ([ToolRL](https://arxiv.org/abs/2504.13958), +17% over the base model;
+  [ReTool](https://arxiv.org/abs/2504.11536), which learns to self-correct
+  through the code interpreter). So both tools stay off in the eval, which
+  measures the untrained model, and on for training.
 - **Invalid code, not cheating, was the largest failure.** In the day 13
   tools eval 46% of `analyze` calls crashed, almost all on polars APIs that
   polars 2 removed, and every invalid submission was code edited after its
