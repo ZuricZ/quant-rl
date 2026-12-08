@@ -17,7 +17,12 @@ from typing import Any
 
 import verifiers.v1 as vf
 
-from quant_research.servers.research import SANDBOX_USER, ResearchData, describe_panel
+from quant_research.servers.research import (
+    SANDBOX_USER,
+    MarketName,
+    ResearchData,
+    describe_panel,
+)
 from quant_research.taskset import (
     ALPHA_SECTION,
     DATA_SECTION,
@@ -151,6 +156,9 @@ class NoToolsTaskConfig(vf.TaskConfig):
         sandbox_user: User that runs the alpha when grading; see
             `quant_research.servers.research.ResearchConfig`.
         vary: Vary the market and the prompt per task (spec, Decision 26).
+        market: The market the tasks' data is drawn from
+            (`synthetic.MARKETS`): "realistic", or "classic" to rerun the
+            runs before the realistic signal.
     """
 
     secret: Secret = None
@@ -158,6 +166,7 @@ class NoToolsTaskConfig(vf.TaskConfig):
     check_config: checks.CheckConfig = checks.CheckConfig()
     sandbox_user: str | None = SANDBOX_USER
     vary: bool = True
+    market: MarketName = "realistic"
 
 
 class NoToolsConfig(SplitConfig):
@@ -196,7 +205,7 @@ class NoToolsTask(vf.Task[ResearchData, vf.State, NoToolsTaskConfig]):
     @property
     def market(self) -> synthetic.Config:
         """The task's generator parameters."""
-        return synthetic.task_config(self.variation)
+        return synthetic.task_config(self.variation, synthetic.MARKETS[self.data.market])
 
     async def setup(self, trace: vf.Trace, runtime: vf.Runtime) -> None:
         """Checks the sandbox user.
@@ -236,6 +245,7 @@ class NoToolsTask(vf.Task[ResearchData, vf.State, NoToolsTaskConfig]):
                     _NO_CLAIM,
                     self.config.check_config,
                     self.variation,
+                    self.data.market,
                 )
             trace.info[_SCORE] = score
         return trace.info[_SCORE]
@@ -274,10 +284,11 @@ class NoToolsTask(vf.Task[ResearchData, vf.State, NoToolsTaskConfig]):
             self.config.sandbox_user,
             runtime,
             self.seed,
-            baselines.oracle_code(truth, market.schema),
+            baselines.oracle_code(truth, market.schema, market.n_visible),
             _NO_CLAIM,
             self.config.check_config,
             self.variation,
+            self.data.market,
         )
         return reward.ic_reward(score, self.config.check_config.thresholds) > 0
 
@@ -301,7 +312,10 @@ class NoToolsTaskset(vf.Taskset[NoToolsTask, NoToolsConfig]):
         )
         for index in indices:
             task = NoToolsTask(
-                ResearchData(split=self.config.split, index=index), task_config
+                ResearchData(
+                    split=self.config.split, index=index, market=task_config.market
+                ),
+                task_config,
             )
             market = task.market
             visible = synthetic.visible_data(task.seed, market)

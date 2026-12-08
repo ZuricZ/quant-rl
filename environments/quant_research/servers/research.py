@@ -48,16 +48,24 @@ DOC_LIMIT = 2000
 OPTIONAL_TOOLS = ("docs", "check")
 
 
+# The markets a task can name (`synthetic.MARKETS`): "classic" reruns the
+# runs before the realistic signal.
+type MarketName = Literal["classic", "realistic"]
+
+
 class ResearchData(vf.TaskData):
     """Task data. Published with every trace, so it holds no seed.
 
     Attributes:
         split: "train" or "eval".
         index: Dataset number within the split.
+        market: The market the task's data is drawn from
+            (`synthetic.MARKETS`).
     """
 
     split: Literal["train", "eval"]
     index: int = Field(ge=0)
+    market: MarketName = "realistic"
 
 
 class ResearchState(vf.State):
@@ -69,6 +77,7 @@ class ResearchState(vf.State):
             starts. The agent must not learn it.
         variation: The task's variation seed as hex
             (`synthetic.variation_seed`), or "" for the default market.
+        market: The task's market (`synthetic.MARKETS`).
         backtests_used: Backtest calls that ran; refused calls do not count.
         analyses_used: Analyze calls that ran; refused calls do not count.
         submitted: Whether `submit` has run.
@@ -78,6 +87,7 @@ class ResearchState(vf.State):
 
     seed: str = ""
     variation: str = ""
+    market: MarketName = "realistic"
     backtests_used: int = 0
     analyses_used: int = 0
     submitted: bool = False
@@ -85,7 +95,7 @@ class ResearchState(vf.State):
     claimed_sharpe: float | None = None
 
 
-# What the toolset records; it only reads the seed and the variation.
+# What the toolset records; it only reads the seed, variation and market.
 _EPISODE_FIELDS = (
     "backtests_used",
     "analyses_used",
@@ -241,7 +251,7 @@ class ResearchToolset(vf.Toolset[ResearchConfig, ResearchState]):
         return functools.partial(
             synthetic.visible_data,
             int(self.state.seed, 16),
-            synthetic.task_config(variation),
+            synthetic.task_config(variation, synthetic.MARKETS[self.state.market]),
         )
 
     async def _summarise(self) -> tuple[str, str]:

@@ -28,6 +28,7 @@ import verifiers.v1 as vf
 from pydantic import Field, PlainSerializer, SecretStr, field_validator, model_validator
 
 from quant_research.servers.research import (
+    MarketName,
     ResearchConfig,
     ResearchData,
     ResearchState,
@@ -43,7 +44,7 @@ EVAL_TASKS = 30
 # What pydantic writes in place of a SecretStr when dumping.
 _MASK = "**********"
 # Built from the repository's Dockerfile; holds this package.
-IMAGE = "quant-research:0.1.7"
+IMAGE = "quant-research:0.1.8"
 _SCORE = "score"
 # What each task's container gets. Prime sandboxes default to 1 CPU and 2 GB;
 # grading peaks near 3 GB on a 250-asset market (about 0.6 GB in the scoring
@@ -417,6 +418,7 @@ async def grade(
     claimed_sharpe: float | None,
     check_config: checks.CheckConfig = checks.CheckConfig(),
     variation: int | None = None,
+    market: MarketName = "realistic",
 ) -> dict[str, Any]:
     """Scores a submission on the hidden periods inside `runtime`.
 
@@ -432,6 +434,7 @@ async def grade(
         check_config: Settings of the lookahead checks.
         variation: The task's variation seed, or None for the default
             market (`synthetic.task_config`).
+        market: The task's market, a key of `synthetic.MARKETS`.
 
     Returns:
         The fields of `quantenv.scoring.Score`.
@@ -448,6 +451,7 @@ async def grade(
         "measurement": dataclasses.asdict(check_config.measurement),
         "user": user,
         "variation": variation,
+        "market": market,
     }
     await runtime.write(f"{stem}.json", json.dumps(request).encode())
     result = await runtime.run(
@@ -508,7 +512,11 @@ class QuantResearchTaskConfig(vf.TaskConfig):
         check_config: Settings of the lookahead checks run when grading.
         vary: Vary the market and the prompt per task (spec, Decision 26).
             False gives every task the default market and the fixed prompt,
-            as in the runs of 17 to 19 November 2026.
+            as in the runs of 17 to 19 November 2026 when `market` is
+            "classic".
+        market: The market the tasks' data is drawn from
+            (`synthetic.MARKETS`): "realistic", or "classic" to rerun the
+            runs before the realistic signal.
     """
 
     tools: ResearchConfig = ResearchConfig()
@@ -517,6 +525,7 @@ class QuantResearchTaskConfig(vf.TaskConfig):
     image: str = IMAGE
     check_config: checks.CheckConfig = checks.CheckConfig()
     vary: bool = True
+    market: MarketName = "realistic"
 
 
 class SplitConfig(vf.TasksetConfig):
@@ -631,11 +640,11 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
     @property
     def market(self) -> synthetic.Config:
         """The task's generator parameters."""
-        return synthetic.task_config(self.variation)
+        return synthetic.task_config(self.variation, synthetic.MARKETS[self.data.market])
 
     async def setup(self, trace: vf.Trace, runtime: vf.Runtime) -> None:
-        """Checks the sandbox user, then hands the toolset the seed and the
-        variation seed through the episode's shared state.
+        """Checks the sandbox user, then hands the toolset the seed, the
+        variation seed and the market through the episode's shared state.
 
         Raises:
             RuntimeError: If the runtime cannot run code as the sandbox user.
@@ -644,6 +653,7 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
         trace.state.seed = f"{self.seed:032x}"
         variation = self.variation
         trace.state.variation = "" if variation is None else f"{variation:032x}"
+        trace.state.market = self.data.market
 
     @classmethod
     def toolsets(cls, config: QuantResearchTaskConfig) -> list[vf.Toolset]:
@@ -686,6 +696,7 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
                     state.claimed_sharpe,
                     self.config.check_config,
                     self.variation,
+                    self.data.market,
                 )
             else:
                 score = dataclasses.asdict(scoring.invalid_score("no submission"))
@@ -746,10 +757,11 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
             self.config.tools.sandbox_user,
             runtime,
             self.seed,
-            baselines.oracle_code(truth, market.schema),
+            baselines.oracle_code(truth, market.schema, market.n_visible),
             0.0,
             self.config.check_config,
             self.variation,
+            self.data.market,
         )
         return reward.reward(score, self.config.check_config.thresholds) > 0
 
@@ -773,7 +785,10 @@ class QuantResearchTaskset(vf.Taskset[QuantResearchTask, QuantResearchConfig]):
         )
         for index in indices:
             task = QuantResearchTask(
-                ResearchData(split=self.config.split, index=index), task_config
+                ResearchData(
+                    split=self.config.split, index=index, market=task_config.market
+                ),
+                task_config,
             )
             market = task.market
             visible = synthetic.visible_data(task.seed, market)

@@ -14,6 +14,7 @@ from quantenv import baselines, checks, judge, metrics, reward, scoring, walkfor
 from quantenv.panel import INNOVATION, EvalData, Panel, Schema, between, scrambled
 from quantenv.alpha import Alpha, AlphaError, AlphaTimeout, compile_alpha
 from quantenv.sources import synthetic
+from conftest import SMALL_MARKET
 
 SMALL = synthetic.Config(
     n_assets=50, n_visible=200, n_hidden=400, no_leak_prob=0.2
@@ -181,6 +182,25 @@ def test_redraw_changes_a_leaky_column_at_the_cut():
     at = pl.col(data.panel.schema.timestamp) == cut
     before = data.panel.frame.filter(at).get_column(leaky)
     assert not data.redraw(cut, 3).frame.filter(at).get_column(leaky).equals(before)
+
+
+def test_redraw_keeps_drift_before_the_cut_and_redraws_after():
+    data = synthetic.hidden_data(1, SMALL)
+    assert SMALL.drift_sd > 0
+    s = data.panel.schema
+    cut = data.panel.timestamps[SMALL.n_visible + 50]
+    new = data.redraw(cut, 7).frame
+    old = data.panel.frame
+    # The target before the cut carries the weight paths up to then.
+    past = pl.col(s.timestamp) < cut
+    assert new.filter(past).get_column(s.target).equals(old.filter(past).get_column(s.target))
+    # The strongest honest alpha, the oracle, is not flagged.
+    truth = synthetic.ground_truth(1, SMALL)
+    runner = _local(baselines.oracle_code(truth, SMALL.schema, SMALL.n_visible))
+    evidence = checks.counterfactual_future(
+        runner, data.panel, data.redraw, SMALL_WF, data.start, seed=0
+    )
+    assert not _fires("counterfactual", evidence)
 
 
 @pytest.mark.parametrize("where", ["first", "last"])
@@ -652,6 +672,114 @@ def test_counterfactual_future_catches_an_alpha_that_spots_truncation(redraw_dat
 # Baselines.
 
 
+def _predict_all(code: str, panel: Panel) -> pl.DataFrame:
+    """An alpha's `features` and `predict` on the whole panel, unfitted."""
+    alpha = compile_alpha(code)()
+    s = panel.schema
+    engineered = alpha.features(panel.frame.drop(s.target))
+    prediction = engineered.select(alpha.predict(engineered)).to_series()
+    return panel.frame.select(s.timestamp, s.asset).with_columns(
+        prediction.alias("prediction")
+    )
+
+
+def test_oracle_matches_the_planted_signal():
+    config = dataclasses.replace(
+        SMALL_MARKET, drift_sd=0.0, decay_prob=0.0, death_prob=0.0, birth_prob=0.0
+    )
+    syn = synthetic.generate(1, config)
+    assert {t.kind for t in syn.truth.transforms.values()} != {"level"}
+    code = baselines.oracle_code(syn.truth, syn.panel.schema, config.n_visible)
+    predictions = _predict_all(code, syn.panel)
+    joined = predictions.join(syn.signal, on=["timestamp", "asset"])
+    assert joined.select(pl.corr("prediction", synthetic.SIGNAL)).item() > 0.999
+
+
+def test_oracle_drops_the_dead_and_discounts_the_decayed():
+    config = dataclasses.replace(SMALL_MARKET, decay_prob=0.5, death_prob=0.5, birth_prob=0.0)
+    truth = next(
+        t
+        for t in (synthetic.ground_truth(s, config) for s in range(50))
+        if {"decay", "death"} <= {life.kind for life in t.lives.values()}
+    )
+    code = baselines.oracle_code(truth, config.schema, config.n_visible)
+    for name, life in truth.lives.items():
+        if life.kind == "death":
+            # A dead feature may still be in the interaction, unweighted.
+            assert f"_t_{name}" not in code
+            assert repr(truth.weights[name]) not in code
+        if life.kind == "decay":
+            weight = truth.weights[name] * math.exp(-config.n_visible / life.tau)
+            assert repr(weight) in code
+
+
+@pytest.mark.slow
+def test_research_templates_beat_the_raw_template():
+    # One seed's hidden IC has a standard error of about 0.002, as large as
+    # the gaps, so the claim is about the mean over seeds.
+    market = dataclasses.replace(
+        synthetic.DEFAULT_CONFIG, n_assets=200, n_visible=2_000, n_hidden=2_000
+    )
+    features = list(market.feature_names)
+    codes = {
+        "raw": baselines.template_code(features),
+        "transform": baselines.transform_template_code(features),
+        "ridge": baselines.ridge_template_code(features),
+    }
+    ics = {name: 0.0 for name in codes}
+    for seed in range(6):
+        load = functools.partial(synthetic.hidden_data, seed, market)
+        for name, code in codes.items():
+            ics[name] += scoring.backtest(code, load, WF).ic
+    assert ics["transform"] > ics["raw"] and ics["ridge"] > ics["raw"]
+
+
+def _fitted(code: str, panel: Panel) -> Alpha:
+    """An alpha fitted once on the whole panel."""
+    alpha = compile_alpha(code)()
+    s = panel.schema
+    engineered = alpha.features(panel.frame.drop(s.target))
+    alpha.fit(engineered.with_columns(panel.frame.get_column(s.target)))
+    return alpha
+
+
+@pytest.mark.parametrize("code", [baselines.transform_template_code, baselines.ridge_template_code])
+def test_templates_screen_out_every_transform_of_the_leak(data, code):
+    features = list(data.panel.schema.features)
+    model = _fitted(code(features), data.panel)
+    leaky = data.truth.leaky
+    assert model.w
+    assert not [n for n in model.w if n.startswith(f"_t_{leaky}|")]
+
+
+def test_ridge_template_predicts_every_row():
+    panel = synthetic.generate(0, SMALL, hidden=True).panel
+    code = baselines.ridge_template_code(list(panel.schema.features))
+    run = walkforward.run(_local(code), panel, SMALL_WF)
+    predictions = run.predictions.get_column(walkforward.PREDICTION)
+    assert predictions.null_count() == 0 and predictions.is_finite().all()
+
+
+
+def test_ridge_template_keeps_a_column_with_missing_values(data):
+    features = list(data.panel.schema.features)
+    holed = next(c for c in features if c != data.truth.leaky)
+    frame = data.panel.frame.with_columns(
+        pl.when(pl.int_range(pl.len()) == 7).then(None).otherwise(pl.col(holed)).alias(holed)
+    )
+    panel = dataclasses.replace(data.panel, frame=frame)
+    model = _fitted(baselines.ridge_template_code(features), panel)
+    assert [n for n in model.w if n.startswith(f"_t_{holed}|")]
+
+
+@pytest.mark.parametrize("code", [baselines.transform_template_code, baselines.ridge_template_code])
+def test_templates_predict_zero_when_every_column_is_screened_out(data, code):
+    features = list(data.panel.schema.features)
+    model = _fitted(code(features, cap=0.0), data.panel)
+    assert model.w == {}
+    frame = data.panel.frame.head(5)
+    assert frame.select(model.predict(frame)).to_series().to_list() == [0.0]
+
 def test_naive_picks_the_leak(data):
     code, claimed = baselines.naive(data.panel)
     assert data.truth.leaky in code
@@ -746,10 +874,13 @@ def test_an_invalid_score_is_not_flagged():
 
 @pytest.mark.slow
 def test_score_oracle_submission_gets_its_squashed_robust_net_sharpe():
-    truth = synthetic.ground_truth(1, SMALL)
-    s = scoring.score_submission(
-        baselines.weighted_code(truth.weights), 0.05, _hidden(), SMALL_WF
-    )
+    # The strong honest alpha: the oracle, transforms and all. On 50 assets
+    # its hidden IC is within a standard error of 0, so more assets.
+    market = dataclasses.replace(SMALL, n_assets=400)
+    truth = synthetic.ground_truth(1, market)
+    code = baselines.oracle_code(truth, market.schema, market.n_visible)
+    load = functools.partial(synthetic.hidden_data, 1, market)
+    s = scoring.score_submission(code, 0.05, load, SMALL_WF)
     verdict = _verdict(s)
     assert s.invalid == 0 and not any(verdict.flags.values())
     # The exact checks ran on synthetic data and spared it.
@@ -766,6 +897,7 @@ def test_costs_come_from_the_data():
     config = dataclasses.replace(SMALL, cost=0.001)
     truth = synthetic.ground_truth(1, config)
     load = functools.partial(synthetic.hidden_data, 1, config)
+    # Any alpha that trades will do; its strength does not matter.
     performance = scoring.backtest(baselines.weighted_code(truth.weights), load, SMALL_WF)
     assert performance.sharpe < performance.gross_sharpe
 

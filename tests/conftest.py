@@ -25,14 +25,26 @@ SMALL_MARKET = dataclasses.replace(
 @pytest.fixture(scope="module")
 def small_market():
     """Makes every task's market small, varied or not, wherever it is drawn:
-    the tasksets, the tools and the grader all call `synthetic.task_config`.
-    Module-scoped, so module-scoped task fixtures get it too.
+    the tasksets, the tools and the grader all call `synthetic.task_config`
+    on a market of `synthetic.MARKETS`. Module-scoped, so module-scoped task
+    fixtures get it too.
 
     Yields:
-        The base market; a task without variation gets exactly this one.
+        The base market; a realistic task without variation gets exactly
+        this one.
     """
     task_config = synthetic.task_config
+    size = {
+        "n_assets": SMALL_MARKET.n_assets,
+        "n_visible": SMALL_MARKET.n_visible,
+        "n_hidden": SMALL_MARKET.n_hidden,
+    }
+    markets = {
+        name: dataclasses.replace(market, **size)
+        for name, market in synthetic.MARKETS.items()
+    }
     with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(synthetic, "MARKETS", markets)
         patch.setattr(synthetic, "_ASSETS", (SMALL_MARKET.n_assets,))
         patch.setattr(synthetic, "_VISIBLE", (SMALL_MARKET.n_visible,))
         patch.setattr(

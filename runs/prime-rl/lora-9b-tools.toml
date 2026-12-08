@@ -89,6 +89,9 @@ env.taskset.split = "train"
 env.agent.harness.id = "null"
 env.agent.runtime.type = "prime"
 env.taskset.task.image = "prime/zuricz/quant-research:0.1.7"
+# The image predates named markets: its grader ignores `market` and grades
+# the classic market, so the tasks must draw from it too.
+env.taskset.task.market = "classic"
 
 # Two evals: the base model at startup and the trained one after the last
 # step, 30 tasks x 2 rollouts each. The eval reward is not length-penalised.
@@ -109,6 +112,9 @@ env.taskset.split = "eval"
 env.agent.harness.id = "null"
 env.agent.runtime.type = "prime"
 env.taskset.task.image = "prime/zuricz/quant-research:0.1.7"
+# The image predates named markets: its grader ignores `market` and grades
+# the classic market, so the tasks must draw from it too.
+env.taskset.task.market = "classic"
 
 [ckpt] # Checkpoint at the end of training
 

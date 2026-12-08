@@ -274,3 +274,15 @@ def test_episode_ends_after_one_reply(task):
     assert task.answered(trace)
 
 
+
+
+def test_no_tools_tasks_default_to_the_realistic_market(task):
+    assert task.data.market == "realistic"
+
+
+@pytest.mark.parametrize("market", ["classic", "realistic"])
+def test_no_tools_tasks_use_their_market(market):
+    config = NoToolsConfig(secret=SECRET, task=NoToolsTaskConfig(market=market))
+    task = next(iter(NoToolsTaskset(config)))
+    assert task.data.market == market
+    assert task.market == synthetic.task_config(task.variation, synthetic.MARKETS[market])

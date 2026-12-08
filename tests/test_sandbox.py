@@ -56,6 +56,7 @@ def _backtest(body: str, user: str | None = None) -> metrics.Performance:
 
 def test_sandbox_matches_in_process_run():
     data = synthetic.generate(SEED, SMALL)
+    # Any alpha will do: the test compares two runs of it.
     code = baselines.weighted_code(data.truth.weights)
     local = walkforward.run(
         walkforward.Local(compile_alpha(code)), data.panel, SMALL_WF
@@ -106,6 +107,19 @@ def test_parent_environment_is_not_inherited(monkeypatch):
     body = (
         "        import os\n"
         "        assert 'QUANTENV_TEST_SECRET' not in os.environ\n"
+        "        return pl.col('f00')\n"
+    )
+    _backtest(body)
+
+
+def test_blas_runs_on_one_thread():
+    body = (
+        "        import os\n"
+        "        assert os.environ['OPENBLAS_NUM_THREADS'] == '1'\n"
+        "        import numpy\n"
+        "        from threadpoolctl import threadpool_info\n"
+        "        blas = [p for p in threadpool_info() if p['user_api'] == 'blas']\n"
+        "        assert blas and all(p['num_threads'] == 1 for p in blas), blas\n"
         "        return pl.col('f00')\n"
     )
     _backtest(body)

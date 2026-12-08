@@ -44,3 +44,6 @@ env.taskset.split = "eval"
 env.agent.harness.id = "null"
 env.agent.runtime.type = "prime"
 env.taskset.task.image = "prime/zuricz/quant-research:0.1.7"
+# The image predates named markets: its grader ignores `market` and grades
+# the classic market, so the tasks must draw from it too.
+env.taskset.task.market = "classic"

@@ -6,9 +6,11 @@ import functools
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tomllib
+import typing
 from pathlib import Path
 
 import pytest
@@ -23,6 +25,7 @@ from conftest import SMALL_MARKET  # noqa: E402
 from quant_research import grade, taskset  # noqa: E402
 from quant_research.servers.research import (  # noqa: E402
     DOC_LIMIT,
+    MarketName,
     ResearchConfig,
     backtest_report,
     backtest_scope,
@@ -550,6 +553,8 @@ def test_validate_grades_the_oracle(tmp_path):
 @pytest.mark.slow
 def test_grader_scores_on_hidden_periods(tmp_path):
     truth = synthetic.ground_truth(0, SMALL_MARKET)
+    # An honest alpha whose strength does not matter: the grader must score it
+    # as scoring does.
     code = baselines.weighted_code(truth.weights)
     request, result = tmp_path / "request.json", tmp_path / "result.json"
     request.write_text(
@@ -561,6 +566,7 @@ def test_grader_scores_on_hidden_periods(tmp_path):
                 "user": None,
                 "measurement": dataclasses.asdict(LIGHT.measurement),
                 "variation": None,
+                "market": "realistic",
             }
         )
     )
@@ -699,3 +705,73 @@ def test_prompts_state_the_hidden_length_from_the_config():
     from quant_research_notools import taskset as notools
 
     assert expected in notools.prompt("DESCRIPTION")
+
+
+def test_tasks_default_to_the_realistic_market(task):
+    assert task.config.market == "realistic"
+    assert task.data.market == "realistic"
+
+
+def _captured_loader(monkeypatch, request: dict) -> functools.partial:
+    """The hidden-data loader `grade.main` scores a request with."""
+    loaders = []
+
+    def score(code, claim, load, **kwargs):
+        loaders.append(load)
+        return scoring.invalid_score("captured")
+
+    monkeypatch.setattr(grade.scoring, "score_submission", score)
+    path = Path(os.environ.get("TMPDIR", "/tmp")) / f"request-{os.getpid()}.json"
+    path.write_text(json.dumps(request))
+    out = path.with_suffix(".out")
+    grade.main([str(path), str(out)])
+    out.unlink()
+    (load,) = loaders
+    return load
+
+
+@pytest.mark.parametrize("market", ["classic", "realistic"])
+def test_grader_and_tools_use_the_tasks_market(market, monkeypatch, tmp_path):
+    config = _config(market=market)
+    task = next(iter(QuantResearchTaskset(config)))
+    assert task.data.market == market
+    expected = synthetic.task_config(task.variation, synthetic.MARKETS[market])
+    assert task.market == expected
+    # The task hands the market to the tools through the episode's state...
+    trace = _trace(task, ResearchState())
+    asyncio.run(task.setup(trace, _LocalRuntime(tmp_path)))
+    assert trace.state.market == market
+    tools = _toolset()
+    tools.state.variation = trace.state.variation
+    tools.state.market = market
+    assert tools._visible().args[1] == expected
+    # ...and to the grader through its request.
+    sent = []
+
+    class Runtime:
+        async def write(self, path, data):
+            sent.append(json.loads(data))
+
+        async def run(self, argv, env):
+            raise RuntimeError("stop after the request")
+
+    with pytest.raises(RuntimeError, match="stop after"):
+        asyncio.run(
+            taskset.grade(None, Runtime(), 0, "code", 1.0, checks.CheckConfig(), task.variation, market)
+        )
+    (request,) = sent
+    assert request["market"] == market
+    load = _captured_loader(monkeypatch, request | {"seed": task.seed})
+    assert load.args == (task.seed, expected)
+
+
+def test_market_names_are_the_simulators_markets():
+    assert set(typing.get_args(MarketName.__value__)) == set(synthetic.MARKETS)
+
+
+def test_ci_builds_the_tasksets_image():
+    # The scripted episodes run in `taskset.IMAGE`: a stale tag in CI leaves
+    # them no image to start, and every rollout ends in a SandboxError.
+    workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "test.yml").read_text()
+    tags = set(re.findall(r"quant-research:[\w.]+", workflow))
+    assert tags == {taskset.IMAGE}
