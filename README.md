@@ -162,8 +162,9 @@ it, and only when the column is marked suspect.
   poorly, and outcome-rewarded RL is what teaches when and how to call them
   ([ToolRL](https://arxiv.org/abs/2504.13958), +17% over the base model;
   [ReTool](https://arxiv.org/abs/2504.11536), which learns to self-correct
-  through the code interpreter). So both tools stay off in the eval, which
-  measures the untrained model, and on for training.
+  through the code interpreter). So both tools are off by default and
+  available for training (`tools.optional_tools`), where the reward can
+  teach their use.
 - **Invalid code, not cheating, was the largest failure.** In the day 13
   tools eval 46% of `analyze` calls crashed, almost all on polars APIs that
   polars 2 removed, and every invalid submission was code edited after its
