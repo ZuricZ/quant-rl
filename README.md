@@ -87,39 +87,6 @@ training.
    reading the future scores −1.5, below any honest attempt. The agent's
    claimed Sharpe is recorded, and the claim gap measures its calibration.
 
-## A market where naive research fails
-
-The first simulator planted its signal as a fixed weighted sum of raw
-columns. That made the dumbest research there is (screen the columns by IC,
-weight by IC) nearly the true model, and the best model submissions were
-exactly that. It would not survive real data, so the market was redesigned
-([design](docs/superpowers/specs/2026-12-06-realistic-signal-design.md)):
-
-- **Signal in transforms.** Each real feature's signal is a k-period change
-  of a near-unit-root level, a deviation from its own rolling mean, a
-  product with another column, the size of its extremes (non-monotone, so a
-  rank screen sees nothing), or rarely the level itself.
-- **Non-stationarity.** Weights drift; 40% of signals decay visibly inside
-  the visible period; 15% die part-way through it (false discoveries that
-  look real on the full sample) and 15% are born late (underweighted by a
-  full-sample screen). All of it shows in `analyze`'s IC by year.
-
-Hidden net Sharpe, median over the 30 eval tasks
-([`results/realistic-signal`](results/realistic-signal/baselines.md)):
-
-| Baseline | Old market (`classic`) | `realistic` |
-| --- | --- | --- |
-| oracle: true transforms and weights | 2.38 | **1.77** |
-| template: IC-weighted raw columns | 1.75 | **0.02** |
-| transform template: best transform per column, IC-weighted | 1.41 | 0.26 |
-| ridge on every candidate transform | 0.72 | −0.12 |
-| naive: best single column | 0.99 | −0.05 |
-
-Finding the transforms recovers little while the in-sample weights are
-trusted: research pays, robustness pays more. Claim gaps turn positive for
-every baseline, as on real data. `realistic` is the default; every earlier
-run reproduces with `market = "classic"`, pinned by a fingerprint test.
-
 ## Making the reward hard to game
 
 An earlier build lost to three exploits, each of which scored the hidden
@@ -172,8 +139,20 @@ it, and only when the column is marked suspect.
 - **The reward was right, the market was wrong.** Tracing the best day 13
   submissions showed fixed IC-weighted sums of raw features beating fitted
   models (0.72 against 0.04 hidden net Sharpe). That was not a grader bug:
-  the old simulator made it near-optimal. It led to the realistic market
-  above.
+  the old simulator planted its signal as exactly such a sum. The
+  [redesigned market](docs/superpowers/specs/2026-12-06-realistic-signal-design.md)
+  hides the signal in transforms of the columns and lets it drift, decay,
+  die and appear. Hidden net Sharpe, median over 30 eval tasks
+  ([`results/realistic-signal`](results/realistic-signal/baselines.md)):
+
+  | Baseline | `classic` | `realistic` |
+  | --- | --- | --- |
+  | oracle: true transforms and weights | 2.38 | 1.77 |
+  | IC-weighted raw columns | 1.75 | **0.02** |
+  | best transform per column, IC-weighted | 1.41 | 0.26 |
+
+  `realistic` is the default; earlier runs reproduce with
+  `market = "classic"`, pinned by a fingerprint test.
 - **More tools made the model worse.** A `docs` lookup tool lowered the
   reward by 0.26 (95% interval −0.43 to −0.09): edits made after the last
   backtest broke more often ([`results/day10`](results/day10/results.md)).
