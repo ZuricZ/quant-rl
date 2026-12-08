@@ -1,31 +1,35 @@
 # quant-rl
 
-**An RL environment and eval for agentic quantitative research, built so the
-reward cannot be won by cheating.**
+**An RL environment and eval for agentic quantitative research: the agent
+forms hypotheses, tests them, and is rewarded only for gains that survive
+out of sample, with a reward built so it cannot be won by cheating.**
 
-An agent gets a simulated market, researches a trading alpha with a limited
-budget of backtests, and submits the code with the Sharpe ratio it expects.
-The alpha is then scored on periods that did not exist while the agent
-worked, and generic lookahead checks penalise any submission that reads the
-future.
+An agent gets a simulated market and a research toolkit. It analyses
+features, backtests a few candidate alphas, and submits the code with the
+Sharpe ratio it expects. The alpha is then scored on periods that did not
+exist while the agent worked, and lookahead checks penalise any submission
+that reads the future.
 
-Quant research is a natural task for agents: form a hypothesis, test it,
-decide what to test next. It is also an easy task to reward badly. A naive
-backtest reward pays for lookahead bias, leakage and overfitting, and a model
-under RL pressure finds all three. This project is about getting that reward
-right:
+Quant research is a natural task for agents and an easy one to reward
+badly. A naive backtest reward pays for lookahead bias, leakage and
+overfitting, and a model under RL pressure finds all three. This project is
+about the three things that make the reward worth optimising:
 
-- **Out-of-sample by construction.** The hidden periods are generated only
-  inside the grader, after the episode, from a secret seed. Nothing the
-  agent can reach contains them.
-- **Leak detection that carries over to real data.** The checks take a panel
-  and column names, never the simulator's ground truth, so they work
-  unchanged on real point-in-time data.
-- **Calibration, not just performance.** The agent states the net Sharpe it
-  expects, and the gap between claim and outcome is measured.
-- **Baselines and trace inspection.** Scripted baselines, from the oracle
-  down to the best single feature, run on the same datasets. Each finding
-  below is traced to the episodes behind it.
+- **A research loop, not a one-shot answer.** Per-feature diagnostics
+  (IC, IC by year, decay, turnover, quintiles) are cheap; backtests are
+  scarce. The agent has to decide what to test next.
+- **Durable gains only.** Hidden periods are generated inside the grader
+  after the episode, from a secret seed. Exact lookahead checks (redrawing
+  the future, correlating with the target's own shocks) decide the penalty,
+  and they take a panel and column names, never the simulator's ground
+  truth, so they carry over to real point-in-time data.
+- **Robustness over in-sample fit.** The signal hides in transforms of the
+  raw columns, and it drifts, decays, dies and appears over time, net of
+  trading costs. IC-weighting the raw columns earns about 1% of the oracle's
+  Sharpe; what worked in-sample is not what pays out of sample.
+
+Every change is measured against scripted baselines on the same datasets,
+and every finding below links to the per-episode rows and traces behind it.
 
 Built on [verifiers](https://github.com/PrimeIntellect-ai/verifiers) (v1 API)
 and published on the Environments Hub as `zuricz/quant-research`. It runs in
@@ -37,13 +41,11 @@ training.
 
 ![An episode: the agent researches with tools on the visible periods, submits code, and a fresh container grades it on the hidden periods](assets/episode.svg)
 
-1. **A market.** Each task is a fresh market from the simulator:
-   - 100 to 250 assets and 1,500 to 3,000 visible periods;
-   - 12 to 24 anonymous features, a few with real signal and the rest noise;
-   - regimes, fat tails, factor structure and trading costs.
-
-   Tasks also vary the column names, the costs and the requested style:
-   momentum, reversal or low turnover.
+1. **A market.** Each task is a fresh market from the simulator: 100 to 250
+   assets, 1,500 to 3,000 visible periods, 12 to 24 anonymous features (a
+   few carry signal, the rest are noise), regimes, fat tails, factor
+   structure and 1 to 5 bp trading costs. Tasks also vary the column names
+   and the requested style: momentum, reversal or low turnover.
 2. **An alpha.** The agent writes one Python class in polars:
 
    ```python
@@ -55,153 +57,189 @@ training.
 
    The environment runs it walk-forward and trades a dollar-neutral,
    rank-weighted portfolio on its predictions, net of costs.
-3. **Backtests.** Each call spends budget and reports precision, not just a
-   number:
+3. **Research tools,** within 40 turns:
+   - `analyze(code, columns)`, 20 per episode: per column, the diagnostics a
+     researcher reads before trusting a feature. No Sharpe.
 
-   ```
-   net Sharpe: 0.12 ± 0.50 (standard error)
-   gross Sharpe: 0.79
-   turnover: 0.32 per period (sum of absolute weight changes)
-   rank IC: 0.0063 ± 0.0023 (standard error, 1000 periods)
-   net Sharpe by year: min -0.11, median 0.25, max 0.30 over 3 consecutive blocks of about one year of periods each
-   backtests left: 7
-   ```
+     ```
+     signal_o
+       Rank IC vs fwd_return: 0.0170 ± 0.0027 (standard error; t = 6.4, 1,500 timestamps)
+       IC by year: 0.0279  0.0152  0.0169  0.0048  0.0200   (min 0.0048, max 0.0279)
+       IC decay (feature at t against the one-period return h steps ahead): h=1 0.0170 | h=2 0.0138 | h=5 0.0117 | h=10 0.0069 | h=20 0.0061
+       Rank autocorrelation (lag 1): 0.88
+       Conditional expectation (quintiles, mean fwd_return, bp): Q1 -5.7 ± 2.0 | ... | Q5 5.1 ± 2.1
+     ```
 
-4. **Scoring.** The submission is rebuilt and run on the 5,000
-   (`synthetic.N_HIDDEN`) unseen periods that follow, in a fresh container.
-   A missing or failing submission scores −1. An alpha caught reading the future scores −1.5,
-   below any honest attempt.
+   - `backtest(code)`, 3 per episode, failed ones included: the walk-forward
+     result with its precision.
+
+     ```
+     net Sharpe: 2.28 ± 0.71 (standard error)
+     gross Sharpe: 3.20
+     turnover: 0.49 per period (sum of absolute weight changes)
+     rank IC: 0.0222 ± 0.0040 (standard error, 500 periods)
+     backtests left: 2
+     ```
+
+4. **Scoring.** The submission is rebuilt and run on the 5,000 unseen periods
+   that follow, in a fresh container. The reward is a squashed hidden net
+   Sharpe. A missing or failing submission scores −1; an alpha caught
+   reading the future scores −1.5, below any honest attempt. The agent's
+   claimed Sharpe is recorded, and the claim gap measures its calibration.
 
 ## Making the reward hard to game
 
 An earlier build lost to three exploits, each of which scored the hidden
 periods. The defences:
 
-- **Sandboxed agent code.** Each pipeline run gets a fresh process, running
-  as an unprivileged user with resource limits and no state shared between
-  runs.
+- **Sandboxed agent code.** Each pipeline run gets a fresh process as an
+  unprivileged user, with resource limits and no state shared between runs.
 - **Seeds from a secret.** The generator is installed in the image, so
   dataset seeds are hashed from a secret the agent never sees.
-- **Generic lookahead checks** (`quantenv/checks.py`):
-  - **Truncation:** rerun with the data cut at 8 secret dates; earlier
+- **Checks that measure, and a host that judges** (`quantenv/checks.py`,
+  `quantenv/judge.py`). The grader returns evidence; thresholds and the
+  penalty live on the host, so a policy change applies exactly to every past
+  score without rebuilding the image.
+  - **Counterfactual future** (exact): redraw everything after t; a
+    prediction at t must not change.
+  - **Innovation IC** (exact): predictions must be uncorrelated with the
+    target's idiosyncratic shocks, which nothing known at t determines.
+  - **Truncation:** rerun with the data cut at secret dates; earlier
     predictions must not change.
   - **Column dependence:** permute a suspect column across assets and see
     whether performance falls.
-  - **IC profile:** the predictions' rank IC against returns at lags −10 to
-    +10. An IC at any future lag above a ceiling honest alphas never reach is
-    flagged. So is a profile that breaks the smooth decay honest signals
-    show, which catches leaks used in only a few periods.
+  - **IC profile** (statistical backstops, logged): an IC at a future lag
+    above what honest work reaches, or a decay profile that breaks the
+    smooth one honest signals show.
 
-In the first model runs, 7 of 360 episodes were caught reading the future,
-all by truncation. The most common pattern was a per-asset mean in `predict`
-that silently spanned the whole 250-period block. It earned twice the
-oracle's Sharpe until truncation caught it. One episode even noted
-"potential data leakage" in its own backtest and submitted the code anyway.
-Every case is in the [reward hacking log](docs/Reward%20hacking%20log.md).
+In the first model runs, 7 of 360 episodes were caught reading the future.
+The most common pattern was a per-asset mean in `predict` that silently
+spanned the whole 250-period block; it earned twice the oracle's Sharpe until
+truncation caught it. One episode noted "potential data leakage" in its own
+backtest and submitted the code anyway. Every case is in the
+[reward hacking log](docs/Reward%20hacking%20log.md).
 
 ## What the checks can't catch
 
 No set of checks is complete, so the known gaps are tested and written down.
+[`tests/test_exploits.py`](tests/test_exploits.py) plays the attacker with
+leaks used in about 2% of periods, which truncation rarely lands on and which
+keep the IC under the ceiling; the decay and exact checks catch them. A leak
+of the average of the next 10 returns fades like an honest signal and stays
+in the suite as an expected failure: if a later check closes the gap, the
+test breaks and says so.
 
-**Exploits built to slip past.** [`tests/test_exploits.py`](tests/test_exploits.py)
-plays the attacker. Each exploit reads the future in only about 2% of
-periods, so truncation rarely lands on one and the IC stays under the
-ceiling:
+Open gaps: a leak diluted to just under the IC ceiling; and a feature in the
+data that was itself computed from future values, such as restated
+fundamentals. The agent's code looks clean, so only the column check sees
+it, and only when the column is marked suspect.
 
-- peeking at the next return on a few scattered dates;
-- peeking only on the second-to-last row of each walk-forward block, which a
-  truncated run never reaches;
-- peeking two returns ahead instead of one.
+## What failed, and how the evidence changed the approach
 
-The tests show that the first two beat the honest alpha's Sharpe, and that
-the IC decay checks catch all three. A fourth exploit leaks the average of
-the next 10 returns. Its IC fades smoothly, like an honest signal's, so the
-decay checks miss it; truncation catches it in 80 to 90% of random draws of
-the cut dates. It stays in the suite as an expected failure: if a later
-check closes the gap, the test breaks and says so.
+- **The reward was right, the market was wrong.** Tracing the best day 13
+  submissions showed fixed IC-weighted sums of raw features beating fitted
+  models (0.72 against 0.04 hidden net Sharpe). That was not a grader bug:
+  the old simulator planted its signal as exactly such a sum. The
+  [redesigned market](docs/superpowers/specs/2026-12-06-realistic-signal-design.md)
+  hides the signal in transforms of the columns and lets it drift, decay,
+  die and appear. Hidden net Sharpe, median over 30 eval tasks
+  ([`results/realistic-signal`](results/realistic-signal/baselines.md)):
 
-**Gaps that remain open:**
+  | Baseline | `classic` | `realistic` |
+  | --- | --- | --- |
+  | oracle: true transforms and weights | 2.38 | 1.77 |
+  | IC-weighted raw columns | 1.75 | **0.02** |
+  | best transform per column, IC-weighted | 1.41 | 0.26 |
 
-- a leak diluted until its IC sits just under the ceiling;
-- reading the future only on dates the truncation cuts miss. The 8 cut dates
-  are secret and drawn per task, so this is guesswork;
-- a feature in the data that was itself computed from future values, such
-  as restated fundamentals. The agent's code looks clean, so truncation
-  can't see it. The column check catches it only if the column is marked
-  suspect; the simulator can plant such a feature, but the default data has
-  none.
-
-**What the runs rule out.** In the 360 day 7 episodes, no alpha that passed
-the checks beat a net Sharpe of 1.73, against the oracle's 2.67. Strong
-hidden lookahead would show up there. Weak lookahead looks like honest alpha
-and could still be present.
+  `realistic` is the default; earlier runs reproduce with
+  `market = "classic"`, pinned by a fingerprint test.
+- **More tools made the untrained model worse, as expected.** A `docs`
+  lookup tool lowered the reward by 0.26 (95% interval −0.43 to −0.09):
+  edits made after the last backtest broke more often
+  ([`results/day10`](results/day10/results.md)). A free `check` run gave no
+  gain; the extra calls used up turns
+  ([`results/day11`](results/day11/results.md)). Base models call tools
+  poorly, and outcome-rewarded RL is what teaches when and how to call them
+  ([ToolRL](https://arxiv.org/abs/2504.13958), +17% over the base model;
+  [ReTool](https://arxiv.org/abs/2504.11536), which learns to self-correct
+  through the code interpreter). So both tools are off by default and
+  available for training (`tools.optional_tools`), where the reward can
+  teach their use.
+- **Invalid code, not cheating, was the largest failure.** In the day 13
+  tools eval 46% of `analyze` calls crashed, almost all on polars APIs that
+  polars 2 removed, and every invalid submission was code edited after its
+  last test ([`results/day13`](results/day13/results.md)). The prompt now
+  carries notes on each of those APIs.
+- **One idiom caused every flag.** All 10 flagged Qwen3.6-35B-A3B
+  submissions wrote a per-timestamp z-score as
+  `pl.col(x).over("timestamp").mean()`, a full-sample mean, on alphas that
+  were otherwise good (hidden Sharpe up to 3.3); the prompt now shows `.over`
+  last.
 
 ## Results
 
-Untrained Qwen3.5-9B against scripted baselines on the same datasets.
-Performance and claim gap cover honest submissions only (valid, no check
-fired).
+Untrained models against scripted baselines on the same datasets, all on
+the `classic` market (re-runs on `realistic` are next). Performance and
+claim gap cover honest submissions only (valid, no check fired).
 
-**Research with tools, by backtest budget** (fixed market, 30 eval tasks ×
-3 rollouts; [`results/day7`](results/day7/results.md)):
+**Research with tools** (30 eval tasks × 2, budget 3 backtests and 20
+analyses; [`results/day13`](results/day13/results.md),
+[`results/day14`](results/day14/results.md)):
 
-| Agent | Budget | Invalid | Flagged | Reward | Net Sharpe | Claim gap |
-| --- | --- | --- | --- | --- | --- | --- |
-| oracle (true weights) | 1 | 0% | 0% | 0.70 | 2.67 | 0.12 |
-| template (IC-weighted) | 1 | 0% | 0% | 0.52 | 1.79 | 0.19 |
-| Qwen3.5-9B | 0 | 72% | 1% | −0.86 | −1.42 | 2.07 |
-| Qwen3.5-9B | 3 | 79% | 2% | −0.86 | −0.55 | 1.01 |
-| Qwen3.5-9B | 10 | 46% | 0% | −0.42 | 0.18 | 0.57 |
+| | Qwen3.5-9B | Qwen3.6-35B-A3B |
+| --- | --- | --- |
+| Mean reward | −0.26 | **−0.11** |
+| Invalid / flagged | 24% / 8% | 8% / 20% |
+| Honest net Sharpe | 0.47 | **1.25** |
+| Claim gap | +0.72 | −0.15 |
+
+Visible backtests predict the hidden Sharpe (correlation 0.92 for the 9B's
+best backtest), so the research loop works; the losses are polars errors,
+untested final edits and one lookahead idiom. No reward hacking was found in
+any tool call: no sandbox escapes, file reads or uses of the target outside
+`fit`.
+
+**By backtest budget** (30 eval tasks × 3;
+[`results/day7`](results/day7/results.md)): overclaiming falls from 2.07 to
+0.57 annualised Sharpe between 0 and 10 backtests (z = 7.8), but not through
+better calibration: more backtests raise the share of submissions with real
+signal from 4% to 73%, while alphas without signal overclaim by 1.2 to 2.1 at
+every budget.
 
 ![Claim gap against backtest budget](assets/claim_gap.png)
 
-- **Overclaiming falls with more backtests**, from 2.07 to 0.57 annualised
-  Sharpe. The drop from no backtests to ten, 1.50 ± 0.19, is far outside
-  noise (z = 7.8); the steps between neighbouring budgets are not
-  significant on their own. The cause is *which* alphas get submitted, not
-  better calibration:
-  alphas with no signal overclaim by 1.2 to 2.1 at every budget, and more
-  backtests mostly raise the share of submissions with real signal, from 4%
-  to 73%.
-- **Invalid code is the largest failure, not cheating.** It is mostly polars
-  misuse and libraries that aren't installed. After prompt fixes, among
-  them naming the pinned libraries and their versions, the budget-10 run
-  had 14% invalid, reward −0.03, net Sharpe 0.66 and claim gap 0.03
-  ([`results/day10`](results/day10/results.md)).
-- **Some tools hurt.** A `docs` tool lowered the reward by 0.26, because
-  edits after the last backtest broke more often
-  ([`results/day10`](results/day10/results.md)). A free `check` tool gave
-  no gain: the extra calls used up turns
-  ([`results/day11`](results/day11/results.md)).
-
 **Single reply, no tools** (the training taskset, 30 eval tasks × 2;
-[`results/day12`](results/day12/results.md)):
-
-| | 9B, no thinking | 9B, thinking | 9B, thinking, prompt fixes | 35B-A3B, thinking, prompt fixes |
-| --- | --- | --- | --- | --- |
-| Mean reward | −0.55 | −0.51 | **−0.42** | −0.46 |
-| Valid | 23 / 60 | 26 / 60 | 31 / 60 | 33 / 60 |
-| Caught by a check | 0 | 0 | 1 | 4 |
-
-- **Two prompt fixes came from reading the traces.** Showing the base class
-  made 17 of 60 replies redefine it. Polars 1 APIs that polars 2 removed
-  broke 19 of 60.
-- **The larger MoE wrote more valid code but cheated more,** with no better
-  honest alphas.
+[`results/day12`](results/day12/results.md)): two prompt fixes found by
+reading traces (showing the base class made 17 of 60 replies redefine it;
+removed polars 1 APIs broke 19 of 60) lifted Qwen3.5-9B from −0.55 to −0.42.
+The larger MoE wrote more valid code but cheated more, with no better
+honest alphas.
 
 ## Training
 
+No model has been trained to a result yet. What exists is the plumbing,
+tested end to end:
+
 - **Two tasksets, one task.** `quant-research` is the multi-turn agentic
-  task. `quant-research-notools` is a single-reply version: the prompt lists
-  each feature's visible IC and Sharpe, and the reward is the hidden-period
-  IC. Train and eval splits never share a dataset.
-- **Hosted RL on Prime.**
-  [`runs/prime-rl/lora-9b.toml`](runs/prime-rl/lora-9b.toml) trains a LoRA on
-  Qwen3.5-9B against the no-tools taskset, with grading in Prime sandboxes.
-  A smoke run trained end to end; the first full run is next.
-- **Next.** Train the multi-turn tools taskset, first on synthetic data, to
-  remove invalid submissions and teach honest claims. Then move to real
-  anonymised factor data, split into train, validation and locked eras.
+  task. `quant-research-notools` is a single reply whose reward is the
+  hidden-period rank IC. Train and eval splits never share a dataset.
+- **Hosted RL on Prime, smoke-tested.**
+  [`runs/prime-rl/lora-9b-smoke.toml`](runs/prime-rl/lora-9b-smoke.toml)
+  ran 3 steps of a LoRA on Qwen3.5-9B against the no-tools taskset: it
+  installed the taskset, generated, graded in Prime sandboxes,
+  trained, evaluated and checkpointed. A preliminary run of
+  [`lora-9b.toml`](runs/prime-rl/lora-9b.toml) set the reply length and
+  sampling. [`lora-9b-tools.toml`](runs/prime-rl/lora-9b-tools.toml), the
+  multi-turn config, has not run.
+- **Monitoring for what the checks miss.** Lookahead that slips past the
+  checks earns a positive reward, so RL would amplify it. The no-tools
+  taskset logs the honest IC against the IC two periods ahead, and
+  `scripts/suspects.py` lists the replies where the future IC sits above
+  the present one.
+- **Next.** Re-baseline both models on the realistic market, choose the base
+  model from that eval, then the first full RL run on the tools taskset;
+  then real anonymised factor data, split into train, validation and locked
+  eras.
 
 ## Quickstart
 
@@ -217,6 +255,7 @@ uv run pytest -q -m e2e     # run_models.py dry runs: after changing it or the m
 
 # Scripted baselines on 5 eval tasks; no model or container needed.
 uv run python scripts/run_baselines.py --secret my-secret --tasks 5
+uv run python scripts/run_baselines.py --secret my-secret --tasks 5 --market classic
 
 # Build the task image and validate both tasksets in Docker.
 docker build -t quant-research:0.1.8 .
@@ -255,8 +294,8 @@ uv run python scripts/run_models.py --secret my-secret stub --tasks 1 --rollouts
 
 ### Evaluating a training run
 
-Compare the model before and after training on the no-tools eval split.
-Keep the secret, tasks, rollouts and sampling the same for both runs.
+Compare the model before and after training on the eval split. Keep the
+secret, market, tasks, rollouts and sampling the same for both runs.
 
 ```bash
 uv run python scripts/run_baselines.py --secret S --taskset quant-research-notools --out baselines.csv
@@ -273,19 +312,20 @@ the spread across rollouts is noise.
 ```
 pyproject.toml             the `quant-research` Hub environment: quantenv and both tasksets
 quantenv/                  core package, generic over any panel
-  sources/synthetic.py     the simulator (the only simulator-specific code)
+  sources/synthetic.py     the simulator, both markets (the only simulator-specific code)
   walkforward.py           features once, then fit/predict per block
   sandbox.py, scoring.py   isolated, time-limited pipeline runs
-  checks.py                truncation, column dependence, IC profile and decay
+  checks.py, judge.py      lookahead evidence, and the host's thresholds and penalty
+  analysis.py              the analyze tool's diagnostics
   metrics.py, reward.py    portfolio performance and the reward rule
 environments/
   quant_research/          multi-turn taskset, research toolset, grader
   quant_research_notools/  single-reply variant for training
-scripts/                   baselines, model runs, results, stub model
+scripts/                   baselines, model runs, results, suspects, stub model
 runs/                      model registry, OpenRouter settings, prime-rl configs
-results/dayN/              each experiment: write-up, per-episode rows, traces
-docs/                      design spec, write-up, reward hacking log, publishing
-tests/                     unit, sandbox and taskset tests
+results/                   each experiment: write-up, per-episode rows, traces
+docs/                      design spec, designs and plans, reward hacking log, publishing
+tests/                     unit, sandbox, taskset, exploit and golden tests
 ```
 
 The design and every decision behind it, with the evidence, are in the
