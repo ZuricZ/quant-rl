@@ -214,6 +214,8 @@ def test_prompt_shows_a_subclass_to_copy_and_the_pinned_libraries():
     # `.over` last, which most flagged replies of day 13 and 14 got wrong.
     assert taskset.POLARS_NOTES in prompt
     assert '`(pl.col("x") - pl.col("x").mean().over("timestamp"))' in prompt
+    # Both flagged replies of day 15 ranked without `.over`.
+    assert "`pl.col(\"x\").rank()` without one ranks every row" in prompt
     # The libraries named are the ones pinned.
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
     deps = project["project"]["dependencies"]

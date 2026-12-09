@@ -199,7 +199,7 @@ def method_section(tools: bool) -> str:
 
 # Polars mistakes that base models make: polars 1 APIs that polars 2 removed,
 # and the errors behind most invalid replies and failed tool calls of
-# Qwen3.5-9B and Qwen3.6-35B-A3B (results/day12 to day14). Both tasksets list
+# Qwen3.5-9B and Qwen3.6-35B-A3B (results/day12 to day15). Both tasksets list
 # them: with tools, half of the 9B's `analyze` calls still failed on them, and
 # the replies edited after their last test broke on them. Part of a format
 # string: no braces.
@@ -209,7 +209,9 @@ Polars notes:
 - `rolling_*` and `ewm_*` take `min_samples`, not `min_periods`; `ewm_mean` \
 takes `half_life`, not `halflife`.
 - `rank` has no `pct`: for a rank from 0 to 1 per timestamp, use \
-`pl.col("x").rank().over("timestamp") / pl.len().over("timestamp")`.
+`pl.col("x").rank().over("timestamp") / pl.len().over("timestamp")`. Both \
+`.over` calls are needed: `pl.col("x").rank()` without one ranks every row of \
+the column at once, future rows included.
 - `.over` is a method of expressions (`pl.col("x")`), not of a Series \
 (`df["x"]`) or a DataFrame.
 - `to_numpy` has no `dtype`: cast first, `df.select(cols).cast(pl.Float64)\
