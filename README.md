@@ -178,12 +178,21 @@ it, and only when the column is marked suspect.
 
 ## Results
 
-Untrained models against scripted baselines on the same datasets, all on
-the `classic` market (re-runs on `realistic` are next). Performance and
-claim gap cover honest submissions only (valid, no check fired).
+Untrained models against scripted baselines on the same datasets.
+Performance and claim gap cover honest submissions only (valid, no check
+fired).
 
-**Research with tools** (30 eval tasks × 2, budget 3 backtests and 20
-analyses; [`results/day13`](results/day13/results.md),
+**Research with tools, realistic market** (30 eval tasks × 2, budget 3
+backtests and 20 analyses;
+[`results/day15`](results/day15/results.md)): Qwen3.6-35B-A3B's honest
+alphas earn a median hidden net Sharpe of 0.27, level with the scripted
+screens and far below the oracle's 1.43 on the same tasks (worse on 28 of
+30). No submission used a planted transform; its claims overstate the
+hidden Sharpe by 0.52. Rollouts of the same task disagree (reward standard
+deviation 0.20), which is what RL needs to learn from.
+
+**Research with tools, `classic` market** (same setup;
+[`results/day13`](results/day13/results.md),
 [`results/day14`](results/day14/results.md)):
 
 | | Qwen3.5-9B | Qwen3.6-35B-A3B |
@@ -236,10 +245,9 @@ tested end to end:
   taskset logs the honest IC against the IC two periods ahead, and
   `scripts/suspects.py` lists the replies where the future IC sits above
   the present one.
-- **Next.** Re-baseline both models on the realistic market, choose the base
-  model from that eval, then the first full RL run on the tools taskset;
-  then real anonymised factor data, split into train, validation and locked
-  eras.
+- **Next.** The first full RL run on the tools taskset, from
+  Qwen3.6-35B-A3B; then real anonymised factor data, split into train,
+  validation and locked eras.
 
 ## Quickstart
 
