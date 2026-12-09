@@ -12,6 +12,13 @@ prime env push --name quant-research-notools
 The second push lists the same package as `zuricz/quant-research-notools`,
 because Hosted Training installs the Hub environment that a taskset id names.
 
+Prime CLI 0.32.0 refuses the second push ("the package is 'quant-research'
+in pyproject.toml, so it can't be pushed as 'quant-research-notools'"), so
+that listing stays at 0.1.12 (9 December 2026) and lacks the realistic
+market. Before a hosted no-tools run, push it with an older CLI that still
+accepts `--name`: `uvx --from prime==<version> prime env push --name
+quant-research-notools`.
+
 ## Task image
 
 Prime builds the task image remotely from the Dockerfile, so push it again
