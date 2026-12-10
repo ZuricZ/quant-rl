@@ -1,0 +1,11 @@
+# Qwen3.6-35B-A3B with thinking (as think-36-35b-a3b.toml), and the optional
+# `docs` and `check` tools turned on: results/day16 measures them on the
+# realistic market with no polars notes in the prompt.
+[sampling]
+top_k = 20
+reasoning = { enabled = true }
+provider = { quantizations = ["fp8"], ignore = ["primeintellect/flex", "deepinfra/fp8/flex"] }
+
+[env.taskset.task.tools]
+docs = true
+check = true

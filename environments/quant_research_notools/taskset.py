@@ -28,7 +28,6 @@ from quant_research.taskset import (
     DATA_SECTION,
     EVAL_TASKS,
     IMAGE,
-    POLARS_NOTES,
     RESOURCES,
     Secret,
     SplitConfig,
@@ -67,7 +66,6 @@ PROMPT = (
     + DATA_SECTION
     + "{request}"
     + ALPHA_SECTION
-    + POLARS_NOTES
     + method_section(tools=False)
     + """\
 ## Answer

@@ -163,7 +163,7 @@ it, and only when the column is marked suspect.
   ([ToolRL](https://arxiv.org/abs/2504.13958), +17% over the base model;
   [ReTool](https://arxiv.org/abs/2504.11536), which learns to self-correct
   through the code interpreter). So both tools are off by default and
-  available for training (`tools.optional_tools`), where the reward can
+  available for training (`tools.docs`, `tools.check`), where the reward can
   teach their use.
 - **Invalid code, not cheating, was the largest failure.** In the day 13
   tools eval 46% of `analyze` calls crashed, almost all on polars APIs that
