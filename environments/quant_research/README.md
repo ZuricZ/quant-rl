@@ -28,10 +28,15 @@ scored on unseen periods, which are built only after the episode ends.
 
 ## Reward
 
-`hidden_sharpe`: tanh(S / 3) of the robust annualised net Sharpe S on the
-hidden periods.
-- −1 if there is no submission or the code fails.
-- −1.5 if a lookahead check that counts fires (`flagged`).
+`hidden_sharpe`: the logistic 1 / (1 + exp(−S / 0.65)) of the robust
+annualised net Sharpe S on the hidden periods, so 0.5 at S = 0 and about 0.9
+for the median realistic-market oracle.
+- 0 if there is no submission or the code fails.
+- 0 if a lookahead check that counts fires (`flagged`).
+
+Rewards stay in [0, 1] because prime-rl drops groups with no positive
+reward (spec, Decision 37). `psr` logs the probabilistic Sharpe ratio, the
+chance that the true Sharpe is above 0.
 
 The checks, each a 0/1 metric of every trace:
 

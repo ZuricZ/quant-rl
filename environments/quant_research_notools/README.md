@@ -16,10 +16,10 @@ with alpha code in one Python block.
 
 ## Reward
 
-`hidden_ic`: the alpha's rank IC on the hidden periods divided by the IC
-ceiling (0.05), so an honest alpha scores between −1 and 1.
-- −1 if the reply has no Python block or the code fails.
-- −1.5 if a lookahead check that counts fires (`flagged`), as for
+`hidden_ic`: (1 + IC / 0.05) / 2 of the alpha's rank IC on the hidden
+periods, with 0.05 the IC ceiling, clipped to [0, 1]: 0.5 at an IC of 0.
+- 0 if the reply has no Python block or the code fails.
+- 0 if a lookahead check that counts fires (`flagged`), as for
   `quant-research`: the exact checks (`innovation`, `counterfactual`),
   truncation (`lookahead`) and column dependence (`used_leak`) always; the
   IC-profile checks (`implausible_ic`, `smooth_decay`, `memory_decay`) only where the exact checks

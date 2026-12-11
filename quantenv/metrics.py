@@ -2,6 +2,7 @@
 
 import dataclasses
 import math
+import statistics
 
 import polars as pl
 
@@ -188,6 +189,30 @@ def sharpe(pnl: pl.Expr, periods_per_year: float) -> pl.Expr:
     """
     ratio = pnl.mean() / pnl.std() * math.sqrt(periods_per_year)
     return ratio.fill_nan(0.0).fill_null(0.0)
+
+
+def probabilistic_sharpe(sharpe: float, sharpe_se: float, benchmark: float = 0.0) -> float:
+    """Probabilistic Sharpe ratio: how likely the true Sharpe beats `benchmark`.
+
+    Bailey and López de Prado (2012), "The Sharpe Ratio Efficient
+    Frontier": Phi((SR - SR*) / se), with se from `Performance.sharpe_se`
+    (Lo, 2002, independent normal P&L), so without their skewness and
+    kurtosis terms. A significance measure, not a reward: its standard error
+    shrinks with the number of periods, so over 5,000 daily periods (se about
+    0.22) any Sharpe above about 0.5 scores close to 1.
+
+    Args:
+        sharpe: Annualised net Sharpe.
+        sharpe_se: Its standard error, annualised.
+        benchmark: The Sharpe to beat, annualised.
+
+    Returns:
+        The probability, in [0, 1]; NaN if `sharpe_se` is not positive or
+        either input is NaN.
+    """
+    if not sharpe_se > 0 or math.isnan(sharpe):
+        return float("nan")
+    return statistics.NormalDist().cdf((sharpe - benchmark) / sharpe_se)
 
 
 def robust_sharpe(pnl: pl.Expr, periods_per_year: float) -> pl.Expr:

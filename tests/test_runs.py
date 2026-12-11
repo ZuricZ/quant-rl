@@ -586,15 +586,15 @@ def test_notools_baselines_score_as_a_reply_does(monkeypatch):
     (row,), backtests = _baseline_rows(monkeypatch, NOTOOLS)
     assert backtests == []
     assert row["claim_gap"] is None and row["backtests_used"] is None
-    # The hidden IC over the default IC ceiling, 0.05.
-    assert row["reward"] == pytest.approx(0.4)
+    # (1 + IC / ceiling) / 2 for an IC of 0.02 and the default ceiling, 0.05.
+    assert row["reward"] == pytest.approx(0.7)
 
 
 def test_main_taskset_baselines_claim_one_backtest(monkeypatch):
     (row,), backtests = _baseline_rows(monkeypatch, "quant-research")
     assert backtests == ["c"] and row["backtests_used"] == 1
-    # tanh of a robust Sharpe of 0.
-    assert row["claim_gap"] == 0.0 and row["reward"] == 0.0
+    # The reward of a robust Sharpe of 0.
+    assert row["claim_gap"] == 0.0 and row["reward"] == 0.5
 
 
 def test_episode_row_survives_a_reward_that_was_never_scored():

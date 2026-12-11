@@ -885,9 +885,9 @@ def test_score_oracle_submission_gets_its_squashed_robust_net_sharpe():
     assert s.invalid == 0 and not any(verdict.flags.values())
     # The exact checks ran on synthetic data and spared it.
     assert verdict.exact == 1 and verdict.flagged == 0
-    expected = math.tanh(s.performance.robust_sharpe / reward.SHARPE_SCALE)
+    expected = reward.sharpe_reward(s.performance.robust_sharpe)
     assert _reward(s) == pytest.approx(expected)
-    assert _reward(s) > 0
+    assert _reward(s) > reward.sharpe_reward(0.0)
     lags = checks.CheckConfig().measurement.profile_lags
     assert set(s.ic_profile) == set(range(-lags, 0)) | set(range(1, lags + 1))
 
@@ -1132,7 +1132,8 @@ def test_an_outlier_asset_does_not_hide_lookahead(plain_panel, outlier):
 
 def test_ic_reward_keeps_the_main_rules_penalties():
     honest = dataclasses.asdict(scoring.Score(performance=PERFORMANCE, claim_gap=0.0))
-    assert reward.ic_reward(honest, THRESHOLDS) == pytest.approx(0.4)
+    # IC 0.02 over the 0.05 ceiling is 0.4, mapped onto [0, 1].
+    assert reward.ic_reward(honest, THRESHOLDS) == pytest.approx(0.7)
     leaky = {**honest, "evidence": {"lookahead": {"changed_0": 1.0}}}
     assert reward.ic_reward(leaky, THRESHOLDS) == reward.FLAGGED_REWARD
     invalid = dataclasses.asdict(scoring.invalid_score("boom"))
