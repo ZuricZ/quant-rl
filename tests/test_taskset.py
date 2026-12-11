@@ -210,12 +210,10 @@ def test_prompt_shows_a_subclass_to_copy_and_the_pinned_libraries():
     first_block = prompt.split("```python\n", 1)[1].split("```", 1)[0]
     assert "class Alpha:" not in prompt
     assert first_block.startswith("class MyAlpha(Alpha):")
-    # Both tasksets list the polars notes (results/day14), and both show
-    # `.over` last, which most flagged replies of day 13 and 14 got wrong.
-    assert taskset.POLARS_NOTES in prompt
-    assert '`(pl.col("x") - pl.col("x").mean().over("timestamp"))' in prompt
-    # Both flagged replies of day 15 ranked without `.over`.
-    assert "`pl.col(\"x\").rank()` without one ranks every row" in prompt
+    # The prompt states the environment (libraries, tools, limits), not fixes
+    # for the polars mistakes one model makes: those are for the agent to find
+    # out with its tools, and for training to teach (results/day15).
+    assert "Polars notes" not in prompt and "min_samples" not in prompt
     # The libraries named are the ones pinned.
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
     deps = project["project"]["dependencies"]
@@ -468,7 +466,7 @@ def test_budgets_make_research_cheap_and_backtests_scarce():
     notools = next(iter(NoToolsTaskset(NoToolsConfig(secret=SECRET)))).data.prompt
     assert "## Method" in notools
     assert "analyze" not in notools and "backtest" not in notools.lower()
-    assert taskset.POLARS_NOTES in notools
+    assert "Polars notes" not in notools
     assert "at most 8 of its columns per call" in prompt
 
 

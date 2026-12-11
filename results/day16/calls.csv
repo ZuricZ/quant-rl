@@ -1,0 +1,1222 @@
+task,id,reward,tool,status,stage,etype,msg,src,polars-ds,sklearn,numpy,scipy,map_batches/elements,python loop,to_numpy,.over(asset),.over(timestamp),misplaced .over,rolling_*,ewm_*,group_by,join
+0,ff9cd237,-0.10219993464940674,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,ff9cd237,-0.10219993464940674,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,ff9cd237,-0.10219993464940674,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,ff9cd237,-0.10219993464940674,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,ff9cd237,-0.10219993464940674,analyze,error,,,"error: `sig_h_z` is not a column of the features output; it has `timestamp`, `asset`, `signal_a`, `signal_b`, `signal_c`, `signal_d`, `signa",other,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+0,ff9cd237,-0.10219993464940674,analyze,error,,,"error: `sig_h_z` is not a column of the features output; it has `timestamp`, `asset`, `signal_a`, `signal_b`, `signal_c`, `signal_d`, `signa",other,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+0,ff9cd237,-0.10219993464940674,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+0,ff9cd237,-0.10219993464940674,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+0,ff9cd237,-0.10219993464940674,check,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+0,ff9cd237,-0.10219993464940674,backtest,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+0,ff9cd237,-0.10219993464940674,check,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+0,ff9cd237,-0.10219993464940674,backtest,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+0,ff9cd237,-0.10219993464940674,check,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+0,ff9cd237,-0.10219993464940674,backtest,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+0,ff9cd237,-0.10219993464940674,check,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+0,ff9cd237,-0.10219993464940674,submit,graded,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+1,6ed9377b,0.2577991525201019,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+1,6ed9377b,0.2577991525201019,analyze,error,,SyntaxError,"""closing parenthesis ')' does not match opening parenthesis '[' on line N"", ('<alpha>', N, N, '            (pl.col(""mom_20"") - pl.col(""m",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,analyze,error,features,TypeError,'Expr.rank() takes from N to N positional arguments but N were given'),polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+1,6ed9377b,0.2577991525201019,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+1,6ed9377b,0.2577991525201019,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+1,6ed9377b,0.2577991525201019,analyze,ok,,,,,false,true,true,false,false,true,true,true,false,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,backtest,ok,,,,,false,true,true,false,false,true,true,true,false,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,backtest,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,backtest,ok,,,,,false,false,true,false,false,false,false,true,false,false,true,false,false,false
+1,6ed9377b,0.2577991525201019,submit,graded,,,,,false,false,true,false,false,false,false,true,false,false,true,false,false,false
+0,fd8a8deb,-0.04152299010948692,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+0,fd8a8deb,-0.04152299010948692,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,check,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+0,fd8a8deb,-0.04152299010948692,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,check,error,fit,TypeError,"""DataFrame.to_numpy() got an unexpected keyword argument 'dtype'"")",polars,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+0,fd8a8deb,-0.04152299010948692,check,error,predict,AttributeError,"""'Series' object has no attribute 'over'"")",polars,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+0,fd8a8deb,-0.04152299010948692,check,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+0,fd8a8deb,-0.04152299010948692,backtest,error,,SyntaxError,"""closing parenthesis ']' does not match opening parenthesis '('"", ('<alpha>', N, N, '                 pl.col(""z_signal_f""] * self.model.co",polars,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+0,fd8a8deb,-0.04152299010948692,backtest,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+0,fd8a8deb,-0.04152299010948692,backtest,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,check,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,check,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,check,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+0,fd8a8deb,-0.04152299010948692,submit,graded,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+1,cfdd8346,0.4143502168646436,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+1,cfdd8346,0.4143502168646436,analyze,error,features,ColumnNotFoundError,"'unable to find column ""mom_5d""; valid columns: [""timestamp"", ""asset"", ""f00"", ""f01"", ""f02"", ""f03"", ""f04"", ""f05"", ""f06"", ""f07"", ""f08"", ""f09"",",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+1,cfdd8346,0.4143502168646436,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+1,cfdd8346,0.4143502168646436,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+1,cfdd8346,0.4143502168646436,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+1,cfdd8346,0.4143502168646436,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+1,cfdd8346,0.4143502168646436,check,error,predict,NameError,"""name 'np' is not defined"")",other,false,false,true,false,false,false,true,true,true,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,check,ok,,,,,false,false,true,false,false,false,true,true,false,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,backtest,ok,,,,,false,false,true,false,false,false,true,true,false,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,check,error,,ColumnNotFoundError,"'unable to find column ""f04_z""; valid columns: [""timestamp"", ""asset"", ""f00"", ""f01"", ""f02"", ""f03"", ""f04"", ""f05"", ""f06"", ""f07"", ""f08"", ""f09"", ",polars,false,false,true,false,false,true,false,true,true,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,check,error,predict,TypeError,"""Series.to_numpy() got an unexpected keyword argument 'dtype'"")",polars,false,false,true,false,false,true,true,true,false,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,check,ok,,,,,false,false,true,false,false,false,false,true,true,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,backtest,ok,,,,,false,false,true,false,false,false,false,true,true,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,check,ok,,,,,false,false,true,false,false,true,false,true,true,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,backtest,ok,,,,,false,false,true,false,false,true,false,true,true,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,analyze,ok,,,,,false,false,true,false,false,false,false,true,true,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,check,error,fit,MemoryError,"(N, N), dtype('bool'))",other,false,false,true,false,false,false,true,true,false,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,check,error,fit,ColumnNotFoundError,"'""f04"" not found')",polars,false,false,true,false,false,true,false,true,false,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,check,error,fit,ColumnNotFoundError,"'""f04"" not found')",polars,false,false,true,false,false,true,false,true,false,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,check,error,fit,ColumnNotFoundError,"'""f04"" not found')",polars,false,false,true,false,false,true,false,false,false,false,false,false,false,false
+1,cfdd8346,0.4143502168646436,check,ok,,,,,false,false,true,false,false,true,false,true,true,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,check,ok,,,,,false,false,true,false,false,true,false,true,true,false,true,false,false,false
+1,cfdd8346,0.4143502168646436,submit,graded,,,,,false,false,true,false,false,true,false,true,true,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,docs,error,,,Error executing tool docs: no polars_ds.rank,polars,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,docs,error,,,Error executing tool docs: no polars_ds.rolling_mean,polars,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,analyze,error,features,ColumnNotFoundError,"'unable to find column ""ret_mean_3""; valid columns: [""timestamp"", ""asset"", ""signal_a"", ""signal_b"", ""signal_c"", ""signal_d"", ""signal_e"", ""sign",polars,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,analyze,error,,,"error: `cs_zscore_3` is not a column of the features output; it has `timestamp`, `asset`, `signal_a`, `signal_b`, `signal_c`, `signal_d`, `s",other,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,analyze,error,,,"error: `cs_zscore_3` is not a column of the features output; it has `timestamp`, `asset`, `signal_a`, `signal_b`, `signal_c`, `signal_d`, `s",other,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,analyze,error,,,"error: `cs_zscore_3` is not a column of the features output; it has `timestamp`, `asset`, `signal_a`, `signal_b`, `signal_c`, `signal_d`, `s",other,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,analyze,error,features,ComputeError,'the name \'ret\' passed to `LazyFrame.with_columns` is duplicate\n\nIt\'s possible that multiple expressions are returning the same default,polars,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,backtest,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,15df79c5,-0.1169271992012363,backtest,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,check,error,,,error: N% of predictions are null; at most N% may be,other,false,false,true,false,false,false,true,false,true,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,check,ok,,,,,false,false,true,false,false,false,true,false,true,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,check,ok,,,,,false,true,true,false,false,false,true,false,true,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,backtest,ok,,,,,false,true,true,false,false,false,true,false,true,false,true,false,false,false
+2,15df79c5,-0.1169271992012363,submit,graded,,,,,false,true,true,false,false,false,true,false,true,false,true,false,false,false
+3,0e7a7887,0.059945445108006014,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+3,0e7a7887,0.059945445108006014,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+3,0e7a7887,0.059945445108006014,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+3,0e7a7887,0.059945445108006014,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+3,0e7a7887,0.059945445108006014,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+3,0e7a7887,0.059945445108006014,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+3,0e7a7887,0.059945445108006014,analyze,error,features,ColumnNotFoundError,"'unable to find column ""fgzn_zscore""; valid columns: [""timestamp"", ""asset"", ""huzl"", ""zoxo"", ""waqn"", ""magc"", ""lhiu"", ""zpuo"", ""zkvu"", ""jcam"", ",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+3,0e7a7887,0.059945445108006014,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+3,0e7a7887,0.059945445108006014,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+3,0e7a7887,0.059945445108006014,analyze,error,features,AttributeError,"""'Expr' object has no attribute 'ewm'"")",polars,false,true,true,true,false,true,true,true,false,false,true,false,false,false
+3,0e7a7887,0.059945445108006014,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+3,0e7a7887,0.059945445108006014,analyze,ok,,,,,false,true,true,true,false,true,true,true,false,false,true,true,false,false
+3,0e7a7887,0.059945445108006014,backtest,error,fit,TypeError,"""DataFrame.to_numpy() got an unexpected keyword argument 'dtype'"")",polars,false,true,true,true,false,true,true,true,false,false,true,false,false,false
+3,0e7a7887,0.059945445108006014,backtest,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,true,false,true,true,true,false,false,true,false,false,false
+3,0e7a7887,0.059945445108006014,backtest,ok,,,,,false,true,true,true,false,true,true,true,false,false,true,false,false,false
+3,0e7a7887,0.059945445108006014,check,ok,,,,,false,true,true,true,false,true,true,true,false,false,false,true,false,false
+3,0e7a7887,0.059945445108006014,analyze,ok,,,,,false,true,true,true,false,false,true,true,false,false,false,true,false,false
+3,0e7a7887,0.059945445108006014,submit,graded,,,,,false,true,true,true,false,true,true,true,false,false,false,true,false,false
+2,a6bdac8f,0.07519714551703008,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,a6bdac8f,0.07519714551703008,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,a6bdac8f,0.07519714551703008,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,a6bdac8f,0.07519714551703008,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,a6bdac8f,0.07519714551703008,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,a6bdac8f,0.07519714551703008,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,a6bdac8f,0.07519714551703008,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,true,true,false,false,false
+2,a6bdac8f,0.07519714551703008,analyze,error,features,ArgumentRemovedError,"""the argument 'min_periods' for 'Expr.rolling_std' was deprecated in version N.N and has been removed in version N. It was renamed to '",sklearn,false,false,false,false,false,false,false,false,true,true,true,false,false,false
+2,a6bdac8f,0.07519714551703008,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,true,true,false,false,false
+2,a6bdac8f,0.07519714551703008,backtest,error,predict,TypeError,"""Expr.rank() got an unexpected keyword argument 'pct'"")",polars,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+2,a6bdac8f,0.07519714551703008,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,a6bdac8f,0.07519714551703008,backtest,error,predict,AttributeError,"""'Expr' object has no attribute 'cumsum'"")",polars,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+2,a6bdac8f,0.07519714551703008,backtest,ok,,,,,false,false,true,false,false,false,true,false,false,false,false,false,false,false
+2,a6bdac8f,0.07519714551703008,check,error,fit,ModuleNotFoundError,"""No module named 'pds'"")",other,true,false,false,false,false,true,false,false,true,true,true,false,false,false
+2,a6bdac8f,0.07519714551703008,check,error,predict,KeyError,'fwd_rank'),other,true,false,false,false,false,true,false,false,true,true,true,false,false,false
+2,a6bdac8f,0.07519714551703008,check,error,fit,LinAlgError,'SVD did not converge in Linear Least Squares'),other,false,false,true,false,false,false,true,false,true,true,true,false,false,false
+2,a6bdac8f,0.07519714551703008,check,error,fit,LinAlgError,'SVD did not converge in Linear Least Squares'),other,false,false,true,false,false,false,true,false,true,true,false,false,false,false
+2,a6bdac8f,0.07519714551703008,check,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,false,false,false,true,false,true,true,false,false,false,false
+2,a6bdac8f,0.07519714551703008,check,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+2,a6bdac8f,0.07519714551703008,check,error,fit,ValueError,"'all the input array dimensions except for the concatenation axis must match exactly, but along dimension N, the array at index N has size N",other,false,true,true,false,false,false,true,false,true,true,false,false,false,false
+2,a6bdac8f,0.07519714551703008,check,ok,,,,,false,true,true,false,false,false,true,false,true,true,false,false,false,false
+2,a6bdac8f,0.07519714551703008,check,ok,,,,,false,false,false,false,false,false,false,false,true,true,true,false,false,false
+2,a6bdac8f,0.07519714551703008,check,ok,,,,,false,true,true,false,false,false,true,false,true,true,false,false,false,false
+2,a6bdac8f,0.07519714551703008,check,ok,,,,,false,true,true,false,false,false,true,false,true,true,false,false,false,false
+2,a6bdac8f,0.07519714551703008,check,ok,,,,,false,true,true,false,false,false,true,false,true,true,false,false,false,false
+2,a6bdac8f,0.07519714551703008,submit,graded,,,,,false,true,true,false,false,false,true,false,true,true,false,false,false,false
+3,7e761242,-0.09346072103533695,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+3,7e761242,-0.09346072103533695,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+3,7e761242,-0.09346072103533695,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+3,7e761242,-0.09346072103533695,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+3,7e761242,-0.09346072103533695,analyze,error,features,ArgumentRemovedError,"""the argument 'min_periods' for 'Expr.rolling_std' was deprecated in version N.N and has been removed in version N. It was renamed to '",sklearn,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,backtest,ok,,,,,false,true,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,backtest,error,fit,TypeError,"""Expr.rank() got an unexpected keyword argument 'pct'"")",polars,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,backtest,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,true,false,true,true,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,check,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,check,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+3,7e761242,-0.09346072103533695,check,error,features,ColumnNotFoundError,"'unable to find column ""fgzn_r5_z""; valid columns: [""timestamp"", ""asset"", ""huzl"", ""zoxo"", ""waqn"", ""magc"", ""lhiu"", ""zpuo"", ""zkvu"", ""jcam"", ""o",polars,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,check,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,check,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+3,7e761242,-0.09346072103533695,check,ok,,,,,false,false,false,false,false,true,false,true,false,false,true,false,false,false
+3,7e761242,-0.09346072103533695,analyze,ok,,,,,false,false,false,false,false,true,false,true,false,false,true,false,false,false
+3,7e761242,-0.09346072103533695,analyze,ok,,,,,false,false,false,false,false,true,false,true,false,false,true,false,false,false
+3,7e761242,-0.09346072103533695,check,ok,,,,,false,false,false,false,false,true,false,true,false,false,true,false,false,false
+3,7e761242,-0.09346072103533695,submit,graded,,,,,false,false,false,false,false,true,false,true,false,false,true,false,false,false
+5,5a863e75,-0.06672875813308288,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+5,5a863e75,-0.06672875813308288,analyze,error,,ModuleNotFoundError,"""No module named 'alpha'"")",other,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+5,5a863e75,-0.06672875813308288,docs,error,,,"Error executing tool docs: only numpy, polars, polars_ds, scipy, sklearn can be looked up",sklearn,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+5,5a863e75,-0.06672875813308288,check,error,,,"error: code must define exactly one subclass of Alpha, found N",other,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+5,5a863e75,-0.06672875813308288,check,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+5,5a863e75,-0.06672875813308288,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+5,5a863e75,-0.06672875813308288,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+5,5a863e75,-0.06672875813308288,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+5,5a863e75,-0.06672875813308288,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+5,5a863e75,-0.06672875813308288,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+5,5a863e75,-0.06672875813308288,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+5,5a863e75,-0.06672875813308288,check,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+5,5a863e75,-0.06672875813308288,backtest,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+5,5a863e75,-0.06672875813308288,backtest,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+5,5a863e75,-0.06672875813308288,backtest,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+5,5a863e75,-0.06672875813308288,submit,graded,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,analyze,error,features,SchemaError,"'failed to determine supertype of f64 and enum\n\nThis error occurred in the following expression:\n\t[(col(""f03_rank"")) / (col(""asset"").max",polars,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,analyze,error,,,"error: `f03_zscore` is not a column of the features output; it has `timestamp`, `asset`, `f00`, `f01`, `f02`, `f03`, `f04`, `f05`, `f06`, `f",other,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+4,765fb88d,-0.06567924107266794,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,check,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,backtest,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,check,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,check,error,features,ColumnNotFoundError,"'unable to find column ""f0""; valid columns: [""timestamp"", ""asset"", ""f00"", ""f01"", ""f02"", ""f03"", ""f04"", ""f05"", ""f06"", ""f07"", ""f08"", ""f09"", ""f1",polars,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+4,765fb88d,-0.06567924107266794,check,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+4,765fb88d,-0.06567924107266794,backtest,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+4,765fb88d,-0.06567924107266794,check,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,check,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+4,765fb88d,-0.06567924107266794,submit,graded,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+4,7da469eb,-1.5,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+4,7da469eb,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+4,7da469eb,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+4,7da469eb,-1.5,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,true,false,true,true,true,true,false,false,false
+4,7da469eb,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+4,7da469eb,-1.5,analyze,error,,,"error: `f03_zscore` is not a column of the features output; it has `timestamp`, `asset`, `f00`, `f01`, `f02`, `f03`, `f04`, `f05`, `f06`, `f",other,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+4,7da469eb,-1.5,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+4,7da469eb,-1.5,analyze,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+4,7da469eb,-1.5,check,ok,,,,,false,true,true,false,false,false,true,false,false,false,false,false,false,false
+4,7da469eb,-1.5,backtest,ok,,,,,false,true,true,false,false,false,true,false,false,false,false,false,false,false
+4,7da469eb,-1.5,check,ok,,,,,false,false,true,false,false,true,false,false,true,true,false,false,false,false
+4,7da469eb,-1.5,backtest,ok,,,,,false,false,true,false,false,true,false,false,true,true,false,false,false,false
+4,7da469eb,-1.5,check,ok,,,,,false,true,true,false,false,false,true,false,false,false,false,false,false,false
+4,7da469eb,-1.5,backtest,ok,,,,,false,true,true,false,false,false,true,false,false,false,false,false,false,false
+4,7da469eb,-1.5,analyze,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+4,7da469eb,-1.5,check,ok,,,,,false,true,true,false,false,true,true,false,true,true,false,false,false,false
+4,7da469eb,-1.5,submit,graded,,,,,false,true,true,false,false,true,true,false,true,true,false,false,false,false
+5,26396dbb,-1.5,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+5,26396dbb,-1.5,analyze,error,features,TypeError,"""Expr.rank() got an unexpected keyword argument 'pct'"")",polars,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+5,26396dbb,-1.5,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+5,26396dbb,-1.5,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+5,26396dbb,-1.5,analyze,error,,,"error: `ret_std_5` is not a column of the features output; it has `timestamp`, `asset`, `feat_000`, `feat_001`, `feat_002`, `feat_003`, `fea",other,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+5,26396dbb,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+5,26396dbb,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+5,26396dbb,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+5,26396dbb,-1.5,analyze,error,,,"error: `ret_lag1` is not a column of the features output; it has `timestamp`, `asset`, `feat_000`, `feat_001`, `feat_002`, `feat_003`, `feat",other,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+5,26396dbb,-1.5,analyze,error,,,"error: `ret_lag1` is not a column of the features output; it has `timestamp`, `asset`, `feat_000`, `feat_001`, `feat_002`, `feat_003`, `feat",other,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+5,26396dbb,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+5,26396dbb,-1.5,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+5,26396dbb,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+5,26396dbb,-1.5,check,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+5,26396dbb,-1.5,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+5,26396dbb,-1.5,check,error,fit,ValueError,'Input contains NaN'),other,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+5,26396dbb,-1.5,check,error,fit,ValueError,'Input contains NaN'),other,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+5,26396dbb,-1.5,check,ok,,,,,false,true,true,false,false,false,true,false,false,false,false,false,false,false
+5,26396dbb,-1.5,backtest,ok,,,,,false,true,true,false,false,false,true,false,false,false,false,false,false,false
+5,26396dbb,-1.5,check,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+5,26396dbb,-1.5,check,ok,,,,,false,false,true,false,false,false,false,false,true,false,false,false,false,false
+5,26396dbb,-1.5,backtest,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+5,26396dbb,-1.5,check,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+5,26396dbb,-1.5,submit,graded,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+6,9a0b592b,0.17293543191370397,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+6,9a0b592b,0.17293543191370397,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+6,9a0b592b,0.17293543191370397,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+6,9a0b592b,0.17293543191370397,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,true,false,false
+6,9a0b592b,0.17293543191370397,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,true,true,true,false,false
+6,9a0b592b,0.17293543191370397,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+6,9a0b592b,0.17293543191370397,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+6,9a0b592b,0.17293543191370397,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+6,9a0b592b,0.17293543191370397,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,true,false,false
+6,9a0b592b,0.17293543191370397,backtest,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+6,9a0b592b,0.17293543191370397,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+6,9a0b592b,0.17293543191370397,backtest,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+6,9a0b592b,0.17293543191370397,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+6,9a0b592b,0.17293543191370397,check,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,false,false,false,true,true,true,false,true,true,false,false
+6,9a0b592b,0.17293543191370397,check,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,true,false,false
+6,9a0b592b,0.17293543191370397,backtest,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,true,false,false
+6,9a0b592b,0.17293543191370397,submit,graded,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+6,c00a3f5f,-0.24076339171835848,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+6,c00a3f5f,-0.24076339171835848,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,true,true,false,false,false
+6,c00a3f5f,-0.24076339171835848,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+6,c00a3f5f,-0.24076339171835848,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+6,c00a3f5f,-0.24076339171835848,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,true,true,true,false,false
+6,c00a3f5f,-0.24076339171835848,analyze,error,features,ArgumentRemovedError,"""the argument 'min_periods' for 'Expr.rolling_std' was deprecated in version N.N and has been removed in version N. It was renamed to '",sklearn,false,false,false,false,false,false,false,false,true,true,true,true,false,false
+6,c00a3f5f,-0.24076339171835848,analyze,error,features,ColumnNotFoundError,"'unable to find column ""ret20""; valid columns: [""timestamp"", ""asset"", ""f00"", ""f01"", ""f02"", ""f03"", ""f04"", ""f05"", ""f06"", ""f07"", ""f08"", ""f09"", ",polars,false,false,false,false,false,false,false,false,true,true,true,true,false,false
+6,c00a3f5f,-0.24076339171835848,analyze,error,features,ColumnNotFoundError,"'unable to find column ""ret5""; valid columns: [""timestamp"", ""asset"", ""f00"", ""f01"", ""f02"", ""f03"", ""f04"", ""f05"", ""f06"", ""f07"", ""f08"", ""f09"", """,polars,false,false,false,false,false,false,false,false,true,true,true,true,false,false
+6,c00a3f5f,-0.24076339171835848,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,true,true,true,false,false
+6,c00a3f5f,-0.24076339171835848,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,true,false,false
+6,c00a3f5f,-0.24076339171835848,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,true,false,false
+6,c00a3f5f,-0.24076339171835848,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+6,c00a3f5f,-0.24076339171835848,analyze,ok,,,,,false,true,true,false,false,false,true,false,true,false,true,true,false,false
+6,c00a3f5f,-0.24076339171835848,backtest,error,fit,TypeError,"""DataFrame.to_numpy() got an unexpected keyword argument 'dtype'"")",polars,false,true,true,false,false,false,true,false,true,false,true,true,false,false
+6,c00a3f5f,-0.24076339171835848,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+6,c00a3f5f,-0.24076339171835848,backtest,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,false,false,false,true,false,true,false,true,true,false,false
+6,c00a3f5f,-0.24076339171835848,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,false,true,true,false,false
+6,c00a3f5f,-0.24076339171835848,backtest,refused,,,all N backtests are used; call submit to finish,,false,false,false,false,false,false,false,false,false,false,false,true,false,false
+6,c00a3f5f,-0.24076339171835848,check,ok,,,,,false,true,true,false,false,true,true,false,true,false,true,true,false,false
+6,c00a3f5f,-0.24076339171835848,submit,graded,,,,,false,true,true,false,false,true,true,false,true,false,true,true,false,false
+7,f21b6d91,-1.0,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,f21b6d91,-1.0,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,true,true,true,true,false,false,false
+7,f21b6d91,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,true,true,false,false,false
+7,f21b6d91,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,true,true,false,false,false
+7,f21b6d91,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,f21b6d91,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,f21b6d91,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,f21b6d91,-1.0,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,f21b6d91,-1.0,analyze,error,,,"error: `ret_zscore` is not a column of the features output; it has `timestamp`, `asset`, `feat_000`, `feat_001`, `feat_002`, `feat_003`, `fe",other,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+7,f21b6d91,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+7,f21b6d91,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+7,f21b6d91,-1.0,backtest,ok,,,,,true,false,false,false,false,false,false,true,true,false,true,false,false,false
+7,f21b6d91,-1.0,backtest,ok,,,,,false,false,true,false,false,false,true,true,false,false,true,false,false,false
+7,f21b6d91,-1.0,backtest,ok,,,,,false,false,true,false,false,false,true,true,true,false,true,false,false,false
+7,f21b6d91,-1.0,check,error,predict,ColumnNotFoundError,"'""ret_mean3_z"" not found')",polars,false,false,true,false,false,false,true,true,true,false,true,false,false,false
+7,f21b6d91,-1.0,check,ok,,,,,false,false,true,false,false,false,true,true,true,false,true,false,false,false
+7,f21b6d91,-1.0,backtest,refused,,,all N backtests are used; call submit to finish,,true,false,false,false,false,false,true,true,true,false,true,false,false,false
+7,f21b6d91,-1.0,submit,graded,,,,,true,false,false,false,false,false,true,true,true,false,true,false,false,false
+7,5362e341,-0.5065222170252502,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,5362e341,-0.5065222170252502,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,5362e341,-0.5065222170252502,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,5362e341,-0.5065222170252502,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,5362e341,-0.5065222170252502,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,5362e341,-0.5065222170252502,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,5362e341,-0.5065222170252502,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,5362e341,-0.5065222170252502,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+7,5362e341,-0.5065222170252502,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,5362e341,-0.5065222170252502,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+7,5362e341,-0.5065222170252502,check,error,predict,AttributeError,"""'Series' object has no attribute 'over'"")",polars,false,false,false,false,false,false,false,true,true,false,false,false,false,false
+7,5362e341,-0.5065222170252502,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,false,false,false,false
+7,5362e341,-0.5065222170252502,backtest,ok,,,,,false,false,false,false,false,false,false,true,true,false,false,false,false,false
+7,5362e341,-0.5065222170252502,check,ok,,,,,false,false,false,false,false,false,false,true,false,false,false,false,false,false
+7,5362e341,-0.5065222170252502,backtest,ok,,,,,false,false,false,false,false,false,false,true,false,false,false,false,false,false
+7,5362e341,-0.5065222170252502,check,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+7,5362e341,-0.5065222170252502,backtest,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+7,5362e341,-0.5065222170252502,analyze,error,features,ComputeError,"""cross joins would produce more rows than fits into N^N; consider compiling with polars-big-idx feature, or set 'streaming'"")",polars,false,false,false,false,false,false,false,true,false,false,true,false,false,true
+7,5362e341,-0.5065222170252502,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+7,5362e341,-0.5065222170252502,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+7,5362e341,-0.5065222170252502,check,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+7,5362e341,-0.5065222170252502,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,false,true,false,false
+7,5362e341,-0.5065222170252502,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,false,true,false,false
+7,5362e341,-0.5065222170252502,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,false,true,false,false
+7,5362e341,-0.5065222170252502,submit,graded,,,,,false,false,false,false,false,false,false,true,true,false,false,true,false,false
+8,7d55bda0,0.016466640805939705,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,7d55bda0,0.016466640805939705,analyze,error,,,"error: `ret_zscore20` is not a column of the features output; it has `timestamp`, `asset`, `feat_000`, `feat_001`, `feat_002`, `feat_003`, `",other,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+8,7d55bda0,0.016466640805939705,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+8,7d55bda0,0.016466640805939705,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+8,7d55bda0,0.016466640805939705,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+8,7d55bda0,0.016466640805939705,analyze,ok,,,,,false,true,true,false,false,true,true,true,false,false,true,false,false,false
+8,7d55bda0,0.016466640805939705,backtest,ok,,,,,false,true,true,false,false,true,true,true,false,false,true,false,false,false
+8,7d55bda0,0.016466640805939705,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,7d55bda0,0.016466640805939705,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,7d55bda0,0.016466640805939705,backtest,error,predict,AttributeError,"""'Series' object has no attribute 'over'"")",polars,false,false,true,false,false,false,false,true,true,false,true,false,false,false
+8,7d55bda0,0.016466640805939705,backtest,ok,,,,,false,false,true,false,false,false,false,true,true,false,true,false,false,false
+8,7d55bda0,0.016466640805939705,backtest,refused,,,all N backtests are used; call submit to finish,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+8,7d55bda0,0.016466640805939705,submit,graded,,,,,false,false,true,false,false,true,true,true,true,false,true,false,false,false
+8,6018ab6d,0.30248385128844785,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,analyze,error,,,"error: `cs_z_feat_000` is not a column of the features output; it has `timestamp`, `asset`, `feat_000`, `feat_001`, `feat_002`, `feat_003`, ",other,false,false,false,false,false,true,false,false,true,true,true,false,false,false
+8,6018ab6d,0.30248385128844785,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,true,true,false,false,false
+8,6018ab6d,0.30248385128844785,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,true,true,false,false,false
+8,6018ab6d,0.30248385128844785,docs,error,,,Error executing tool docs: no polars_ds.rolling_mean,polars,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,check,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,true,false,false,false
+8,6018ab6d,0.30248385128844785,backtest,ok,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,backtest,error,predict,TypeError,"""'NoneType' object is not subscriptable"")",other,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,check,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+8,6018ab6d,0.30248385128844785,submit,graded,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+9,94ad44bc,-0.22331825603414657,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,94ad44bc,-0.22331825603414657,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,94ad44bc,-0.22331825603414657,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,94ad44bc,-0.22331825603414657,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,94ad44bc,-0.22331825603414657,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,94ad44bc,-0.22331825603414657,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,94ad44bc,-0.22331825603414657,analyze,error,features,TypeError,"""Expr.cum_sum() got an unexpected keyword argument 'window_size'"")",polars,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,analyze,error,features,AttributeError,"""'DataFrame' object has no attribute 'over'"")",polars,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+9,94ad44bc,-0.22331825603414657,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,94ad44bc,-0.22331825603414657,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,94ad44bc,-0.22331825603414657,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,94ad44bc,-0.22331825603414657,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,check,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,false,false,false,false,true,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,check,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,false,false,false,true,true,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,check,error,predict,AttributeError,"""'Series' object has no attribute 'over'"")",polars,false,true,false,false,false,true,true,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,check,ok,,,,,false,true,false,false,false,true,true,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,backtest,ok,,,,,false,true,false,false,false,true,true,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,check,error,features,ColumnNotFoundError,"'unable to find column ""timestamp""; valid columns: [""n""]')",polars,false,true,false,false,false,true,true,true,true,true,true,true,true,true
+9,94ad44bc,-0.22331825603414657,check,error,fit,ColumnNotFoundError,"'unable to find column ""feat_013_z""; valid columns: [""timestamp"", ""asset"", ""feat_000"", ""feat_001"", ""feat_002"", ""feat_003"", ""feat_004"", ""feat",polars,false,true,false,false,false,true,true,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,check,ok,,,,,false,true,false,false,false,true,true,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,backtest,ok,,,,,false,true,false,false,false,true,true,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,check,ok,,,,,false,true,false,false,false,true,true,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,backtest,ok,,,,,false,true,false,false,false,true,true,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,check,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,backtest,refused,,,all N backtests are used; call submit to finish,,false,false,false,false,false,true,false,true,true,false,true,true,false,false
+9,94ad44bc,-0.22331825603414657,submit,graded,,,,,false,false,false,false,false,true,false,true,true,false,true,true,false,false
+10,bf857359,0.24972292464658244,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,bf857359,0.24972292464658244,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,bf857359,0.24972292464658244,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,bf857359,0.24972292464658244,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,bf857359,0.24972292464658244,analyze,error,features,ColumnNotFoundError,"'unable to find column ""cs_z_cqyh""; valid columns: [""timestamp"", ""asset"", ""ymkn"", ""ubeu"", ""xmtk"", ""wxqi"", ""sffb"", ""tnye"", ""ixzk"", ""smwt"", ""z",polars,false,false,false,false,false,true,false,true,true,true,true,false,false,false
+10,bf857359,0.24972292464658244,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,true,false,true,true,true,true,false,false,false
+10,bf857359,0.24972292464658244,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+10,bf857359,0.24972292464658244,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+10,bf857359,0.24972292464658244,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+10,bf857359,0.24972292464658244,analyze,error,,,"error: `score` is not a column of the features output; it has `timestamp`, `asset`, `ret`, `cqyh`, `xmtk`, `smwt`, `bpuo`, `yphw`, `tnye`, `",other,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+10,bf857359,0.24972292464658244,analyze,error,,,"error: `score` is not a column of the features output; it has `timestamp`, `asset`, `ret`, `cqyh`, `xmtk`, `smwt`, `bpuo`, `yphw`, `tnye`, `",other,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+10,bf857359,0.24972292464658244,analyze,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+10,bf857359,0.24972292464658244,backtest,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+10,bf857359,0.24972292464658244,analyze,error,,MyAlpha,"A...turn pl.Series(scores)'}, input_type=dict]",polars,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+10,bf857359,0.24972292464658244,analyze,error,features,ColumnNotFoundError,"'unable to find column ""cqyh""; valid columns: [""timestamp"", ""asset"", ""ret""]')",polars,false,true,true,false,false,true,true,false,true,true,false,false,false,false
+10,bf857359,0.24972292464658244,analyze,ok,,,,,false,true,true,false,false,true,true,false,true,true,false,false,false,false
+10,bf857359,0.24972292464658244,analyze,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+10,bf857359,0.24972292464658244,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+10,bf857359,0.24972292464658244,check,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+10,bf857359,0.24972292464658244,backtest,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+10,bf857359,0.24972292464658244,submit,graded,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+9,cf64bb6a,-0.3499011567000613,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,cf64bb6a,-0.3499011567000613,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,cf64bb6a,-0.3499011567000613,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,cf64bb6a,-0.3499011567000613,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,cf64bb6a,-0.3499011567000613,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,cf64bb6a,-0.3499011567000613,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,cf64bb6a,-0.3499011567000613,analyze,error,features,ColumnNotFoundError,"'unable to find column ""feat_0010""; valid columns: [""timestamp"", ""asset"", ""feat_000"", ""feat_001"", ""feat_002"", ""feat_003"", ""feat_004"", ""feat_",polars,false,false,false,false,false,true,false,false,true,false,true,false,false,false
+9,cf64bb6a,-0.3499011567000613,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,true,false,false,false
+9,cf64bb6a,-0.3499011567000613,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+9,cf64bb6a,-0.3499011567000613,analyze,ok,,,,,true,false,false,false,false,false,false,false,true,false,true,false,false,false
+9,cf64bb6a,-0.3499011567000613,backtest,ok,,,,,true,false,false,false,false,false,false,false,true,false,true,false,false,false
+9,cf64bb6a,-0.3499011567000613,backtest,ok,,,,,true,false,false,false,false,false,false,false,true,false,true,false,false,false
+9,cf64bb6a,-0.3499011567000613,backtest,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+9,cf64bb6a,-0.3499011567000613,check,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+9,cf64bb6a,-0.3499011567000613,submit,graded,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+10,1b41ec34,0.17365611410998522,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+10,1b41ec34,0.17365611410998522,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,analyze,error,features,TypeError,"""Expr.rank() got an unexpected keyword argument 'pct'"")",polars,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,analyze,error,,,error: name at least one column,other,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,check,error,fit,TypeError,"""Expr.rank() got an unexpected keyword argument 'pct'"")",polars,false,false,true,false,false,true,false,false,true,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,check,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,backtest,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,check,ok,,,,,true,false,true,false,false,true,true,false,true,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,backtest,ok,,,,,true,false,true,false,false,true,true,false,true,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,check,ok,,,,,true,false,false,false,false,false,false,false,true,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,backtest,ok,,,,,true,false,false,false,false,false,false,false,true,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+10,1b41ec34,0.17365611410998522,submit,graded,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,5756c1c3,0.29551639877121516,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,5756c1c3,0.29551639877121516,analyze,error,features,TypeError,"""Expr.ewm_mean() got an unexpected keyword argument 'halflife'"")",polars,false,false,false,false,false,false,false,true,true,true,true,true,false,false
+11,5756c1c3,0.29551639877121516,docs,error,,,Error executing tool docs: not a public dotted name: 'polars-ds',polars,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,5756c1c3,0.29551639877121516,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,5756c1c3,0.29551639877121516,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,5756c1c3,0.29551639877121516,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,5756c1c3,0.29551639877121516,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,true,true,true,true,true,false,false
+11,5756c1c3,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,true,true,true,false,false
+11,5756c1c3,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,true,true,true,false,false
+11,5756c1c3,0.29551639877121516,analyze,error,,SyntaxError,"""closing parenthesis ')' does not match opening parenthesis '[' on line N"", ('<alpha>', N, N, '            pl.col(""ret"").rolling_mean(windo",polars,false,false,false,false,false,false,false,true,true,true,true,true,false,false
+11,5756c1c3,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,true,true,true,false,false
+11,5756c1c3,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,5756c1c3,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,5756c1c3,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,5756c1c3,0.29551639877121516,analyze,ok,,,,,false,true,false,false,false,false,true,true,true,false,true,true,false,false
+11,5756c1c3,0.29551639877121516,backtest,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,false,false,false,false,true,true,true,false,true,true,false,false
+11,5756c1c3,0.29551639877121516,backtest,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+11,5756c1c3,0.29551639877121516,backtest,error,features,ColumnNotFoundError,"'unable to find column ""ret_120""; valid columns: [""timestamp"", ""asset"", ""signal_a"", ""signal_b"", ""signal_c"", ""signal_d"", ""signal_e"", ""signal_",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+11,5756c1c3,0.29551639877121516,backtest,refused,,,all N backtests are used; call submit to finish,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+11,5756c1c3,0.29551639877121516,submit,graded,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+11,d405dba1,0.29551639877121516,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,d405dba1,0.29551639877121516,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,d405dba1,0.29551639877121516,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,d405dba1,0.29551639877121516,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,d405dba1,0.29551639877121516,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,d405dba1,0.29551639877121516,analyze,error,features,ColumnNotFoundError,"'unable to find column ""mom_20d""; valid columns: [""timestamp"", ""asset"", ""signal_a"", ""signal_b"", ""signal_c"", ""signal_d"", ""signal_e"", ""signal_",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+11,d405dba1,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,true,true,false,false,false
+11,d405dba1,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,d405dba1,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+11,d405dba1,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+11,d405dba1,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+11,d405dba1,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,d405dba1,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,d405dba1,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,d405dba1,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+11,d405dba1,0.29551639877121516,backtest,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+11,d405dba1,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+11,d405dba1,0.29551639877121516,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+11,d405dba1,0.29551639877121516,backtest,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+11,d405dba1,0.29551639877121516,backtest,error,predict,AttributeError,"""'float' object has no attribute 'over'"")",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+11,d405dba1,0.29551639877121516,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+11,d405dba1,0.29551639877121516,check,ok,,,,,false,false,false,false,false,false,false,true,true,true,true,false,false,false
+11,d405dba1,0.29551639877121516,submit,graded,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+13,e3443ff0,-1.0,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+13,e3443ff0,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+13,e3443ff0,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+13,e3443ff0,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+13,e3443ff0,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+13,e3443ff0,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+13,e3443ff0,-1.0,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+13,e3443ff0,-1.0,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+13,e3443ff0,-1.0,backtest,error,,ModuleNotFoundError,"""No module named 'pds'"")",other,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+13,e3443ff0,-1.0,backtest,ok,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+13,e3443ff0,-1.0,backtest,error,,,error: N% of predictions are null; at most N% may be,other,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+13,e3443ff0,-1.0,backtest,refused,,,all N backtests are used; call submit to finish,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+13,e3443ff0,-1.0,submit,graded,,,,,false,false,false,false,false,true,false,true,true,false,false,true,false,false
+12,6096560d,0.17251692107242678,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+12,6096560d,0.17251692107242678,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+12,6096560d,0.17251692107242678,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,true,true,true,false,false
+12,6096560d,0.17251692107242678,analyze,error,features,AttributeError,"""'Expr' object has no attribute 'rolling_kurt'"")",polars,false,false,false,false,false,false,false,true,true,true,true,false,false,false
+12,6096560d,0.17251692107242678,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,true,true,false,false,false
+12,6096560d,0.17251692107242678,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+12,6096560d,0.17251692107242678,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+12,6096560d,0.17251692107242678,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,true,false,false
+12,6096560d,0.17251692107242678,analyze,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,true,false,false
+12,6096560d,0.17251692107242678,backtest,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,false,false,false,true,true,true,false,true,true,false,false
+12,6096560d,0.17251692107242678,backtest,error,predict,AttributeError,"""'Series' object has no attribute 'over'"")",polars,false,true,true,false,false,false,true,true,true,false,true,true,false,false
+12,6096560d,0.17251692107242678,backtest,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,true,false,false
+12,6096560d,0.17251692107242678,check,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,true,false,false
+12,6096560d,0.17251692107242678,analyze,ok,,,,,false,false,true,false,false,false,true,true,true,false,true,false,false,false
+12,6096560d,0.17251692107242678,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+12,6096560d,0.17251692107242678,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+12,6096560d,0.17251692107242678,submit,graded,,,,,false,true,true,false,false,false,true,true,true,false,true,true,false,false
+12,377bab98,0.1849685175157759,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+12,377bab98,0.1849685175157759,analyze,error,,,error: features must keep the rows and their order,other,false,false,false,false,false,false,false,false,true,false,true,false,true,false
+12,377bab98,0.1849685175157759,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+12,377bab98,0.1849685175157759,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,true,false,false
+12,377bab98,0.1849685175157759,analyze,error,features,ColumnNotFoundError,"'unable to find column ""ret_mean_5""; valid columns: [""timestamp"", ""asset"", ""signal_a"", ""signal_b"", ""signal_c"", ""signal_d"", ""signal_e"", ""sign",polars,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+12,377bab98,0.1849685175157759,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+12,377bab98,0.1849685175157759,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+12,377bab98,0.1849685175157759,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+12,377bab98,0.1849685175157759,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,true,false,false
+12,377bab98,0.1849685175157759,analyze,ok,,,,,false,true,true,false,false,true,true,true,false,false,true,true,false,false
+12,377bab98,0.1849685175157759,check,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,false,false,true,true,true,false,false,true,true,false,false
+12,377bab98,0.1849685175157759,check,ok,,,,,false,true,true,false,false,true,true,true,false,false,true,true,false,false
+12,377bab98,0.1849685175157759,backtest,ok,,,,,false,true,true,false,false,true,true,true,false,false,true,true,false,false
+12,377bab98,0.1849685175157759,backtest,error,predict,AttributeError,"""'Series' object has no attribute 'to_series'"")",polars,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+12,377bab98,0.1849685175157759,backtest,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+12,377bab98,0.1849685175157759,analyze,error,features,ColumnNotFoundError,"'unable to find column ""ret_mean_5""; valid columns: [""timestamp"", ""asset"", ""signal_a"", ""signal_b"", ""signal_c"", ""signal_d"", ""signal_e"", ""sign",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+12,377bab98,0.1849685175157759,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+12,377bab98,0.1849685175157759,backtest,refused,,,all N backtests are used; call submit to finish,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+12,377bab98,0.1849685175157759,submit,graded,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+13,170446f5,0.01745226683990722,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+13,170446f5,0.01745226683990722,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+13,170446f5,0.01745226683990722,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+13,170446f5,0.01745226683990722,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+13,170446f5,0.01745226683990722,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+13,170446f5,0.01745226683990722,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+13,170446f5,0.01745226683990722,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+13,170446f5,0.01745226683990722,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+13,170446f5,0.01745226683990722,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+13,170446f5,0.01745226683990722,analyze,ok,,,,,false,false,false,false,false,true,false,true,false,false,true,false,false,false
+13,170446f5,0.01745226683990722,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+13,170446f5,0.01745226683990722,check,error,,,"error: predict must return pl.Series or pl.Expr, got DataFrame",polars,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+13,170446f5,0.01745226683990722,check,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+13,170446f5,0.01745226683990722,backtest,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+13,170446f5,0.01745226683990722,check,error,predict,ColumnNotFoundError,"'unable to find column ""s_feat_021""; valid columns: [""timestamp"", ""asset"", ""feat_000"", ""feat_001"", ""feat_002"", ""feat_003"", ""feat_004"", ""feat",polars,false,false,false,false,false,false,false,true,true,true,true,false,false,false
+13,170446f5,0.01745226683990722,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+13,170446f5,0.01745226683990722,backtest,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+13,170446f5,0.01745226683990722,check,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+13,170446f5,0.01745226683990722,check,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+13,170446f5,0.01745226683990722,backtest,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+13,170446f5,0.01745226683990722,submit,graded,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+14,2fd6e540,-1.5,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+14,2fd6e540,-1.5,analyze,error,features,ColumnNotFoundError,"'unable to find column ""fwd_return""; valid columns: [""timestamp"", ""asset"", ""fjtp"", ""gnqy"", ""sgxs"", ""evkv"", ""oldk"", ""zhjs"", ""mgkm"", ""wyby"", """,polars,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+14,2fd6e540,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+14,2fd6e540,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+14,2fd6e540,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+14,2fd6e540,-1.5,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+14,2fd6e540,-1.5,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+14,2fd6e540,-1.5,analyze,ok,,,,,false,false,true,false,false,true,true,false,true,false,false,false,false,false
+14,2fd6e540,-1.5,analyze,ok,,,,,false,false,true,false,false,true,true,false,true,false,false,false,false,false
+14,2fd6e540,-1.5,backtest,ok,,,,,false,false,true,false,false,true,true,false,true,false,false,false,false,false
+14,2fd6e540,-1.5,backtest,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+14,2fd6e540,-1.5,backtest,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+14,2fd6e540,-1.5,submit,graded,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+14,69b464ab,-1.5,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+14,69b464ab,-1.5,analyze,error,features,InvalidOperationError,"'UDF called without return type, but was not able to infer the output type.\n\nThis used to be allowed but lead to unpredictable results. To",polars,false,false,false,false,true,true,false,false,true,false,true,false,false,false
+14,69b464ab,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+14,69b464ab,-1.5,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+14,69b464ab,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+14,69b464ab,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+14,69b464ab,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+14,69b464ab,-1.5,analyze,ok,,,,,false,false,false,false,false,true,false,false,false,false,false,false,false,false
+14,69b464ab,-1.5,analyze,ok,,,,,false,true,true,false,false,true,true,false,false,false,false,false,false,false
+14,69b464ab,-1.5,backtest,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,false,false,true,true,false,false,false,false,false,false,false
+14,69b464ab,-1.5,backtest,ok,,,,,false,true,true,false,false,true,true,false,false,false,false,false,false,false
+14,69b464ab,-1.5,backtest,error,predict,NameError,"""name 'np' is not defined"")",other,false,true,true,false,false,true,true,false,true,true,false,false,false,false
+14,69b464ab,-1.5,check,ok,,,,,false,true,true,false,false,true,true,false,true,true,false,false,false,false
+14,69b464ab,-1.5,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+14,69b464ab,-1.5,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+14,69b464ab,-1.5,submit,graded,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+15,fe6509f6,-0.1313747650132917,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,analyze,error,features,TypeError,"""Expr.rank() got an unexpected keyword argument 'pct'"")",polars,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,check,error,fit,TypeError,"""Expr.rank() got an unexpected keyword argument 'pct'"")",polars,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,check,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,backtest,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,check,ok,,,,,true,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,backtest,ok,,,,,true,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,check,error,,ColumnNotFoundError,"'unable to find column ""z_f05""; valid columns: [""timestamp"", ""asset"", ""f00"", ""f01"", ""f02"", ""f03"", ""f04"", ""f05"", ""f06"", ""f07"", ""f08"", ""f09"", ",polars,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,check,error,,ColumnNotFoundError,"'unable to find column ""z_f05""; valid columns: [""timestamp"", ""asset"", ""f00"", ""f01"", ""f02"", ""f03"", ""f04"", ""f05"", ""f06"", ""f07"", ""f08"", ""f09"", ",polars,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,check,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,backtest,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+15,fe6509f6,-0.1313747650132917,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+15,fe6509f6,-0.1313747650132917,check,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,fe6509f6,-0.1313747650132917,submit,graded,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+15,4bf520c1,-0.12979647654576365,analyze,error,,,"error: `_zf05` is not a column of the features output; it has `timestamp`, `asset`, `f00`, `f01`, `f02`, `f03`, `f04`, `f05`, `f06`, `f07`, ",other,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+15,4bf520c1,-0.12979647654576365,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,analyze,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,check,error,fit,NameError,"""name 'pd' is not defined"")",other,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,check,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,backtest,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,backtest,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+15,4bf520c1,-0.12979647654576365,submit,graded,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+16,29f30627,-1.5,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+16,29f30627,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+16,29f30627,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+16,29f30627,-1.5,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+16,29f30627,-1.5,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+16,29f30627,-1.5,analyze,error,,,"error: `mom_5_z` is not a column of the features output; it has `timestamp`, `asset`, `f00`, `f01`, `f02`, `f03`, `f04`, `f05`, `f06`, `f07`",other,false,false,false,false,false,false,false,false,true,true,true,false,false,false
+16,29f30627,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,true,true,false,false,false
+16,29f30627,-1.5,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+16,29f30627,-1.5,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+16,29f30627,-1.5,check,error,fit,ComputeError,'the name \'_inv\' passed to `LazyFrame.with_columns` is duplicate\n\nIt\'s possible that multiple expressions are returning the same defaul,polars,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+16,29f30627,-1.5,check,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+16,29f30627,-1.5,backtest,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+16,29f30627,-1.5,backtest,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+16,29f30627,-1.5,backtest,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+16,29f30627,-1.5,check,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+16,29f30627,-1.5,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+16,29f30627,-1.5,check,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+16,29f30627,-1.5,submit,graded,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+17,18e7eb6c,-0.08657013574876128,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,18e7eb6c,-0.08657013574876128,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+17,18e7eb6c,-0.08657013574876128,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,true,true,false,false,false
+17,18e7eb6c,-0.08657013574876128,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,18e7eb6c,-0.08657013574876128,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,18e7eb6c,-0.08657013574876128,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,18e7eb6c,-0.08657013574876128,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,18e7eb6c,-0.08657013574876128,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,true,true,false,false,false
+17,18e7eb6c,-0.08657013574876128,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,18e7eb6c,-0.08657013574876128,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,18e7eb6c,-0.08657013574876128,analyze,ok,,,,,false,true,true,false,false,true,true,true,true,true,true,false,false,false
+17,18e7eb6c,-0.08657013574876128,analyze,ok,,,,,false,true,false,false,false,true,true,true,true,false,true,false,false,false
+17,18e7eb6c,-0.08657013574876128,backtest,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,false,false,false,true,true,true,true,false,true,false,false,false
+17,18e7eb6c,-0.08657013574876128,backtest,ok,,,,,false,true,false,false,false,false,true,false,true,false,false,false,false,false
+17,18e7eb6c,-0.08657013574876128,backtest,ok,,,,,false,true,false,false,false,false,true,false,true,false,false,false,false,false
+17,18e7eb6c,-0.08657013574876128,backtest,refused,,,all N backtests are used; call submit to finish,,false,true,false,false,false,true,true,true,true,false,true,false,false,false
+17,18e7eb6c,-0.08657013574876128,check,ok,,,,,false,true,false,false,false,false,true,false,true,false,false,false,false,false
+17,18e7eb6c,-0.08657013574876128,submit,graded,,,,,false,true,false,false,false,false,true,false,true,false,false,false,false,false
+16,ebb84dea,-0.07645107788364577,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+16,ebb84dea,-0.07645107788364577,analyze,error,features,ColumnNotFoundError,"'unable to find column ""mom_5d""; valid columns: [""timestamp"", ""asset"", ""f00"", ""f01"", ""f02"", ""f03"", ""f04"", ""f05"", ""f06"", ""f07"", ""f08"", ""f09"",",polars,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+16,ebb84dea,-0.07645107788364577,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+16,ebb84dea,-0.07645107788364577,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,true,false,false
+16,ebb84dea,-0.07645107788364577,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+16,ebb84dea,-0.07645107788364577,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+16,ebb84dea,-0.07645107788364577,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+16,ebb84dea,-0.07645107788364577,analyze,error,,,error: `fwd_return` is not a feature,other,true,false,false,false,false,false,false,true,true,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,check,error,predict,AttributeError,"""'DataFrame' object has no attribute 'sort_by'"")",polars,true,false,false,false,false,true,false,true,true,true,true,false,false,false
+16,ebb84dea,-0.07645107788364577,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+16,ebb84dea,-0.07645107788364577,check,ok,,,,,true,false,false,false,false,true,false,true,true,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,backtest,ok,,,,,true,false,false,false,false,true,false,true,true,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,check,error,predict,DuplicateError,'projections contained duplicate output name \'score\'. It\'s possible that multiple expressions are returning the same default column name.,other,true,false,false,false,false,true,false,true,true,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,check,error,predict,DuplicateError,'projections contained duplicate output name \'pred_score\'. It\'s possible that multiple expressions are returning the same default column ,other,true,false,false,false,false,true,false,true,true,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,check,error,predict,DuplicateError,'projections contained duplicate output name \'pred_score\'. It\'s possible that multiple expressions are returning the same default column ,other,true,false,false,false,false,true,false,true,true,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,check,error,predict,TypeError,"""invalid input for `col`\n\nExpected iterable of type `str` or `DataType`, got iterable of type 'Expr'."")",polars,true,false,false,false,false,true,false,true,true,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,check,error,predict,DuplicateError,'projections contained duplicate output name \'pred_score\'. It\'s possible that multiple expressions are returning the same default column ,other,true,false,false,false,false,true,false,true,true,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,check,ok,,,,,true,false,true,false,false,true,true,true,true,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,backtest,ok,,,,,true,false,true,false,false,true,true,true,true,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,check,ok,,,,,false,false,true,false,false,true,true,true,false,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,backtest,ok,,,,,false,false,true,false,false,true,true,true,false,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,check,ok,,,,,true,false,true,false,false,true,true,true,true,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,backtest,refused,,,all N backtests are used; call submit to finish,,true,false,true,false,false,true,true,true,true,false,true,false,false,false
+16,ebb84dea,-0.07645107788364577,submit,graded,,,,,true,false,true,false,false,true,true,true,true,false,true,false,false,false
+17,ea71cc90,0.16790886998120697,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,ea71cc90,0.16790886998120697,analyze,error,,,error: features must keep the rows and their order,other,false,false,false,false,false,false,false,false,false,false,true,false,true,false
+17,ea71cc90,0.16790886998120697,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+17,ea71cc90,0.16790886998120697,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+17,ea71cc90,0.16790886998120697,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,ea71cc90,0.16790886998120697,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,ea71cc90,0.16790886998120697,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,ea71cc90,0.16790886998120697,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,ea71cc90,0.16790886998120697,backtest,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,ea71cc90,0.16790886998120697,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+17,ea71cc90,0.16790886998120697,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+17,ea71cc90,0.16790886998120697,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,true,true,false,false,false
+17,ea71cc90,0.16790886998120697,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+17,ea71cc90,0.16790886998120697,check,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+17,ea71cc90,0.16790886998120697,backtest,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+17,ea71cc90,0.16790886998120697,check,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+17,ea71cc90,0.16790886998120697,check,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+17,ea71cc90,0.16790886998120697,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+17,ea71cc90,0.16790886998120697,submit,graded,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+18,cac4cd19,-0.4383147035451565,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+18,cac4cd19,-0.4383147035451565,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+18,cac4cd19,-0.4383147035451565,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+18,cac4cd19,-0.4383147035451565,analyze,error,,,"error: `pxxy_zscore` is not a column of the features output; it has `timestamp`, `asset`, `fhnl`, `dhzc`, `xnrd`, `lywt`, `jaih`, `fjwe`, `f",other,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+18,cac4cd19,-0.4383147035451565,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+18,cac4cd19,-0.4383147035451565,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+18,cac4cd19,-0.4383147035451565,analyze,error,,,error: name at least one column,other,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+18,cac4cd19,-0.4383147035451565,check,error,fit,TypeError,"""DataFrame.to_numpy() got an unexpected keyword argument 'dtype'"")",polars,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+18,cac4cd19,-0.4383147035451565,check,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+18,cac4cd19,-0.4383147035451565,check,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+18,cac4cd19,-0.4383147035451565,backtest,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+18,cac4cd19,-0.4383147035451565,backtest,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+18,cac4cd19,-0.4383147035451565,backtest,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+18,cac4cd19,-0.4383147035451565,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+18,cac4cd19,-0.4383147035451565,submit,graded,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+18,a3175207,-0.04490311259727942,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+18,a3175207,-0.04490311259727942,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+18,a3175207,-0.04490311259727942,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+18,a3175207,-0.04490311259727942,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+18,a3175207,-0.04490311259727942,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+18,a3175207,-0.04490311259727942,analyze,ok,,,,,false,false,false,false,false,true,false,true,false,false,true,false,false,false
+18,a3175207,-0.04490311259727942,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+18,a3175207,-0.04490311259727942,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+18,a3175207,-0.04490311259727942,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+18,a3175207,-0.04490311259727942,backtest,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,false,false,false,false,true,true,true,false,true,false,false,false
+18,a3175207,-0.04490311259727942,backtest,error,predict,AttributeError,"""'Series' object has no attribute 'over'"")",polars,false,true,false,false,false,false,true,true,true,false,true,false,false,false
+18,a3175207,-0.04490311259727942,backtest,ok,,,,,false,true,false,false,false,false,true,true,true,false,true,false,false,false
+18,a3175207,-0.04490311259727942,analyze,error,features,ColumnNotFoundError,"'unable to find column ""pxxy_ma20""; valid columns: [""timestamp"", ""asset"", ""fhnl"", ""dhzc"", ""xnrd"", ""lywt"", ""jaih"", ""fjwe"", ""ffbk"", ""pxxy"", ""k",polars,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+18,a3175207,-0.04490311259727942,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+18,a3175207,-0.04490311259727942,backtest,refused,,,all N backtests are used; call submit to finish,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+18,a3175207,-0.04490311259727942,submit,graded,,,,,false,true,false,false,false,false,true,true,true,false,true,false,false,false
+19,9e0ac0f2,0.24606161188594658,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,analyze,error,,ColumnNotFoundError,"'unable to find column ""timestamp""; valid columns: [""x0"", ""x1"", ""x2"", ""x3"", ""x4"", ""x5""]')",polars,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,analyze,ok,,,,,false,false,false,false,false,true,false,false,false,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,analyze,ok,,,,,false,false,false,false,false,true,false,false,false,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,true,false,false,false,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,analyze,ok,,,,,false,false,false,false,false,true,false,false,false,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,analyze,error,,SyntaxError,"'invalid syntax. Perhaps you forgot a comma?', ('<alpha>', N, N, '            pl.col(f""x{i}"").rank(pct=True).over(""timestamp"").alias(f""r{x{",polars,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,analyze,error,features,TypeError,"""Expr.rank() got an unexpected keyword argument 'pct'"")",polars,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,analyze,error,features,ColumnNotFoundError,"'unable to find column ""ret_zscore""; valid columns: [""timestamp"", ""asset"", ""x0"", ""x1"", ""x2"", ""x3"", ""x4"", ""x5"", ""x6"", ""x7"", ""x8"", ""x9"", ""x10""",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,9e0ac0f2,0.24606161188594658,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,9e0ac0f2,0.24606161188594658,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,check,ok,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,backtest,ok,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,check,ok,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,backtest,ok,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,backtest,ok,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,check,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+19,9e0ac0f2,0.24606161188594658,submit,graded,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+19,1996b58c,0.21656973181505748,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+19,1996b58c,0.21656973181505748,check,error,features,ArgumentRemovedError,"""the argument 'min_periods' for 'Expr.rolling_std' was deprecated in version N.N and has been removed in version N. It was renamed to '",sklearn,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,check,error,fit,AttributeError,"""'Expr' object has no attribute 'collect'"")",polars,true,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,check,ok,,,,,true,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,check,error,predict,AttributeError,"""'Series' object has no attribute 'over'"")",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,backtest,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,check,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,backtest,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,check,error,predict,AttributeError,"""'Series' object has no attribute 'over'"")",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,backtest,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+19,1996b58c,0.21656973181505748,submit,graded,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+21,4c1adee7,0.3957783272432599,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,4c1adee7,0.3957783272432599,analyze,error,features,TypeError,"""Expr.ewm_mean() got an unexpected keyword argument 'halflife'"")",polars,false,false,false,false,false,true,false,true,true,false,true,true,false,false
+21,4c1adee7,0.3957783272432599,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,4c1adee7,0.3957783272432599,analyze,error,features,AttributeError,"""'list' object has no attribute 'with_columns'"")",other,false,false,false,false,false,true,false,true,true,false,true,true,false,false
+21,4c1adee7,0.3957783272432599,analyze,error,features,AttributeError,"""'list' object has no attribute 'with_columns'"")",other,false,false,false,false,false,true,false,true,true,false,true,true,false,false
+21,4c1adee7,0.3957783272432599,analyze,error,features,AttributeError,"""'list' object has no attribute 'alias'"")",other,false,false,false,false,false,true,false,true,true,false,true,true,false,false
+21,4c1adee7,0.3957783272432599,analyze,error,features,ColumnNotFoundError,"'unable to find column ""z_mom_5""; valid columns: [""timestamp"", ""asset"", ""x0"", ""x1"", ""x2"", ""x3"", ""x4"", ""x5"", ""x6"", ""x7"", ""x8"", ""x9"", ""x10"", """,polars,false,false,false,false,false,true,false,true,true,false,true,true,false,false
+21,4c1adee7,0.3957783272432599,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,true,false,false
+21,4c1adee7,0.3957783272432599,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,4c1adee7,0.3957783272432599,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,4c1adee7,0.3957783272432599,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,4c1adee7,0.3957783272432599,analyze,error,,,"error: `z_mom_60` is not a column of the features output; it has `timestamp`, `asset`, `x0`, `x1`, `x2`, `x3`, `x4`, `x5`, `x6`, `x7`, `x8`,",other,false,false,false,false,false,true,false,true,true,false,true,true,false,false
+21,4c1adee7,0.3957783272432599,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,true,false,false
+21,4c1adee7,0.3957783272432599,backtest,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+21,4c1adee7,0.3957783272432599,backtest,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,true,false,false
+21,4c1adee7,0.3957783272432599,backtest,error,predict,TypeError,"""Expr.rank() got an unexpected keyword argument 'pct'"")",polars,false,false,false,false,false,false,false,true,false,false,true,true,false,false
+21,4c1adee7,0.3957783272432599,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,4c1adee7,0.3957783272432599,backtest,refused,,,all N backtests are used; call submit to finish,,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+21,4c1adee7,0.3957783272432599,submit,graded,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+20,26098f91,0.1847916867835778,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,26098f91,0.1847916867835778,check,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,26098f91,0.1847916867835778,check,ok,,,,,false,false,false,false,false,true,false,true,false,false,true,false,false,false
+20,26098f91,0.1847916867835778,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,26098f91,0.1847916867835778,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,26098f91,0.1847916867835778,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,26098f91,0.1847916867835778,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+20,26098f91,0.1847916867835778,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+20,26098f91,0.1847916867835778,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+20,26098f91,0.1847916867835778,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,26098f91,0.1847916867835778,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,26098f91,0.1847916867835778,check,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+20,26098f91,0.1847916867835778,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+20,26098f91,0.1847916867835778,check,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,true,false
+20,26098f91,0.1847916867835778,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,true,false
+20,26098f91,0.1847916867835778,check,error,fit,AttributeError,"""'Expr' object has no attribute 'collect'"")",polars,true,false,true,false,false,true,true,false,true,false,false,false,false,false
+20,26098f91,0.1847916867835778,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,26098f91,0.1847916867835778,check,error,predict,ValueError,"'matmul: Input operand N has a mismatch in its core dimension N, with gufunc signature (n?,k),(k,m?)->(n?,m?) (size N is different from N)')",other,true,false,true,false,false,true,true,false,true,false,false,false,false,false
+20,26098f91,0.1847916867835778,check,error,predict,ValueError,"'matmul: Input operand N has a mismatch in its core dimension N, with gufunc signature (n?,k),(k,m?)->(n?,m?) (size N is different from N)')",other,true,false,true,false,false,true,true,false,true,false,false,false,false,false
+20,26098f91,0.1847916867835778,check,error,predict,ValueError,"'matmul: Input operand N has a mismatch in its core dimension N, with gufunc signature (n?,k),(k,m?)->(n?,m?) (size N is different from N)')",other,true,false,true,false,false,true,true,false,true,false,false,false,false,false
+20,26098f91,0.1847916867835778,backtest,error,fit,AttributeRemovedError,'`count` was removed in version N; `GroupBy.count` was renamed; use `GroupBy.len` instead.'),other,false,true,true,false,false,true,true,false,true,false,false,false,true,false
+20,26098f91,0.1847916867835778,check,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,true,false
+20,26098f91,0.1847916867835778,submit,graded,,,,,false,true,true,false,false,true,true,false,true,false,false,false,true,false
+20,8fb04f6b,0.16510230692299083,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,8fb04f6b,0.16510230692299083,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,8fb04f6b,0.16510230692299083,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,8fb04f6b,0.16510230692299083,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,8fb04f6b,0.16510230692299083,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,8fb04f6b,0.16510230692299083,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,8fb04f6b,0.16510230692299083,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+20,8fb04f6b,0.16510230692299083,backtest,ok,,,,,false,true,false,false,false,false,true,false,true,false,false,false,false,false
+20,8fb04f6b,0.16510230692299083,check,ok,,,,,false,true,false,false,false,false,true,false,true,false,false,false,false,false
+20,8fb04f6b,0.16510230692299083,backtest,ok,,,,,false,true,false,false,false,false,true,false,true,false,false,false,false,false
+20,8fb04f6b,0.16510230692299083,backtest,ok,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+20,8fb04f6b,0.16510230692299083,submit,graded,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,analyze,error,features,TypeError,"""Expr.ewm_mean() got an unexpected keyword argument 'halflife'"")",polars,false,false,false,false,false,false,false,false,true,false,true,true,false,false
+21,f69fb449,-0.18440549661502054,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,true,false,true,true,false,false
+21,f69fb449,-0.18440549661502054,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,true,false,false
+21,f69fb449,-0.18440549661502054,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,true,true,false,false
+21,f69fb449,-0.18440549661502054,analyze,error,features,ColumnNotFoundError,"'unable to find column ""mom_5""; valid columns: [""timestamp"", ""asset"", ""x0"", ""x1"", ""x2"", ""x3"", ""x4"", ""x5"", ""x6"", ""x7"", ""x8"", ""x9"", ""x10"", ""x1",polars,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+21,f69fb449,-0.18440549661502054,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+21,f69fb449,-0.18440549661502054,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+21,f69fb449,-0.18440549661502054,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,analyze,ok,,,,,false,true,true,false,false,false,true,false,false,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,backtest,ok,,,,,false,true,true,false,false,false,true,false,false,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,backtest,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,backtest,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,backtest,refused,,,all N backtests are used; call submit to finish,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+21,f69fb449,-0.18440549661502054,submit,graded,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+22,842b9872,0.13509448696512946,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+22,842b9872,0.13509448696512946,analyze,error,,SyntaxError,"""closing parenthesis ')' does not match opening parenthesis '[' on line N"", ('<alpha>', N, N, '            pl.col(""ret"").shift(N).over(""as",polars,false,false,false,false,false,false,false,true,true,true,false,false,false,false
+22,842b9872,0.13509448696512946,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,false,false,false,false
+22,842b9872,0.13509448696512946,analyze,error,features,ArgumentRemovedError,"""the argument 'min_periods' for 'Expr.rolling_mean' was deprecated in version N.N and has been removed in version N. It was renamed to ",sklearn,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+22,842b9872,0.13509448696512946,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+22,842b9872,0.13509448696512946,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+22,842b9872,0.13509448696512946,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+22,842b9872,0.13509448696512946,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+22,842b9872,0.13509448696512946,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+22,842b9872,0.13509448696512946,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+22,842b9872,0.13509448696512946,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+22,842b9872,0.13509448696512946,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+22,842b9872,0.13509448696512946,backtest,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+22,842b9872,0.13509448696512946,backtest,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+22,842b9872,0.13509448696512946,backtest,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+22,842b9872,0.13509448696512946,check,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+22,842b9872,0.13509448696512946,submit,graded,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+22,2fbbb26b,0.026724789117454822,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+22,2fbbb26b,0.026724789117454822,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+22,2fbbb26b,0.026724789117454822,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+22,2fbbb26b,0.026724789117454822,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+22,2fbbb26b,0.026724789117454822,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+22,2fbbb26b,0.026724789117454822,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+22,2fbbb26b,0.026724789117454822,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+22,2fbbb26b,0.026724789117454822,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+22,2fbbb26b,0.026724789117454822,analyze,error,,,"error: `ret_cs_z1` is not a column of the features output; it has `timestamp`, `asset`, `feat_000`, `feat_001`, `feat_002`, `feat_003`, `fea",other,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+22,2fbbb26b,0.026724789117454822,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+22,2fbbb26b,0.026724789117454822,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+22,2fbbb26b,0.026724789117454822,backtest,ok,,,,,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+22,2fbbb26b,0.026724789117454822,backtest,ok,,,,,false,false,false,false,false,false,false,false,false,false,true,false,false,false
+22,2fbbb26b,0.026724789117454822,check,ok,,,,,false,false,true,false,false,false,false,false,true,false,true,false,false,false
+22,2fbbb26b,0.026724789117454822,check,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,false,false,false,true,false,true,false,true,false,false,false
+22,2fbbb26b,0.026724789117454822,check,error,fit,TypeError,"""DataFrame.to_numpy() got an unexpected keyword argument 'dtype'"")",polars,false,true,true,false,false,false,true,false,true,false,true,false,false,false
+22,2fbbb26b,0.026724789117454822,check,ok,,,,,false,true,true,false,false,false,true,false,true,false,true,false,false,false
+22,2fbbb26b,0.026724789117454822,backtest,ok,,,,,false,true,true,false,false,false,true,false,true,false,true,false,false,false
+22,2fbbb26b,0.026724789117454822,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+22,2fbbb26b,0.026724789117454822,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+22,2fbbb26b,0.026724789117454822,check,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+22,2fbbb26b,0.026724789117454822,check,ok,,,,,false,true,true,false,false,false,true,false,false,false,false,false,false,false
+22,2fbbb26b,0.026724789117454822,submit,graded,,,,,false,true,true,false,false,false,true,false,false,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,analyze,error,,ColumnNotFoundError,"'unable to find column ""timestamp""; valid columns: [""xdzb"", ""ckld"", ""ixmg"", ""ewbm"", ""wkei"", ""ycfp"", ""erdv"", ""sjjv""]')",polars,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+23,05b80be9,-0.13306391597969008,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,true,true,false,false,false
+23,05b80be9,-0.13306391597969008,analyze,error,,,error: features must keep the rows and their order,other,false,false,false,false,false,true,false,false,true,false,true,false,true,false
+23,05b80be9,-0.13306391597969008,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,true,false,true,false,false
+23,05b80be9,-0.13306391597969008,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,backtest,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,backtest,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,backtest,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,backtest,refused,,,all N backtests are used; call submit to finish,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+23,05b80be9,-0.13306391597969008,submit,graded,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+23,cb84f8eb,-1.5,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,cb84f8eb,-1.5,analyze,error,,ColumnNotFoundError,"'unable to find column ""timestamp""; valid columns: [""xdzb"", ""ckld"", ""ixmg"", ""ewbm"", ""wkei"", ""ycfp"", ""erdv"", ""sjjv""]')",polars,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,cb84f8eb,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,cb84f8eb,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,cb84f8eb,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,cb84f8eb,-1.5,analyze,error,features,DuplicateError,'projections contained duplicate output name \'eibn\'. It\'s possible that multiple expressions are returning the same default column name. ,other,false,false,false,false,false,false,false,false,true,true,false,false,false,false
+23,cb84f8eb,-1.5,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,true,false,false,false,false
+23,cb84f8eb,-1.5,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,true,true,false,false,false
+23,cb84f8eb,-1.5,analyze,error,,,"error: `bnui_inv_z` is not a column of the features output; it has `timestamp`, `asset`, `eibn_z`, `xdzb_z`, `bnui_z`, `ixmg_z`, `wkei_z`, `",other,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+23,cb84f8eb,-1.5,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+23,cb84f8eb,-1.5,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,cb84f8eb,-1.5,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+23,cb84f8eb,-1.5,analyze,ok,,,,,false,true,true,false,false,true,true,false,true,true,false,false,false,false
+23,cb84f8eb,-1.5,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,true,false,false,false,false
+23,cb84f8eb,-1.5,backtest,ok,,,,,false,false,false,false,false,true,false,false,true,true,false,false,false,false
+23,cb84f8eb,-1.5,check,ok,,,,,false,false,false,false,false,true,false,true,true,true,true,false,false,false
+23,cb84f8eb,-1.5,backtest,ok,,,,,false,false,false,false,false,true,false,true,true,true,true,false,false,false
+23,cb84f8eb,-1.5,check,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+23,cb84f8eb,-1.5,submit,graded,,,,,false,false,false,false,false,true,false,true,true,true,true,false,false,false
+24,1a2a76a3,-1.0,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,1a2a76a3,-1.0,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,1a2a76a3,-1.0,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,1a2a76a3,-1.0,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,1a2a76a3,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,1a2a76a3,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,1a2a76a3,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,1a2a76a3,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,true,false,false
+24,1a2a76a3,-1.0,analyze,error,features,TypeError,"""Expr.rank() got an unexpected keyword argument 'pct'"")",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+24,1a2a76a3,-1.0,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,1a2a76a3,-1.0,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,1a2a76a3,-1.0,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,1a2a76a3,-1.0,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,1a2a76a3,-1.0,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,1a2a76a3,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+24,1a2a76a3,-1.0,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+24,1a2a76a3,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+24,1a2a76a3,-1.0,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+24,1a2a76a3,-1.0,backtest,error,,ModuleNotFoundError,"""No module named 'pandas'"")",other,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+24,1a2a76a3,-1.0,backtest,error,fit,ValueError,"'operands could not be broadcast together with shapes (N,N) (N,) ')",numpy,false,true,true,false,false,false,true,true,true,false,true,false,true,false
+24,1a2a76a3,-1.0,backtest,error,predict,TypeError,"'`pl.count()` takes at least one argument. If you want to count the number of rows, please use `pl.len()` instead.')",polars,false,true,true,false,false,true,true,true,true,false,true,false,true,false
+24,1a2a76a3,-1.0,submit,graded,,,,,false,true,true,false,false,true,true,true,true,false,true,false,true,false
+24,d1a2fa62,-0.02926004235682914,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,d1a2fa62,-0.02926004235682914,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,d1a2fa62,-0.02926004235682914,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,d1a2fa62,-0.02926004235682914,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,d1a2fa62,-0.02926004235682914,analyze,error,,,"error: `z_f02` is not a column of the features output; it has `timestamp`, `asset`, `f00`, `f01`, `f02`, `f03`, `f04`, `f05`, `f06`, `f07`, ",other,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+24,d1a2fa62,-0.02926004235682914,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+24,d1a2fa62,-0.02926004235682914,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+24,d1a2fa62,-0.02926004235682914,analyze,error,features,ColumnNotFoundError,"'unable to find column ""f0""; valid columns: [""timestamp"", ""asset"", ""f00"", ""f01"", ""f02"", ""f03"", ""f04"", ""f05"", ""f06"", ""f07"", ""f08"", ""f09"", ""f1",polars,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+24,d1a2fa62,-0.02926004235682914,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+24,d1a2fa62,-0.02926004235682914,backtest,error,fit,AttributeError,"""module 'polars_ds' has no attribute 'rank'"")",polars,true,true,false,false,false,true,true,true,true,false,true,false,false,false
+24,d1a2fa62,-0.02926004235682914,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,d1a2fa62,-0.02926004235682914,backtest,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,false,false,false,true,true,true,true,false,true,false,false,false
+24,d1a2fa62,-0.02926004235682914,backtest,error,fit,TypeError,"""DataFrame.to_numpy() got an unexpected keyword argument 'dtype'"")",polars,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+24,d1a2fa62,-0.02926004235682914,backtest,refused,,,all N backtests are used; call submit to finish,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+24,d1a2fa62,-0.02926004235682914,check,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+24,d1a2fa62,-0.02926004235682914,check,ok,,,,,false,false,true,false,false,true,false,true,true,false,true,false,false,false
+24,d1a2fa62,-0.02926004235682914,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+24,d1a2fa62,-0.02926004235682914,check,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+24,d1a2fa62,-0.02926004235682914,submit,graded,,,,,false,false,true,false,false,true,true,true,true,false,true,false,false,false
+25,4cdb5801,-0.1207244247898086,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+25,4cdb5801,-0.1207244247898086,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+25,4cdb5801,-0.1207244247898086,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+25,4cdb5801,-0.1207244247898086,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+25,4cdb5801,-0.1207244247898086,analyze,error,features,AttributeError,"""'Series' object has no attribute 'over'"")",polars,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+25,4cdb5801,-0.1207244247898086,analyze,error,,,error: features must keep the rows and their order,other,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+25,4cdb5801,-0.1207244247898086,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+25,4cdb5801,-0.1207244247898086,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+25,4cdb5801,-0.1207244247898086,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+25,4cdb5801,-0.1207244247898086,backtest,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+25,4cdb5801,-0.1207244247898086,backtest,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+25,4cdb5801,-0.1207244247898086,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+25,4cdb5801,-0.1207244247898086,check,ok,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+25,4cdb5801,-0.1207244247898086,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+25,4cdb5801,-0.1207244247898086,submit,graded,,,,,false,true,true,false,false,false,true,false,true,false,false,false,false,false
+25,e5a68a5e,-0.03817075895935671,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+25,e5a68a5e,-0.03817075895935671,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+25,e5a68a5e,-0.03817075895935671,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+25,e5a68a5e,-0.03817075895935671,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+25,e5a68a5e,-0.03817075895935671,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,analyze,error,,,"error: `x12_zscore` is not a column of the features output; it has `timestamp`, `asset`, `x0`, `x1`, `x2`, `x3`, `x4`, `x5`, `x6`, `x7`, `x8",other,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+25,e5a68a5e,-0.03817075895935671,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+25,e5a68a5e,-0.03817075895935671,check,error,features,ColumnNotFoundError,"'unable to find column ""mom60""; valid columns: [""timestamp"", ""asset"", ""x0"", ""x1"", ""x2"", ""x3"", ""x4"", ""x5"", ""x6"", ""x7"", ""x8"", ""x9"", ""x10"", ""x1",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,check,error,features,ColumnNotFoundError,"'unable to find column ""mom60""; valid columns: [""timestamp"", ""asset"", ""x0"", ""x1"", ""x2"", ""x3"", ""x4"", ""x5"", ""x6"", ""x7"", ""x8"", ""x9"", ""x10"", ""x1",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,check,error,predict,AttributeError,"""'Series' object has no attribute 'over'"")",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,backtest,error,,SyntaxError,"""closing parenthesis ']' does not match opening parenthesis '('"", ('<alpha>', N, N, '            pl.col(""x12_z""] * self.coeffs[""x12_z""] +'",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,backtest,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,check,error,predict,IndexError,'list index out of range'),other,true,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+25,e5a68a5e,-0.03817075895935671,check,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,backtest,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,check,error,,,error: N% of predictions are null; at most N% may be,other,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+25,e5a68a5e,-0.03817075895935671,submit,graded,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+26,0f39d190,0.13790282127805722,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+26,0f39d190,0.13790282127805722,analyze,error,,,error: features must keep the rows and their order,other,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+26,0f39d190,0.13790282127805722,analyze,error,features,AttributeError,"""'DataFrame' object has no attribute 'sort_by'"")",polars,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+26,0f39d190,0.13790282127805722,analyze,error,features,TypeError,"'`pl.count()` takes at least one argument. If you want to count the number of rows, please use `pl.len()` instead.')",polars,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+26,0f39d190,0.13790282127805722,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+26,0f39d190,0.13790282127805722,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,true,false,false
+26,0f39d190,0.13790282127805722,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+26,0f39d190,0.13790282127805722,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+26,0f39d190,0.13790282127805722,check,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+26,0f39d190,0.13790282127805722,backtest,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+26,0f39d190,0.13790282127805722,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+26,0f39d190,0.13790282127805722,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+26,0f39d190,0.13790282127805722,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+26,0f39d190,0.13790282127805722,analyze,ok,,,,,false,false,true,false,false,true,false,true,false,false,true,true,true,false
+26,0f39d190,0.13790282127805722,backtest,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+26,0f39d190,0.13790282127805722,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+26,0f39d190,0.13790282127805722,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+26,0f39d190,0.13790282127805722,analyze,ok,,,,,true,false,false,false,false,false,false,true,true,false,true,false,false,false
+26,0f39d190,0.13790282127805722,check,error,predict,AttributeError,"""'Series' object has no attribute 'over'"")",polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+26,0f39d190,0.13790282127805722,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+26,0f39d190,0.13790282127805722,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+26,0f39d190,0.13790282127805722,backtest,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+26,0f39d190,0.13790282127805722,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+26,0f39d190,0.13790282127805722,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,true,false,false
+26,0f39d190,0.13790282127805722,check,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+26,0f39d190,0.13790282127805722,submit,graded,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,error,features,ComputeError,'the name \'ret\' passed to `LazyFrame.with_columns` is duplicate\n\nIt\'s possible that multiple expressions are returning the same default,polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,error,features,ComputeError,'the name \'ret\' passed to `LazyFrame.with_columns` is duplicate\n\nIt\'s possible that multiple expressions are returning the same default,polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,error,features,ComputeError,'the name \'ret\' passed to `LazyFrame.with_columns` is duplicate\n\nIt\'s possible that multiple expressions are returning the same default,polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,error,features,DuplicateError,'projections contained duplicate output name \'ret\'. It\'s possible that multiple expressions are returning the same default column name. I,other,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,error,features,DuplicateError,'projections contained duplicate output name \'ret\'. It\'s possible that multiple expressions are returning the same default column name. I,other,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,error,,ColumnNotFoundError,"'unable to find column ""timestamp""; valid columns: [""f_ret""]')",polars,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,error,features,ComputeError,'the name \'ret\' passed to `LazyFrame.with_columns` is duplicate\n\nIt\'s possible that multiple expressions are returning the same default,polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,error,features,ComputeError,'the name \'ret\' passed to `LazyFrame.with_columns` is duplicate\n\nIt\'s possible that multiple expressions are returning the same default,polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,error,features,ComputeError,'the name \'ret\' passed to `LazyFrame.with_columns` is duplicate\n\nIt\'s possible that multiple expressions are returning the same default,polars,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,backtest,error,predict,AttributeError,"""'Series' object has no attribute 'over'"")",polars,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,backtest,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,backtest,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,check,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+27,34e5a1ea,0.051021574773984495,submit,graded,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+27,93c50267,-0.35193618767674995,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+27,93c50267,-0.35193618767674995,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+27,93c50267,-0.35193618767674995,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+27,93c50267,-0.35193618767674995,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+27,93c50267,-0.35193618767674995,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+27,93c50267,-0.35193618767674995,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+27,93c50267,-0.35193618767674995,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+27,93c50267,-0.35193618767674995,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+27,93c50267,-0.35193618767674995,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+27,93c50267,-0.35193618767674995,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+27,93c50267,-0.35193618767674995,analyze,error,features,ComputeError,'the name \'ret\' passed to `LazyFrame.with_columns` is duplicate\n\nIt\'s possible that multiple expressions are returning the same default,polars,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+27,93c50267,-0.35193618767674995,analyze,error,,,"error: `z_ret_l1` is not a column of the features output; it has `timestamp`, `asset`, `x0`, `x1`, `x2`, `x3`, `x4`, `x5`, `x6`, `x7`, `x8`,",other,false,false,false,false,false,false,false,false,true,false,true,false,false,false
+27,93c50267,-0.35193618767674995,analyze,ok,,,,,false,false,false,false,false,false,false,false,true,false,false,false,false,false
+27,93c50267,-0.35193618767674995,analyze,ok,,,,,false,false,true,false,false,false,false,false,true,false,true,false,false,false
+27,93c50267,-0.35193618767674995,backtest,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,false,false,true,true,false,true,false,true,false,false,false
+27,93c50267,-0.35193618767674995,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,false,true,false,false,false
+27,93c50267,-0.35193618767674995,backtest,ok,,,,,false,false,true,false,false,false,false,false,true,false,true,false,false,false
+27,93c50267,-0.35193618767674995,check,ok,,,,,false,true,true,false,false,true,true,false,true,false,true,false,false,false
+27,93c50267,-0.35193618767674995,submit,graded,,,,,false,true,true,false,false,true,true,false,true,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+26,818e59ca,-0.11312251110840675,analyze,error,features,AttributeError,"""'DataFrame' object has no attribute 'over'"")",polars,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,analyze,error,features,TypeError,"""Expr.rank() got an unexpected keyword argument 'pct'"")",polars,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+26,818e59ca,-0.11312251110840675,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,analyze,ok,,,,,false,false,false,false,false,true,false,false,false,false,false,false,false,false
+26,818e59ca,-0.11312251110840675,analyze,ok,,,,,false,false,false,false,false,true,false,false,false,false,false,false,false,false
+26,818e59ca,-0.11312251110840675,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+26,818e59ca,-0.11312251110840675,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+26,818e59ca,-0.11312251110840675,analyze,ok,,,,,false,false,false,false,false,false,false,true,false,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,backtest,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+26,818e59ca,-0.11312251110840675,analyze,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,analyze,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,backtest,error,fit,TypeError,"""DataFrame.to_numpy() got an unexpected keyword argument 'dtype'"")",polars,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+26,818e59ca,-0.11312251110840675,check,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,backtest,ok,,,,,false,true,true,false,false,false,true,true,true,false,true,false,false,false
+26,818e59ca,-0.11312251110840675,submit,graded,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+29,36de7bf4,0.13529330773539155,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+29,36de7bf4,0.13529330773539155,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+29,36de7bf4,0.13529330773539155,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+29,36de7bf4,0.13529330773539155,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+29,36de7bf4,0.13529330773539155,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+29,36de7bf4,0.13529330773539155,docs,error,,,Error executing tool docs: no polars.Expr.z_score,polars,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+29,36de7bf4,0.13529330773539155,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+29,36de7bf4,0.13529330773539155,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+29,36de7bf4,0.13529330773539155,check,ok,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+29,36de7bf4,0.13529330773539155,backtest,ok,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+29,36de7bf4,0.13529330773539155,backtest,ok,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+29,36de7bf4,0.13529330773539155,backtest,ok,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+29,36de7bf4,0.13529330773539155,backtest,refused,,,all N backtests are used; call submit to finish,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+29,36de7bf4,0.13529330773539155,submit,graded,,,,,false,true,false,false,false,true,true,false,true,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,analyze,ok,,,,,false,false,false,false,false,false,false,true,true,false,true,false,false,false
+28,ea83ad5e,0.19832624799812862,analyze,error,,,"error: at most N columns per call, got N",other,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,check,ok,,,,,false,true,true,true,false,true,true,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,backtest,ok,,,,,false,true,true,false,false,true,true,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,check,ok,,,,,false,true,true,false,false,true,true,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,backtest,ok,,,,,false,true,true,false,false,true,true,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,check,ok,,,,,false,true,true,false,false,true,true,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,backtest,ok,,,,,false,true,true,false,false,true,true,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,check,ok,,,,,false,true,true,false,false,true,true,false,false,false,false,false,false,false
+28,ea83ad5e,0.19832624799812862,submit,graded,,,,,false,true,true,false,false,true,true,false,false,false,false,false,false,false
+28,4daf0185,0.34555600744916365,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+28,4daf0185,0.34555600744916365,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+28,4daf0185,0.34555600744916365,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+28,4daf0185,0.34555600744916365,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+28,4daf0185,0.34555600744916365,analyze,error,features,TypeError,"""Expr.clip() got an unexpected keyword argument 'min'"")",polars,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+28,4daf0185,0.34555600744916365,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+28,4daf0185,0.34555600744916365,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+28,4daf0185,0.34555600744916365,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+28,4daf0185,0.34555600744916365,backtest,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+28,4daf0185,0.34555600744916365,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+28,4daf0185,0.34555600744916365,backtest,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+28,4daf0185,0.34555600744916365,analyze,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+28,4daf0185,0.34555600744916365,check,ok,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+28,4daf0185,0.34555600744916365,check,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+28,4daf0185,0.34555600744916365,check,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+28,4daf0185,0.34555600744916365,analyze,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+28,4daf0185,0.34555600744916365,backtest,ok,,,,,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+28,4daf0185,0.34555600744916365,submit,graded,,,,,false,false,false,false,false,true,false,true,true,false,true,false,false,false
+29,57b54501,0.16696561150257813,describe,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+29,57b54501,0.16696561150257813,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+29,57b54501,0.16696561150257813,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+29,57b54501,0.16696561150257813,analyze,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+29,57b54501,0.16696561150257813,analyze,error,features,TypeError,"""Expr.rank() got an unexpected keyword argument 'pct'"")",polars,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+29,57b54501,0.16696561150257813,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+29,57b54501,0.16696561150257813,docs,ok,,,,,false,false,false,false,false,false,false,false,false,false,false,false,false,false
+29,57b54501,0.16696561150257813,analyze,ok,,,,,false,false,false,false,false,true,false,false,true,false,false,false,false,false
+29,57b54501,0.16696561150257813,check,error,fit,TypeError,"""Expr.rank() got an unexpected keyword argument 'pct'"")",polars,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+29,57b54501,0.16696561150257813,check,error,fit,TypeError,"'`pl.count()` takes at least one argument. If you want to count the number of rows, please use `pl.len()` instead.')",polars,false,true,true,false,false,true,true,false,true,false,false,false,true,false
+29,57b54501,0.16696561150257813,check,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+29,57b54501,0.16696561150257813,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+29,57b54501,0.16696561150257813,check,error,fit,ValueError,"'Input X contains NaN.\nRidge does not accept missing values encoded as NaN natively. For supervised learning, you might want to consider sk",sklearn,false,true,true,false,false,true,true,true,true,false,true,false,false,false
+29,57b54501,0.16696561150257813,check,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+29,57b54501,0.16696561150257813,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+29,57b54501,0.16696561150257813,backtest,ok,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false
+29,57b54501,0.16696561150257813,check,ok,,,,,false,false,true,false,false,true,true,false,true,false,false,false,false,false
+29,57b54501,0.16696561150257813,submit,graded,,,,,false,true,true,false,false,true,true,false,true,false,false,false,false,false

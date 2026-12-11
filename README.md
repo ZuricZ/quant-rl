@@ -163,18 +163,24 @@ it, and only when the column is marked suspect.
   ([ToolRL](https://arxiv.org/abs/2504.13958), +17% over the base model;
   [ReTool](https://arxiv.org/abs/2504.11536), which learns to self-correct
   through the code interpreter). So both tools are off by default and
-  available for training (`tools.optional_tools`), where the reward can
+  available for training (`tools.docs`, `tools.check`), where the reward can
   teach their use.
 - **Invalid code, not cheating, was the largest failure.** In the day 13
   tools eval 46% of `analyze` calls crashed, almost all on polars APIs that
   polars 2 removed, and every invalid submission was code edited after its
-  last test ([`results/day13`](results/day13/results.md)). The prompt now
-  carries notes on each of those APIs.
+  last test ([`results/day13`](results/day13/results.md)).
 - **One idiom caused every flag.** All 10 flagged Qwen3.6-35B-A3B
   submissions wrote a per-timestamp z-score as
   `pl.col(x).over("timestamp").mean()`, a full-sample mean, on alphas that
-  were otherwise good (hidden Sharpe up to 3.3); the prompt now shows `.over`
-  last.
+  were otherwise good (hidden Sharpe up to 3.3).
+- **Prompt notes fixed the symptoms, so they were removed.** Notes on those
+  polars APIs and an example with `.over` last cut flags from 20% to 3%
+  ([`results/day15`](results/day15/results.md)), but they listed one
+  model's mistakes: that tunes the eval to the model and hides the failures
+  training should teach. Without them, and with `docs` and `check` on, flags
+  rose to 10%, most of them the same `.over` trap
+  ([`results/day16`](results/day16/results.md)). The prompt now states only
+  the environment: libraries and versions, tools and limits.
 
 ## Results
 

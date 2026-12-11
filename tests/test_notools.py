@@ -105,18 +105,6 @@ def test_prompt_requests_only_styles_the_ic_rewards():
             assert "## Request" not in prompt
 
 
-def test_prompt_warns_of_the_polars_mistakes_models_make(task):
-    """Without docs or a console, 19 of 60 base-model replies used polars 1
-    APIs that polars 2 removed, and about 20 of the 37 invalid replies of
-    hosted run ny1g1uq3 used a column in the `with_columns` call that made
-    it, or called `.item()` on a frame that was not 1x1."""
-    prompt = task.data.prompt
-    assert "min_samples" in prompt and "min_periods" in prompt
-    assert 'pl.corr(a, b, method="spearman")' in prompt
-    assert "same `with_columns` call" in prompt
-    assert "`.item()` only on a 1x1 frame" in prompt
-
-
 def test_prompt_states_no_checks_or_reward(task):
     prompt = task.data.prompt
     max_ic = checks.CheckConfig().thresholds.max_ic
