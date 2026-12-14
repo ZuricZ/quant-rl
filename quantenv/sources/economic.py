@@ -5,16 +5,16 @@ Four mechanisms move prices (spec, "The market"): news priced slowly
 reverses (`reversal`) and factors whose expected returns persist
 (`factor_momentum`). Two per-asset conditions, fixed over the panel, set
 how strongly they act: attention (a level that speeds news pricing and
-scales flows) and crowding (an asset that is crowded prices news twice as
-fast and has flows 1.5 times as large). Each market switches some of the
-mechanisms on, draws how strongly each predicts (its state IC), and solves
-the mechanism's strength from that IC with the closed forms of
-`economic_ic` (spec, "Closed forms").
+scales flows' variance) and crowding (an asset that is crowded prices news
+twice as fast and has flows of 1.5 times the variance).
 
 The agent sees the mechanisms through named columns drawn from `CATALOGUE`,
 noisy proxies of the hidden states, so what it can reach is the column IC,
-the state IC attenuated by the proxies' reliabilities (spec, "Two kinds of
-IC").
+the state IC attenuated by the proxies (spec, "Two kinds of IC"). Every
+target is a column IC: each market switches some of the mechanisms on,
+draws the column IC of each, infers the state IC that gives it, and solves
+the mechanism's strength from that with the closed forms of `economic_ic`
+(spec, "Closed forms").
 
 Units: each asset's standardised idiosyncratic return z has variance 1. The
 state and column ICs of news, value and reversal are against z; those of
@@ -169,7 +169,7 @@ class Config:
         value_half_life: Range of the value gap's half-life.
         reversal_half_life: Range of the flow pressure's half-life.
         factor_half_life: Range of the factor drifts' half-life.
-        state_ic: Range each active mechanism's state IC is drawn from.
+        column_ic: Range each active mechanism's column IC is drawn from.
         active: Inclusive range of the number of active mechanisms.
         wrong_sign_prob: Chance that an active mechanism works the wrong
             way round (overreaction, momentum-like flow, reversing factors).
@@ -216,7 +216,7 @@ class Config:
     value_half_life: tuple[float, float] = (120, 750)
     reversal_half_life: tuple[float, float] = (1, 5)
     factor_half_life: tuple[float, float] = (60, 250)
-    state_ic: tuple[float, float] = (0.006, 0.015)
+    column_ic: tuple[float, float] = (0.006, 0.015)
     active: tuple[int, int] = (2, 4)
     wrong_sign_prob: float = 0.15
     news_share: float = 0.4
@@ -285,9 +285,11 @@ class MechanismTruth:
         strength: The under-reaction u of a gap (negative when the sign
             is), the mean over assets of the flow pressure's shock variance
             sigma_xi^2, or each factor drift's shock variance.
-        state_ic: IC of its hidden state's predictable part (magnitude).
-        column_ic: IC its proxies reach: its columns, -ret for reversal,
-            trailing factor returns for factor momentum (magnitude).
+        state_ic: IC of its hidden state's predictable part, implied by
+            `column_ic` (magnitude).
+        column_ic: IC its proxies reach, as drawn: its columns, -ret for
+            reversal, trailing factor returns for factor momentum
+            (magnitude).
         columns: Its catalogue columns in this market, in catalogue order.
         reliabilities: The reliability of each of `columns`.
         life: How its strength changes over time; None until drawn.
@@ -373,7 +375,7 @@ def news_kappa(kappa: float, cell: Cell, levels: tuple[float, ...]) -> float:
 
 
 def pressure_scale(cell: Cell, levels: tuple[float, ...]) -> float:
-    """The flow pressure's shock size of a cell's assets, relative to an
+    """The flow pressure's shock variance of a cell's assets, relative to an
     uncrowded asset's at attention multiplier 1.
 
     Args:
@@ -433,14 +435,13 @@ def _used_shares(truth: Truth, config: Config) -> dict[Cell, dict[str, float]]:
     with its own rate and share, and no attention. An inactive gap has
     u = 0: its shocks are priced at once and still take their share.
     Reversal: Var dq = 2 sigma_xi_i^2 / (1 + phi), with sigma_xi_i^2 the
-    mean shock variance times the cell's `pressure_scale` squared over its
-    mean square.
+    mean shock variance times the cell's `pressure_scale` over its mean.
     """
     levels = config.attention_levels
     weights = cells(truth.attention, truth.crowded)
     news, value, reversal = (truth.mechanisms[k] for k in MECHANISMS[:3])
     phi = 1.0 - reversal.rate
-    mean_square = sum(w * pressure_scale(c, levels) ** 2 for c, w in weights.items())
+    mean_scale = sum(w * pressure_scale(c, levels) for c, w in weights.items())
 
     def gap(kappa: float, u: float, share: float) -> float:
         return (
@@ -450,7 +451,7 @@ def _used_shares(truth: Truth, config: Config) -> dict[Cell, dict[str, float]]:
 
     out = {}
     for cell in weights:
-        shock_var = reversal.strength * pressure_scale(cell, levels) ** 2 / mean_square
+        shock_var = reversal.strength * pressure_scale(cell, levels) / mean_scale
         out[cell] = {
             "news": gap(
                 news_kappa(news.rate, cell, levels), news.strength, config.news_share
@@ -518,6 +519,34 @@ def factor_proxy_corr(psi: float, drift_var: float, eps_var: float) -> float:
     return cov / math.sqrt(var_m * v)
 
 
+def _factor_state_ic2(column_ic: float, psi: float, factor_share: float) -> float:
+    """The squared state IC x of factor momentum whose proxy reaches
+    `column_ic`, inverting `factor_proxy_corr`.
+
+    With every factor's drift and noise variances equal up to one scale
+    each, V = x / B and eps_var = (factor_share - x) / B, B the sum of the
+    loading variances, which cancels. With A = sum_{j<W} psi^(j+1) and
+    L = W + 2 sum_{k=1}^{W-1} (W - k) psi^k, corr^2 = x A^2 / (W
+    (factor_share - x) + x L), so column_ic^2 = x corr^2 is the quadratic
+    A^2 x^2 - c^2 (L - W) x - c^2 W factor_share = 0, c = column_ic, whose
+    positive root this returns.
+
+    Args:
+        column_ic: The proxy's IC.
+        psi: Persistence of the drifts, in [0, 1).
+        factor_share: Variance share of factors in the total return.
+
+    Returns:
+        x, the drifts' share of the total return variance.
+    """
+    w = FACTOR_WINDOW
+    a = sum(psi ** (j + 1) for j in range(w))
+    excess = 2 * sum((w - k) * psi**k for k in range(1, w))
+    c2 = column_ic**2
+    root = math.sqrt((c2 * excess) ** 2 + 4 * a**2 * c2 * w * factor_share)
+    return (c2 * excess + root) / (2 * a**2)
+
+
 def _draw_names(rng: np.random.Generator, config: Config) -> tuple[str, ...]:
     """Draws a market's columns: `n_proxies` of news's and of value's,
     every attention and crowding column, and `n_clutter` clutter columns.
@@ -548,10 +577,10 @@ def _draw(u: float, bounds: tuple[float, float]) -> float:
 
 def ground_truth(seed: int, config: Config) -> Truth:
     """Draws a market's mechanisms, universe and columns from the metadata
-    stream, and solves each active mechanism's strength from its state IC.
+    stream, and solves each active mechanism's strength from its column IC.
 
     The draws, in order: the number of active mechanisms and which; per
-    mechanism its state IC, half-life and sign; the columns (`_draw_names`,
+    mechanism its column IC, half-life and sign; the columns (`_draw_names`,
     drawn even when `config.names` fixes them); news's and value's
     reliabilities, one per catalogue column; then per asset its industry,
     attention, crowding and log market cap.
@@ -630,12 +659,17 @@ def _mechanism(
     universe: tuple[tuple[int, ...], tuple[bool, ...], tuple[int, ...]],
     config: Config,
 ) -> MechanismTruth:
-    """One mechanism, its strength solved from its state IC.
+    """One mechanism, its strength solved from its drawn column IC.
+
+    News and value: the state IC is the column IC over the proxies'
+    attenuation, `proxy_ic` of a state IC of 1. Reversal: the column IC is
+    `reversal_column_ic`, state_ic^2 (1 + phi - sign phi). Factor
+    momentum: `_factor_state_ic2`.
 
     Args:
         name: One of `MECHANISMS`.
         on: Whether it is active.
-        u: Uniform draws: its state IC, half-life and sign.
+        u: Uniform draws: its column IC, half-life and sign.
         names: The market's drawn columns.
         reliability: News's and value's reliability per catalogue column.
         universe: Per asset its attention level, crowding and industry.
@@ -645,8 +679,9 @@ def _mechanism(
         The mechanism.
 
     Raises:
-        ValueError: If a cell's news closing rate reaches 1, or factor
-            momentum's drift takes all of the factors' share.
+        ValueError: If a cell's news closing rate reaches 1, an active news
+            or value mechanism has no columns, or factor momentum's drift
+            takes all of the factors' share.
     """
     half_lives = {
         "news": config.news_half_life,
@@ -657,11 +692,15 @@ def _mechanism(
     half_life = _draw(u[1], half_lives[name])
     rate = 1.0 - 0.5 ** (1.0 / half_life)
     sign = -1.0 if u[2] < config.wrong_sign_prob else 1.0
-    state_ic = _draw(u[0], config.state_ic) if on else 0.0
+    column_ic = _draw(u[0], config.column_ic) if on else 0.0
     columns = tuple(c for c in _observing(name) if c in names)
     reliabilities = tuple(reliability[name][c] for c in columns)
     attention, crowded, industry = universe
-    strength = column_ic = 0.0
+    strength = state_ic = 0.0
+    if on and name in ("news", "value"):
+        if not columns:
+            raise ValueError(f"{name}: active, but no column observes it")
+        state_ic = column_ic / ic.proxy_ic(1.0, reliabilities)
     if name == "news":
         weights = cells(attention, crowded)
         kappas = tuple(news_kappa(rate, c, config.attention_levels) for c in weights)
@@ -671,24 +710,22 @@ def _mechanism(
             )
         per_u2 = ic.mixture_ic2(kappas, tuple(weights.values()), 1.0, config.news_share)
         strength = sign * state_ic / math.sqrt(per_u2)
-        column_ic = ic.proxy_ic(state_ic, reliabilities)
     elif name == "value":
         strength = sign * ic.solve_underreaction(state_ic, rate, config.value_share)
-        column_ic = ic.proxy_ic(state_ic, reliabilities)
     elif name == "reversal":
         phi = 1.0 - rate
+        state_ic = math.sqrt(column_ic / reversal_column_ic(1.0, phi, sign))
         strength = state_ic**2 / ic.pressure_ic2(phi, 1.0, 1.0)
-        column_ic = reversal_column_ic(state_ic, phi, sign)
     elif on:
         psi = 1.0 - rate
+        drift_share = _factor_state_ic2(column_ic, psi, config.factor_share)
+        # The factors' noise takes the rest of `factor_share`, equally
+        # across factors like the drifts.
+        ic.check_room(name, 1 - config.factor_share + drift_share)
+        state_ic = math.sqrt(drift_share)
         loadings = loading_variances(industry, config.n_industries)
         k = len(loadings)
-        strength = state_ic**2 / ic.factor_ic2((psi,) * k, (1.0,) * k, loadings, 1.0)
-        # The drift's share is state_ic^2; the factors' noise takes the rest
-        # of `factor_share`, equally across factors like the drifts.
-        ic.check_room(name, 1 - config.factor_share + state_ic**2)
-        eps_var = (config.factor_share - state_ic**2) / sum(loadings)
-        column_ic = state_ic * factor_proxy_corr(psi, strength, eps_var)
+        strength = drift_share / ic.factor_ic2((psi,) * k, (1.0,) * k, loadings, 1.0)
     return MechanismTruth(
         name=name,
         on=on,
