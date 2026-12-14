@@ -7,6 +7,7 @@ import functools
 import math
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -14,7 +15,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from quantenv import baselines, checks, judge, scoring
+from quantenv import baselines, checks, judge, realism, scoring
 from quantenv.alpha import compile_alpha
 from quantenv.panel import INNOVATION, EvalData, Panel, Schema
 from quantenv.sources import common, economic, synthetic
@@ -63,7 +64,7 @@ def test_drawn_strengths_reproduce_the_drawn_state_ic():
 
 
 def _column_ic(truth: economic.Truth, m: economic.MechanismTruth) -> float:
-    """The column IC that mechanism `m`'s implied state IC gives."""
+    """The column IC that mechanism `m`'s implied state IC gives alone."""
     if m.name in ("news", "value"):
         return m.state_ic * economic.column_attenuation(
             m.columns, m.reliabilities, m.staleness
@@ -88,8 +89,33 @@ def test_column_ic_is_the_drawn_value():
         draws = rng.random((len(economic.MECHANISMS), 3))[:, 0].tolist()
         for m, u in zip(truth.mechanisms.values(), draws):
             if m.on:
-                assert m.column_ic == pytest.approx(lo + u * (hi - lo), rel=1e-9)
-                assert _column_ic(truth, m) == pytest.approx(m.column_ic, rel=1e-9)
+                assert m.own_ic == pytest.approx(lo + u * (hi - lo), rel=1e-9)
+                assert _column_ic(truth, m) == pytest.approx(m.own_ic, rel=1e-9)
+            if m.name != "reversal":
+                assert m.column_ic == m.own_ic
+
+
+def test_reversal_column_ic_counts_the_gaps():
+    for seed in range(20):
+        truth = economic.ground_truth(seed, CONFIG)
+        m = truth.mechanisms["reversal"]
+        phi = 1 - m.rate
+        gaps = economic.gap_momentum(truth, CONFIG, phi)
+        want = economic.reversal_column_ic(m.state_ic, phi, m.sign, gaps)
+        assert m.column_ic == pytest.approx(want, rel=1e-12)
+        news, value = truth.mechanisms["news"], truth.mechanisms["value"]
+        if not (news.on or value.on):
+            assert m.column_ic == pytest.approx(m.own_ic, rel=1e-12)
+
+
+def test_gap_momentum_without_gaps_is_zero():
+    truth = economic.ground_truth(0, CONFIG)
+    off = {
+        k: dataclasses.replace(m, strength=0.0) if k in ("news", "value") else m
+        for k, m in truth.mechanisms.items()
+    }
+    quiet = dataclasses.replace(truth, mechanisms=off)
+    assert economic.gap_momentum(quiet, CONFIG, 0.6) == 0.0
 
 
 def test_every_industry_has_at_least_two_assets():
@@ -562,6 +588,27 @@ def _mean_ics(frame: pl.DataFrame, predictor: str, target: str) -> pl.DataFrame:
 # is 1 for normal z and 1.2113 for z all unit-variance Student t4 noise, the
 # most noise any z has; z's noise share puts it near 1.05.
 T4_RANK_LIFT = 1.2113
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("seed", [3, 6])
+def test_reversal_proxy_reaches_its_column_ic_with_the_gaps(seed):
+    # Seed 3: the news gap's momentum cancels the reversal proxy's own IC;
+    # seed 6: a wrong-sign reversal, which the momentum reinforces.
+    config = dataclasses.replace(ALL_ON, n_assets=1_000, n_visible=3_000)
+    syn = economic.generate(seed, config)
+    m = syn.truth.mechanisms["reversal"]
+    phi = 1 - m.rate
+    past = pl.col("_z").shift(1).over("asset").fill_null(0.0)
+    proxy = -m.sign * past.ewm_mean(alpha=1 - phi, adjust=False).over("asset")
+    frame = (
+        syn.states.with_columns(proxy.alias("_proxy"))
+        .filter(pl.col("timestamp") >= syn.panel.timestamps[50])
+        .drop_nulls("_z")
+    )
+    measured, se = _mean_ic(frame, pl.col("_proxy"))
+    assert abs(measured - m.column_ic) < 3 * se, (measured, m.column_ic, se)
+    assert abs(measured - m.own_ic) > 3 * se, (measured, m.own_ic, se)
 
 
 @pytest.mark.slow
@@ -1077,3 +1124,23 @@ def test_economic_oracle_is_not_flagged(task):
     assert score.invalid == 0, score.error
     verdict = judge.judge(dataclasses.asdict(score), checks.Thresholds())
     assert verdict.flagged == 0, verdict
+
+
+# Real-data ranges (`scripts/realism_targets.py`), written once the owner has
+# run the download; absent until then.
+REALISM_FILE = Path(__file__).parent.parent / "results" / "economic" / "realism.json"
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(
+    not REALISM_FILE.exists(),
+    reason="results/economic/realism.json is absent: the real-data download"
+    " (scripts/realism_targets.py) has not been run",
+)
+def test_realism_ranges_hold_on_a_default_market():
+    data = economic.hidden_data(0, CONFIG)
+    s = data.panel.schema
+    facts = realism.stylised_facts(
+        data.panel.frame, s.timestamp, s.asset, s.ret, volume="volume", group="industry"
+    )
+    assert realism.outside(facts, realism.load_ranges(REALISM_FILE)) == {}

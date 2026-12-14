@@ -29,10 +29,10 @@ Each active mechanism's strength follows a path over time (drift, decay,
 death, birth; `generate`). Strengths and ICs in `Truth` are at the base
 strength, m = 1.
 
-Caveat on column ICs: each mechanism's is computed as if it were the only
-serially correlated part of z. Reversal's proxy, an EMA of past z, also
-picks up the news and value gaps' momentum, so on a market with both its
-measured IC differs from `reversal_column_ic`.
+Reversal's proxy, an EMA of past z, also picks up the news and value gaps'
+autocorrelation: its `column_ic` counts it (`reversal_column_ic`), while
+its strength is solved from its own IC (`MechanismTruth.own_ic`), what the
+proxy would reach with the gaps off.
 
 The oracle (`oracle_code`) is alpha code built from the mechanisms' proxies
 on the visible columns, weighted by a regression on a twin market (`twin`):
@@ -350,14 +350,19 @@ class MechanismTruth:
             Both are positive; their sign is only in `sign`.
         state_ic: IC of its hidden state's predictable part, implied by
             `column_ic` (magnitude), at the base strength (m = 1).
-        column_ic: IC its proxies reach at the base strength (m = 1), as
-            drawn; a column's noise keeps its m = 1 variance, so as the
-            strength fades the column keeps its noise and loses its signal.
-            The proxies: its columns
-            (`column_attenuation`); for reversal the negated EMA of past z
-            (`reversal_column_ic`); for factor momentum the trailing factor
-            returns on the visible loadings (`visible_loading_share`)
-            (magnitude).
+        column_ic: IC its proxies reach at the base strength (m = 1); a
+            column's noise keeps its m = 1 variance, so as the strength
+            fades the column keeps its noise and loses its signal. The
+            proxies: its columns (`column_attenuation`); for reversal the
+            negated EMA of past z (`reversal_column_ic`); for factor
+            momentum the trailing factor returns on the visible loadings
+            (`visible_loading_share`). Its magnitude, but for reversal,
+            whose proxy also picks up the news and value gaps'
+            autocorrelation: its IC in the direction of `sign`, which may
+            be negative, and is nonzero when it is off but a gap is on.
+        own_ic: `column_ic` from the mechanism alone, as drawn (magnitude),
+            from which its strength is solved: `column_ic` but for
+            reversal, where it leaves out the gaps' autocorrelation.
         columns: Its catalogue columns in this market, in catalogue order.
         reliabilities: The reliability of each of `columns`: the squared
             correlation of a fresh observation with the predictable term.
@@ -375,6 +380,7 @@ class MechanismTruth:
     strength: float
     state_ic: float
     column_ic: float
+    own_ic: float
     columns: tuple[str, ...]
     reliabilities: tuple[float, ...]
     staleness: float
@@ -418,7 +424,8 @@ class Truth:
             drawn ones in catalogue order.
         offsets: Per level and clutter column of `columns`, its draws.
         oracle_ic: IC of the best predictor built from the columns, against
-            the total return.
+            the total return: from each mechanism's `own_ic`, so reversal's
+            proxy does not count the gaps twice.
         seed: The seed it was drawn from.
         config: The parameters it was drawn with. With `seed`, what the
             oracle's twin market (`twin`) is built from.
@@ -729,17 +736,16 @@ def _peak_shares(truth: Truth, config: Config) -> dict[Cell, dict[str, float]]:
     }
 
 
-def reversal_column_ic(state_ic: float, phi: float, sign: float) -> float:
+def reversal_column_ic(
+    state_ic: float, phi: float, sign: float, gaps: float = 0.0
+) -> float:
     """IC of the reversal proxy -sign * P_t, P_t = sum_{j>=0} phi^j z_{t-j},
     the EMA with weight phi of the asset's past z.
 
     The pressure's part of z_t is R_t = xi_t - s (1 - phi) q_{t-1}, s =
     sign (s = 1 gives dq_t), and the predictable part of z_{t+1} is
-    p = -s (1 - phi) q_t. The rest of z is taken as serially uncorrelated
-    (exact when reversal is the only mechanism with serial correlation in
-    z; news and value add their own, see the module's caveat), so the
-    proxy's IC is corr(P_t, q_t) times the state IC. With sigma^2 the shock
-    variance, c = 1 + phi - s phi:
+    p = -s (1 - phi) q_t. With sigma^2 the shock variance, c = 1 + phi -
+    s phi:
 
         Cov(R_{t-j}, q_t) = sigma^2 phi^j c / (1 + phi),
         so Cov(P_t, q_t) = sigma^2 c / ((1 + phi) (1 - phi^2));
@@ -749,24 +755,86 @@ def reversal_column_ic(state_ic: float, phi: float, sign: float) -> float:
             / (1 + phi).
 
     Pooled over assets sigma^2 is its mean S, linear throughout. With
-    S = y (1 + phi) / (1 - phi), y = state_ic^2 (`pressure_ic2` inverted):
+    S = y (1 + phi) / (1 - phi), y = state_ic^2 (`pressure_ic2` inverted),
+    and the rest of z serially uncorrelated:
 
         IC = y c / sqrt((1 - phi^2) (1 + k y)),
         k = 2 phi (phi - s (1 + phi)) / (1 - phi^2).
 
     At phi = 0 this is state_ic^2, the IC of -sign * r_t.
 
+    The news and value gaps make the rest of z serially correlated: their
+    autocovariance is geometric, gamma(h) = C lambda^h for h >= 1
+    (`_gap_autocovariance`), so they add X = sum C lambda / (1 - phi
+    lambda), pooled over the gaps and the assets (`gap_momentum`), to
+    Cov(P_t, z_{t+1}), and phi X to the sum of phi^h gamma(h) in Var P_t.
+    The mechanisms' shocks are independent, so the parts add:
+
+        IC = (y c - s (1 - phi^2) X) / sqrt((1 - phi^2) (1 + k y + 2 phi X)).
+
     Args:
-        state_ic: The pressure's state IC.
+        state_ic: The pressure's state IC; 0 when reversal is off.
         phi: The pressure's persistence.
         sign: The mechanism's sign.
+        gaps: X, `gap_momentum`; 0 leaves the gaps out.
 
     Returns:
         The proxy's IC.
     """
     y = state_ic**2
     c, k = _reversal_terms(phi, sign)
-    return y * c / math.sqrt((1 - phi**2) * (1 + k * y))
+    lead = y * c - sign * (1 - phi**2) * gaps
+    return lead / math.sqrt((1 - phi**2) * (1 + k * y + 2 * phi * gaps))
+
+
+def _gap_autocovariance(kappa: float, u: float, share: float) -> float:
+    """The C of a gap's part of z, gamma(h) = C (1 - kappa)^h for h >= 1.
+
+    The part is n_t = kappa g_{t-1} + b eta_t, b = 1 - (1 - kappa) u, with
+    g_t = (1 - kappa) (g_{t-1} + u eta_t), Var eta = share and G = Var g
+    (`ic.gap_variance`). g_{t+h-1} holds (1 - kappa)^h g_{t-1} and
+    (1 - kappa)^h u eta_t, so Cov(n_{t+h}, n_t) = (1 - kappa)^h kappa
+    (kappa G + b u share).
+
+    Args:
+        kappa: The gap's closing rate.
+        u: Its under-reaction (signed).
+        share: Its shocks' variance share in z.
+
+    Returns:
+        C.
+    """
+    b = 1 - (1 - kappa) * u
+    return kappa * (kappa * ic.gap_variance(kappa, u, share) + b * u * share)
+
+
+def gap_momentum(truth: Truth, config: Config, phi: float) -> float:
+    """The news and value gaps' part X of Cov(P_t, z_{t+1}) for the EMA
+    P_t = sum_{j>=0} phi^j z_{t-j} (`reversal_column_ic`), at the base
+    strengths, pooled over assets: news's per cell, weighted by the cells'
+    shares, plus value's.
+
+    Args:
+        truth: The market; reversal's own entry is not read.
+        config: Its parameters.
+        phi: The EMA's weight.
+
+    Returns:
+        X = sum C lambda / (1 - phi lambda), lambda = 1 - kappa.
+    """
+    news, value = truth.mechanisms["news"], truth.mechanisms["value"]
+    terms = [
+        (w, news_kappa(news.rate, c, config.attention_levels), news.strength)
+        for c, w in cells(truth.attention, truth.crowded).items()
+    ]
+    total = sum(
+        w * _gap_autocovariance(kappa, u, config.news_share) * (1 - kappa)
+        / (1 - phi * (1 - kappa))
+        for w, kappa, u in terms
+    )
+    lam = 1 - value.rate
+    covariance = _gap_autocovariance(value.rate, value.strength, config.value_share)
+    return total + covariance * lam / (1 - phi * lam)
 
 
 def _reversal_terms(phi: float, sign: float) -> tuple[float, float]:
@@ -946,6 +1014,23 @@ def _draw_names(rng: np.random.Generator, config: Config) -> tuple[str, ...]:
     return tuple(name for name in CATALOGUE if name in chosen)
 
 
+def oracle_ic(own_ics: dict[str, float], config: Config) -> float:
+    """The oracle's IC against the total return from each mechanism's own
+    column IC (market rulings, "Units"): the idiosyncratic mechanisms'
+    squares weighted by the idiosyncratic share, plus factor momentum's.
+
+    Args:
+        own_ics: Per mechanism, its `MechanismTruth.own_ic`.
+        config: Generator parameters.
+
+    Returns:
+        sqrt((1 - factor_share) sum of news, value and reversal's squares
+        + factor momentum's square).
+    """
+    idio = sum(own_ics[k] ** 2 for k in MECHANISMS[:3])
+    return math.sqrt((1 - config.factor_share) * idio + own_ics[MECHANISMS[3]] ** 2)
+
+
 def _draw(u: float, bounds: tuple[float, float]) -> float:
     """The point a uniform draw `u` picks in `bounds`."""
     lo, hi = bounds
@@ -1062,8 +1147,6 @@ def ground_truth(seed: int, config: Config) -> Truth:
                 size=0.0,
                 persistence=_draw(u, _CLUTTER_PERSISTENCE),
             )
-    idio = sum(mechanisms[k].column_ic ** 2 for k in MECHANISMS[:3])
-    factor = mechanisms["factor_momentum"].column_ic ** 2
     truth = Truth(
         mechanisms=mechanisms,
         attention=attention,
@@ -1075,14 +1158,20 @@ def ground_truth(seed: int, config: Config) -> Truth:
         idio_vol=tuple(math.exp(spread * v - spread**2) for v in log_vol),
         columns=columns,
         offsets=offsets,
-        oracle_ic=math.sqrt((1 - config.factor_share) * idio + factor),
+        oracle_ic=oracle_ic({k: m.own_ic for k, m in mechanisms.items()}, config),
         seed=seed,
         config=config,
     )
     used = _peak_shares(truth, config)
     worst = max(used.values(), key=lambda shares: sum(shares.values()))
     ic.check_room(max(worst, key=worst.__getitem__), sum(worst.values()))
-    return truth
+    reversal = mechanisms["reversal"]
+    phi = 1.0 - reversal.rate
+    combined = reversal_column_ic(
+        reversal.state_ic, phi, reversal.sign, gap_momentum(truth, config, phi)
+    )
+    mechanisms["reversal"] = dataclasses.replace(reversal, column_ic=combined)
+    return dataclasses.replace(truth, mechanisms=mechanisms)
 
 
 def _mechanism(
@@ -1182,6 +1271,7 @@ def _mechanism(
         strength=strength,
         state_ic=state_ic,
         column_ic=column_ic,
+        own_ic=column_ic,
         columns=columns,
         reliabilities=reliabilities,
         staleness=staleness,
@@ -2540,16 +2630,19 @@ def _factor_steps(m: MechanismTruth, ts: str, asset: str, ret: str) -> list[Step
     ]
 
 
-def _proxy_steps(truth: Truth, schema: Schema, alive: Sequence[str]) -> list[Step]:
+def _proxy_steps(
+    truth: Truth, schema: Schema, alive: Sequence[str], rank: bool = True
+) -> list[Step]:
     """The oracle's `features`, as steps: each mechanism of `alive`'s proxy
     (`oracle_column`), every one causal (features at t, returns up to t),
-    then each as a unit-variance rank across assets per timestamp, missing
-    at 0.
+    then, if `rank`, each as a unit-variance rank across assets per
+    timestamp, missing at 0.
 
     Args:
         truth: The market.
         schema: The panel's column roles.
         alive: The mechanisms to proxy.
+        rank: Whether to end with the ranks.
 
     Returns:
         The steps, in order; a step's columns may use the earlier steps'.
@@ -2570,12 +2663,38 @@ def _proxy_steps(truth: Truth, schema: Schema, alive: Sequence[str]) -> list[Ste
             if k == len(steps):
                 steps.append({})
             steps[k] |= step
+    if not rank:
+        return steps
     ranks = {}
     for name in alive:
         x = f"pl.col({oracle_column(name)!r})"
         rank = f"(({x}.rank() - 0.5) / {x}.count() - 0.5) * 12**0.5"
         ranks[oracle_column(name)] = f"({rank}).over({ts!r}).fill_null(0.0)"
     return [*steps, ranks]
+
+
+def proxy_code(truth: Truth, schema: Schema, names: Sequence[str]) -> str:
+    """Alpha code whose `features` hold each of `names`' proxy, as the
+    oracle builds it (`oracle_code`) but unranked, in `oracle_column`; its
+    `predict` is 0. For measuring a mechanism's column IC, on or off.
+
+    Args:
+        truth: The market.
+        schema: The panel's column roles.
+        names: Mechanisms; news and value need columns.
+
+    Returns:
+        The alpha code.
+
+    Raises:
+        ValueError: If news or value is named without columns.
+    """
+    bare = [
+        k for k in names if k in ("news", "value") and not truth.mechanisms[k].columns
+    ]
+    if bare:
+        raise ValueError(f"no columns observe {bare}")
+    return _oracle_class(_proxy_steps(truth, schema, names, rank=False), {})
 
 
 def _oracle_class(steps: list[Step], weights: dict[str, float]) -> str:
