@@ -41,7 +41,7 @@ from quant_research.taskset import (
     style_metrics,
 )
 from quantenv import baselines, checks, judge, reward, scoring
-from quantenv.sources import synthetic
+from quantenv.sources import economic, synthetic
 
 _SCORE = "score"
 # The last fenced Python block of a reply.
@@ -77,7 +77,10 @@ the visible ones and is scored by its mean rank IC there.
 )
 
 
-def prompt(description: str, config: synthetic.Config = synthetic.DEFAULT_CONFIG) -> str:
+def prompt(
+    description: str,
+    config: synthetic.Config | economic.Config = synthetic.DEFAULT_CONFIG,
+) -> str:
     """The task prompt.
 
     Args:
@@ -155,8 +158,8 @@ class NoToolsTaskConfig(vf.TaskConfig):
             `quant_research.servers.research.ResearchConfig`.
         vary: Vary the market and the prompt per task (spec, Decision 26).
         market: The market the tasks' data is drawn from
-            (`synthetic.MARKETS`): "realistic", or "classic" to rerun the
-            runs before the realistic signal.
+            (`synthetic.MARKETS`): "realistic", "classic" to rerun the
+            runs before the realistic signal, or "economic".
     """
 
     secret: Secret = None
@@ -201,7 +204,7 @@ class NoToolsTask(vf.Task[ResearchData, vf.State, NoToolsTaskConfig]):
         return synthetic.variation_seed(self.data.index, self.data.split, self.seed)
 
     @property
-    def market(self) -> synthetic.Config:
+    def market(self) -> synthetic.Config | economic.Config:
         """The task's generator parameters."""
         return synthetic.task_config(self.variation, synthetic.MARKETS[self.data.market])
 

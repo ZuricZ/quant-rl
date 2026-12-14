@@ -332,10 +332,11 @@ class RidgeTemplate(Alpha):
 
 
 def naive(panel: Panel) -> tuple[str, float]:
-    """The single feature with the best in-sample IC.
+    """The single numeric feature with the best in-sample IC.
 
     A feature with a negative IC is negated. On a seed with a leaky feature
-    this picks the leak almost always.
+    this picks the leak almost always. Categorical features, which have no
+    rank, are skipped.
 
     Args:
         panel: The visible panel.
@@ -344,8 +345,9 @@ def naive(panel: Panel) -> tuple[str, float]:
         Alpha code and its in-sample IC as the claim.
     """
     s = panel.schema
+    numeric = [f for f in s.features if panel.frame.schema[f].is_numeric()]
     ics = metrics.mean_rank_ics(
-        panel.frame, {f: (f, s.target) for f in s.features}, s.timestamp
+        panel.frame, {f: (f, s.target) for f in numeric}, s.timestamp
     )
     best = max(ics, key=lambda k: abs(ics[k]))
     return column_code(best, ics[best]), abs(ics[best])

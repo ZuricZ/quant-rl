@@ -49,8 +49,8 @@ OPTIONAL_TOOLS = ("docs", "check")
 
 
 # The markets a task can name (`synthetic.MARKETS`): "classic" reruns the
-# runs before the realistic signal.
-type MarketName = Literal["classic", "realistic"]
+# runs before the realistic signal; "economic" is built from price formation.
+type MarketName = Literal["classic", "realistic", "economic"]
 
 
 class ResearchData(vf.TaskData):

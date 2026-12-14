@@ -1,17 +1,20 @@
 """Tests for the economic market: its universe, catalogue, ground truth,
-hidden states, returns and columns."""
+hidden states, returns, columns, loaders and redraw."""
 
 import collections
 import dataclasses
 import math
+import time
+from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from quantenv.panel import INNOVATION
-from quantenv.sources import common, economic
+from quantenv.panel import INNOVATION, EvalData
+from quantenv.sources import common, economic, synthetic
 from quantenv.sources import economic_ic as ic
 
 CONFIG = economic.Config()
@@ -738,3 +741,154 @@ def test_a_dead_mechanism_has_no_ic_after_its_death():
     # Its strength is 0 from its death on.
     paths = syn.factors.filter(pl.col("timestamp") >= stamps[news.life.at])
     assert (paths.get_column(economic.path("news")) == 0).all()
+
+
+# Loaders, redraw and the market name.
+
+# Every column, with strengths that move, so the redraw splices every kind of
+# draw: the targets', the columns' noises and the drift shocks.
+REDRAW = dataclasses.replace(
+    MOVING, names=EVERY_COLUMN, n_assets=40, n_visible=200, n_hidden=150
+)
+
+
+@pytest.fixture(scope="module")
+def redrawn() -> tuple[EvalData, Any, pl.DataFrame]:
+    """The hidden data of a market, a cut in its hidden periods and the
+    panel redrawn after it."""
+    data = economic.hidden_data(1, REDRAW)
+    cut = data.panel.timestamps[REDRAW.n_visible + 50]
+    return data, cut, data.redraw(cut, 7).frame
+
+
+def test_hidden_data_carries_the_checks_inputs(redrawn):
+    data, _, _ = redrawn
+    full = economic.generate(1, REDRAW, hidden=True)
+    assert data.panel.frame.equals(full.panel.frame)
+    assert data.start == full.hidden_start
+    assert data.suspects == ()
+    assert data.check_seed == common.hash_int(8, "checks", 1)
+    assert data.innovation.equals(full.innovation)
+    assert (data.cost, data.periods_per_year) == (REDRAW.cost, 252.0)
+    visible = economic.visible_data(1, REDRAW)
+    assert visible.panel.frame.equals(economic.generate(1, REDRAW).panel.frame)
+    assert visible.start is None and visible.redraw is None
+
+
+def test_redraw_keeps_the_past_and_changes_the_future(redrawn):
+    data, cut, new = redrawn
+    s = data.panel.schema
+    old = data.panel.frame
+    assert new.select(s.timestamp, s.asset).equals(old.select(s.timestamp, s.asset))
+    known = [*s.features, s.ret]
+    past = pl.col(s.timestamp) <= cut
+    assert_frame_equal(
+        new.filter(past).select(known), old.filter(past).select(known), check_exact=True
+    )
+    before = pl.col(s.timestamp) < cut
+    assert new.filter(before).get_column(s.target).equals(
+        old.filter(before).get_column(s.target)
+    )
+    at = pl.col(s.timestamp) == cut
+    target = old.filter(at).get_column(s.target)
+    assert not new.filter(at).get_column(s.target).equals(target)
+    # Every column built from its own noise changes after the cut.
+    after = pl.col(s.timestamp) > cut
+    for name in (*EVERY_COLUMN, s.ret):
+        assert not new.filter(after).get_column(name).equals(
+            old.filter(after).get_column(name)
+        ), name
+    assert data.redraw(cut, 7).frame.equals(new)  # deterministic in the seed
+    assert not data.redraw(cut, 8).frame.equals(new)
+
+
+def test_redraw_keeps_report_dates(redrawn):
+    data, cut, new = redrawn
+    old = data.panel.frame
+    after = pl.col(data.panel.schema.timestamp) > cut
+    for name in ("earnings_surprise", "guidance_change"):
+        assert old.filter(after).get_column(name).is_not_null().any()
+        assert new.get_column(name).is_null().equals(old.get_column(name).is_null())
+
+
+@pytest.mark.parametrize("where", ["first", "last"])
+def test_redraw_at_the_edges_keeps_the_keys(where, redrawn):
+    data, _, _ = redrawn
+    stamps = data.panel.timestamps
+    cut = stamps[0] if where == "first" else stamps[-1]
+    s = data.panel.schema
+    keys = data.redraw(cut, 1).frame.select(s.timestamp, s.asset)
+    assert keys.equals(data.panel.frame.select(s.timestamp, s.asset))
+
+
+def test_economic_is_a_market():
+    assert "economic" in synthetic.MARKETS
+    assert synthetic.MARKETS["economic"] == economic.Config()
+
+
+def test_synthetics_entry_points_delegate_to_economic():
+    config = dataclasses.replace(CONFIG, n_assets=30, n_visible=100, n_hidden=50)
+    assert synthetic.ground_truth(2, config) == economic.ground_truth(2, config)
+    assert synthetic.task_config(5, config) == economic.task_config(5, config)
+    assert synthetic.task_config(None, config) is config
+    assert synthetic.generate(2, config).panel.frame.equals(
+        economic.generate(2, config).panel.frame
+    )
+    assert synthetic.visible_data(2, config).panel.frame.equals(
+        economic.visible_data(2, config).panel.frame
+    )
+    hidden = synthetic.hidden_data(2, config)
+    assert hidden.panel.frame.equals(economic.hidden_data(2, config).panel.frame)
+    assert hidden.check_seed == common.hash_int(8, "checks", 2)
+
+
+# The largest task shape: the most assets and visible periods a task draws,
+# the default hidden periods.
+LARGEST = {
+    "n_assets": max(common.ASSETS),
+    "n_visible": max(common.VISIBLE),
+    "n_hidden": CONFIG.n_hidden,
+}
+
+
+@pytest.mark.slow
+def test_visible_panel_is_a_prefix_at_the_largest_task_shape():
+    # A float-division quirk once broke the prefix at a small shape; this is
+    # the shape the grader builds.
+    config = dataclasses.replace(MOVING, names=EVERY_COLUMN, **LARGEST)
+    visible = economic.generate(0, config)
+    full = economic.generate(0, config, hidden=True)
+    n = visible.panel.frame.height
+    assert_frame_equal(visible.panel.frame, full.panel.frame.head(n), check_exact=True)
+    assert_frame_equal(visible.innovation, full.innovation.head(n), check_exact=True)
+    assert_frame_equal(visible.states, full.states.head(n), check_exact=True)
+
+
+def _best_build_seconds(build: Callable[[], Any], runs: int = 3) -> float:
+    """The fastest of `runs` calls of `build`, in seconds."""
+    times = []
+    for _ in range(runs):
+        start = time.perf_counter()
+        build()
+        times.append(time.perf_counter() - start)
+    return min(times)
+
+
+@pytest.mark.slow
+def test_hidden_panel_builds_in_time():
+    # Like for like: each market at the largest task shape with the most
+    # columns a task draws, hidden builds only.
+    economic_config = dataclasses.replace(MOVING, names=EVERY_COLUMN, **LARGEST)
+    realistic_config = dataclasses.replace(
+        synthetic.REALISTIC, n_features=24, **LARGEST
+    )
+    economic_seconds = _best_build_seconds(
+        lambda: economic.hidden_data(0, economic_config)
+    )
+    realistic_seconds = _best_build_seconds(
+        lambda: synthetic.hidden_data(0, realistic_config)
+    )
+    assert economic_seconds <= 2 * realistic_seconds, (
+        economic_seconds,
+        realistic_seconds,
+    )

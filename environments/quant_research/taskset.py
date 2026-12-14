@@ -36,7 +36,7 @@ from quant_research.servers.research import (
     describe_panel,
 )
 from quantenv import analysis, baselines, checks, judge, reward, scoring, walkforward
-from quantenv.sources import synthetic
+from quantenv.sources import economic, synthetic
 from quantenv.walkforward import WalkForward
 
 MAX_TURNS = 40
@@ -253,7 +253,7 @@ seconds. You have {max_turns} turns, and only a submitted alpha counts.
 
 def run_rows(
     hidden: bool,
-    config: synthetic.Config = synthetic.DEFAULT_CONFIG,
+    config: synthetic.Config | economic.Config = synthetic.DEFAULT_CONFIG,
     wf: WalkForward = WalkForward(),
 ) -> int:
     """Rows a run on synthetic data hands to agent code.
@@ -279,7 +279,7 @@ def run_rows(
 
 def scoring_timeout(
     check_config: checks.CheckConfig,
-    config: synthetic.Config = synthetic.DEFAULT_CONFIG,
+    config: synthetic.Config | economic.Config = synthetic.DEFAULT_CONFIG,
 ) -> float:
     """Seconds verifiers allows the grader.
 
@@ -302,7 +302,7 @@ def scoring_timeout(
 
 
 def prompt_values(
-    config: synthetic.Config = synthetic.DEFAULT_CONFIG,
+    config: synthetic.Config | economic.Config = synthetic.DEFAULT_CONFIG,
 ) -> dict[str, Any]:
     """The values the prompt sections refer to, apart from the description,
     the episode limits and the varied parts.
@@ -342,7 +342,7 @@ def prompt(
     budget: int,
     max_turns: int,
     analyses: int,
-    config: synthetic.Config = synthetic.DEFAULT_CONFIG,
+    config: synthetic.Config | economic.Config = synthetic.DEFAULT_CONFIG,
     optional_tools: tuple[str, ...] = (),
 ) -> str:
     """The task prompt.
@@ -476,8 +476,8 @@ class QuantResearchTaskConfig(vf.TaskConfig):
             as in the runs of 17 to 19 November 2026 when `market` is
             "classic".
         market: The market the tasks' data is drawn from
-            (`synthetic.MARKETS`): "realistic", or "classic" to rerun the
-            runs before the realistic signal.
+            (`synthetic.MARKETS`): "realistic", "classic" to rerun the
+            runs before the realistic signal, or "economic".
     """
 
     tools: ResearchConfig = ResearchConfig()
@@ -599,7 +599,7 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
         return synthetic.variation_seed(self.data.index, self.data.split, self.seed)
 
     @property
-    def market(self) -> synthetic.Config:
+    def market(self) -> synthetic.Config | economic.Config:
         """The task's generator parameters."""
         return synthetic.task_config(self.variation, synthetic.MARKETS[self.data.market])
 

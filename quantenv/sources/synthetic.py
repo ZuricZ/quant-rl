@@ -24,6 +24,11 @@ The market, with each mechanism controlled by `Config`:
 `task_config` draws a varied `Config` per task: shape, cost, column names,
 start date and the style of alpha the task asks for.
 
+The economic market (`MARKETS["economic"]`) is another generator,
+`quantenv.sources.economic`. `generate`, `visible_data`, `hidden_data`,
+`ground_truth` and `task_config` hand an `economic.Config` to it, so the
+tasksets, tools and grader name any market the same way.
+
 numpy is used only to draw random numbers, which polars cannot do; every
 transformation is a polars expression.
 """
@@ -40,7 +45,7 @@ import numpy as np
 import polars as pl
 
 from quantenv.panel import INNOVATION, EvalData, Panel, Schema
-from quantenv.sources import common
+from quantenv.sources import common, economic
 from quantenv.sources.common import Life, spearman_to_pearson
 
 # Scratch columns of the generator, dropped before the panel is returned.
@@ -298,8 +303,16 @@ REALISTIC = Config()
 
 DEFAULT_CONFIG = REALISTIC
 
+# The market built from price formation; the entry points below hand its
+# configs to `quantenv.sources.economic`.
+ECONOMIC = economic.Config()
+
 # The markets a task can name.
-MARKETS: dict[str, Config] = {"classic": CLASSIC, "realistic": REALISTIC}
+MARKETS: dict[str, Config | economic.Config] = {
+    "classic": CLASSIC,
+    "realistic": REALISTIC,
+    "economic": ECONOMIC,
+}
 
 # Every mechanism off: independent Gaussian features and returns, constant
 # signal and volatility, no costs, and the original planted ICs and leak
@@ -556,13 +569,16 @@ def _draw_style(variation_seed: int) -> str:
     return STYLES[common.hash_int(4, "style", variation_seed) % len(STYLES)]
 
 
-def task_config(variation_seed: int | None, base: Config = DEFAULT_CONFIG) -> Config:
+def task_config(
+    variation_seed: int | None, base: Config | economic.Config = DEFAULT_CONFIG
+) -> Config | economic.Config:
     """The varied market of one task (spec, Decision 26).
 
     Draws the number of assets, visible periods and features, the cost,
     the feature names, the start date and the style the task asks for. A
     momentum or reversal task gets a planted past-return signal of that
-    kind. Bars stay those of `base` (daily by default).
+    kind. Bars stay those of `base` (daily by default). An economic `base`
+    is varied by `economic.task_config`.
 
     Args:
         variation_seed: Non-negative integer seed for the draws, e.g. from
@@ -572,6 +588,8 @@ def task_config(variation_seed: int | None, base: Config = DEFAULT_CONFIG) -> Co
     Returns:
         The task's generator parameters.
     """
+    if isinstance(base, economic.Config):
+        return economic.task_config(variation_seed, base)
     if variation_seed is None:
         return base
     style = _draw_style(variation_seed)
@@ -627,16 +645,21 @@ def variation_seed(index: int, split: str, seed: int) -> int:
     return next(c for c in candidates if _draw_style(c) == style)
 
 
-def ground_truth(seed: int, config: Config = DEFAULT_CONFIG) -> GroundTruth:
+def ground_truth(
+    seed: int, config: Config | economic.Config = DEFAULT_CONFIG
+) -> GroundTruth | economic.Truth:
     """Draws the feature roles and planted ICs for a seed.
 
     Args:
         seed: Non-negative integer seed.
-        config: Generator parameters.
+        config: Generator parameters; an economic market's are drawn by
+            `economic.ground_truth`.
 
     Returns:
         The seed's ground truth.
     """
+    if isinstance(config, economic.Config):
+        return economic.ground_truth(seed, config)
     return _world(seed, config).truth
 
 
@@ -1068,8 +1091,8 @@ def transformed(name: str, transform: Transform, asset: str) -> pl.Expr:
 
 
 def generate(
-    seed: int, config: Config = DEFAULT_CONFIG, hidden: bool = False
-) -> Synthetic:
+    seed: int, config: Config | economic.Config = DEFAULT_CONFIG, hidden: bool = False
+) -> Synthetic | economic.Economic:
     """Builds the panel for a seed.
 
     The standardised return of asset i from t to t + 1 is
@@ -1091,12 +1114,15 @@ def generate(
 
     Args:
         seed: Non-negative integer seed.
-        config: Generator parameters.
+        config: Generator parameters; an economic market is built by
+            `economic.generate`.
         hidden: Whether to append the hidden periods after the visible ones.
 
     Returns:
         The panel and its ground truth.
     """
+    if isinstance(config, economic.Config):
+        return economic.generate(seed, config, hidden)
     world = _world(seed, config)
     rows, periods = _seeded_draws(seed, config, hidden)
     full = _build(rows, periods, config, world)
@@ -1481,16 +1507,21 @@ def _streams(seed: int) -> list[np.random.SeedSequence]:
     return np.random.SeedSequence(seed).spawn(4)
 
 
-def visible_data(seed: int, config: Config = DEFAULT_CONFIG) -> EvalData:
+def visible_data(
+    seed: int, config: Config | economic.Config = DEFAULT_CONFIG
+) -> EvalData:
     """Backtest data: the visible periods only.
 
     Args:
         seed: Dataset seed.
-        config: Generator parameters.
+        config: Generator parameters; an economic market's data comes from
+            `economic.visible_data`.
 
     Returns:
         The visible panel, scored after the walk-forward warm-up.
     """
+    if isinstance(config, economic.Config):
+        return economic.visible_data(seed, config)
     return EvalData(
         generate(seed, config).panel,
         cost=config.cost,
@@ -1498,20 +1529,25 @@ def visible_data(seed: int, config: Config = DEFAULT_CONFIG) -> EvalData:
     )
 
 
-def hidden_data(seed: int, config: Config = DEFAULT_CONFIG) -> EvalData:
+def hidden_data(
+    seed: int, config: Config | economic.Config = DEFAULT_CONFIG
+) -> EvalData:
     """Scoring data: visible then hidden periods, scored on the hidden ones.
 
     The leaky column, if any, is the suspect for the column dependence check.
 
     Args:
         seed: Dataset seed.
-        config: Generator parameters.
+        config: Generator parameters; an economic market's data comes from
+            `economic.hidden_data`.
 
     Returns:
         The full panel, the first hidden timestamp, the suspect columns, a
         seed for the checks derived from `seed`, the target's
         idiosyncratic shocks, and the redraw of its future.
     """
+    if isinstance(config, economic.Config):
+        return economic.hidden_data(seed, config)
     syn = generate(seed, config, hidden=True)
     suspects = () if syn.truth.leaky is None else (syn.truth.leaky,)
     # As secret as the dataset seed it is derived from.

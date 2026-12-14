@@ -268,7 +268,7 @@ def test_no_tools_tasks_default_to_the_realistic_market(task):
     assert task.data.market == "realistic"
 
 
-@pytest.mark.parametrize("market", ["classic", "realistic"])
+@pytest.mark.parametrize("market", ["classic", "realistic", "economic"])
 def test_no_tools_tasks_use_their_market(market):
     config = NoToolsConfig(secret=SECRET, task=NoToolsTaskConfig(market=market))
     task = next(iter(NoToolsTaskset(config)))

@@ -44,7 +44,7 @@ from quant_research_notools.taskset import (  # noqa: E402
     NoToolsConfig,
     NoToolsTaskset,
 )
-from quantenv.sources import synthetic  # noqa: E402
+from quantenv.sources import economic, synthetic  # noqa: E402
 
 COLUMN = baselines.column_code("f00")
 SECRET = "a-test-secret-value"
@@ -730,7 +730,7 @@ def _captured_loader(monkeypatch, request: dict) -> functools.partial:
     return load
 
 
-@pytest.mark.parametrize("market", ["classic", "realistic"])
+@pytest.mark.parametrize("market", ["classic", "realistic", "economic"])
 def test_grader_and_tools_use_the_tasks_market(market, monkeypatch, tmp_path):
     config = _config(market=market)
     task = next(iter(QuantResearchTaskset(config)))
@@ -763,6 +763,22 @@ def test_grader_and_tools_use_the_tasks_market(market, monkeypatch, tmp_path):
     assert request["market"] == market
     load = _captured_loader(monkeypatch, request | {"seed": task.seed})
     assert load.args == (task.seed, expected)
+
+
+@pytest.mark.slow
+def test_economic_task_runs_through_the_taskset():
+    # The small market of conftest.py: the smallest the default walk-forward
+    # and checks run on.
+    task = next(iter(QuantResearchTaskset(_config(market="economic"))))
+    market = task.market
+    assert isinstance(market, economic.Config)
+    assert all(name in task.data.prompt for name in market.schema.features)
+    code, claim = baselines.naive(synthetic.visible_data(task.seed, market).panel)
+    hidden = functools.partial(synthetic.hidden_data, task.seed, market)
+    score = scoring.score_submission(code, claim, hidden, measurement=LIGHT.measurement)
+    assert score.invalid == 0, score.error
+    verdict = judge.judge(dataclasses.asdict(score), checks.Thresholds())
+    assert verdict.exact == 1 and verdict.flagged == 0
 
 
 def test_market_names_are_the_simulators_markets():

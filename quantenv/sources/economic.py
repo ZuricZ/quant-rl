@@ -38,13 +38,15 @@ measured IC differs from `reversal_column_ic`.
 import collections
 import dataclasses
 import datetime as dt
+import functools
 import math
 from collections.abc import Callable, Sequence
+from typing import Any
 
 import numpy as np
 import polars as pl
 
-from quantenv.panel import INNOVATION, Panel, Schema
+from quantenv.panel import INNOVATION, EvalData, Panel, Schema
 from quantenv.sources import common
 from quantenv.sources import economic_ic as ic
 from quantenv.sources.common import Life
@@ -211,12 +213,6 @@ class Config:
             mechanism's path m(t) reaches: the path is clipped to [0,
             strength_cap]. `ground_truth` checks room for noise at it, so
             every period of every panel has room, whatever the drift draws.
-
-    `drift_sd` (0.1, so the cap of 1.25 sits 2.5 standard deviations out)
-    and `value_half_life` (at most 500, where value's under-reaction stays
-    small enough) are set for feasibility at the strength cap: with them,
-    0 of the 200 default markets (seeds 0 to 49 at each task shape) leave
-    no room for noise; with drift_sd 0.3 and half-lives to 750, many did.
         decay_loss: Range of the share of its strength a decaying mechanism
             loses over the visible period.
         event_range: Range of a death or birth's period, as shares of the
@@ -226,6 +222,12 @@ class Config:
             sets them, so the schema is known before the seed. Empty:
             `ground_truth` draws them per seed, and `schema` lists the fixed
             columns only.
+
+    `drift_sd` (0.1, so the cap of 1.25 sits 2.5 standard deviations out)
+    and `value_half_life` (at most 500, where value's under-reaction stays
+    small enough) are set for feasibility at the strength cap: with them,
+    0 of the 200 default markets (seeds 0 to 49 at each task shape) leave
+    no room for noise; with drift_sd 0.3 and half-lives to 750, many did.
     """
 
     n_assets: int = 200
@@ -1414,6 +1416,141 @@ def generate(seed: int, config: Config, hidden: bool = False) -> Economic:
         The panel, its ground truth and its hidden states.
     """
     truth = ground_truth(seed, config)
+    rows, periods, starts, phases = _seeded_draws(seed, config, truth, hidden)
+    full, factors = _build(rows, periods, starts, phases, config, truth)
+    panel = _panel(full, config, truth)
+    keys = (panel.schema.timestamp, panel.schema.asset)
+    hidden_start = panel.timestamps[config.n_visible] if hidden else None
+    return Economic(
+        seed=seed,
+        panel=panel,
+        truth=truth,
+        hidden_start=hidden_start,
+        innovation=full.select(*keys, INNOVATION),
+        states=full.select(*keys, *STATES),
+        factors=factors,
+    )
+
+
+def redraw(seed: int, config: Config, cut: Any, redraw_seed: int) -> Panel:
+    """The hidden panel of a seed with the same past and a fresh future.
+
+    Every random draw of a timestamp after `cut` is replaced by a fresh one
+    from `redraw_seed`, and so are the target's own shocks at `cut`: the
+    news and value shocks eta and eta^V, the flow shock xi, the noise e and
+    the factors' return noises eps_k. Every other draw at or before `cut`
+    is kept: the columns' noises, the factors' drift shocks, the market
+    volatility shock and the strength drift. So are the market (`Truth`),
+    the states' starts and the report schedule, which are not draws of a
+    timestamp: report dates stay where they were, so the redrawn panel's
+    null pattern is the original's. Every recursion is causal and a
+    period's columns use only the states and the shocks before it, so the
+    columns and `ret` up to `cut` are unchanged; the target at `cut`
+    changes.
+
+    Code that learns `redraw_seed` could tell a redrawn panel from the
+    original, so only trusted code calls this, with a seed derived like
+    `check_seed`.
+
+    Args:
+        seed: Dataset seed.
+        config: Generator parameters.
+        cut: A timestamp of the panel, or any value comparable with them.
+        redraw_seed: Non-negative integer seed for the fresh draws.
+
+    Returns:
+        A panel with the keys, row order and schema of
+        `hidden_data(seed, config).panel`.
+    """
+    truth = ground_truth(seed, config)
+    rows, periods, starts, phases = _seeded_draws(seed, config, truth, hidden=True)
+    # Children of a SeedSequence made here and used once, so no other call
+    # spawns from them (`_starts`).
+    fresh, fresh_drift = np.random.SeedSequence([seed, redraw_seed]).spawn(2)
+    fresh_rows, fresh_periods = _draws(
+        fresh,
+        fresh_drift,
+        config,
+        0,
+        config.n_visible + config.n_hidden,
+        _noisy(tuple(truth.columns)),
+    )
+    ts, asset = config.schema.timestamp, config.schema.asset
+    # The shocks in the target at t, which nothing known at t determines.
+    target_shocks = {
+        _ETA_NEWS,
+        _ETA_VALUE,
+        _XI,
+        _NOISE,
+        *(_eps(k) for k in range(n_factors(config))),
+    }
+    rows = common.splice(rows, fresh_rows, (ts, asset), cut, target_shocks)
+    periods = common.splice(periods, fresh_periods, (ts,), cut, target_shocks)
+    full, _ = _build(rows, periods, starts, phases, config, truth)
+    return _panel(full, config, truth)
+
+
+def visible_data(seed: int, config: Config) -> EvalData:
+    """Backtest data: the visible periods only.
+
+    Args:
+        seed: Dataset seed.
+        config: Generator parameters.
+
+    Returns:
+        The visible panel, scored after the walk-forward warm-up.
+    """
+    return EvalData(
+        generate(seed, config).panel,
+        cost=config.cost,
+        periods_per_year=config.periods_per_year,
+    )
+
+
+def hidden_data(seed: int, config: Config) -> EvalData:
+    """Scoring data: visible then hidden periods, scored on the hidden ones.
+
+    The market plants no leak, so no column is a suspect.
+
+    Args:
+        seed: Dataset seed.
+        config: Generator parameters.
+
+    Returns:
+        The full panel, the first hidden timestamp, a seed for the checks
+        derived from `seed`, the target's shocks (`Economic.innovation`),
+        and the redraw of its future.
+    """
+    market = generate(seed, config, hidden=True)
+    return EvalData(
+        market.panel,
+        market.hidden_start,
+        # As secret as the dataset seed it is derived from.
+        check_seed=common.hash_int(8, "checks", seed),
+        cost=config.cost,
+        periods_per_year=config.periods_per_year,
+        innovation=market.innovation,
+        redraw=functools.partial(redraw, seed, config),
+    )
+
+
+def _seeded_draws(
+    seed: int, config: Config, truth: Truth, hidden: bool
+) -> tuple[pl.DataFrame, pl.DataFrame, np.ndarray, list[int]]:
+    """The seed's draws: of the visible periods, then of the hidden ones if
+    `hidden`, each from its own stream; the states' starts and the report
+    schedule.
+
+    Args:
+        seed: Dataset seed.
+        config: Generator parameters.
+        truth: The seed's market.
+        hidden: Whether to draw the hidden periods too.
+
+    Returns:
+        Per-row and per-period draws, as `_draws` gives them, `_starts` and
+        `_report_phases`.
+    """
     streams = _streams(seed)
     noisy = _noisy(tuple(truth.columns))
     drift = streams[3].spawn(2)
@@ -1428,20 +1565,18 @@ def generate(seed: int, config: Config, hidden: bool = False) -> Economic:
     periods = pl.concat([p[1] for p in parts], rechunk=False)
     starts = _starts(streams[1], config)
     phases = _report_phases(streams[4], config)
-    full, factors = _build(rows, periods, starts, phases, config, truth)
-    features = tuple(truth.columns)
-    schema = dataclasses.replace(config.schema, features=features)
-    keys = (schema.timestamp, schema.asset)
-    panel = Panel(full.select(*keys, *features, schema.ret, schema.target), schema)
-    hidden_start = panel.timestamps[config.n_visible] if hidden else None
-    return Economic(
-        seed=seed,
-        panel=panel,
-        truth=truth,
-        hidden_start=hidden_start,
-        innovation=full.select(*keys, INNOVATION),
-        states=full.select(*keys, *STATES),
-        factors=factors,
+    return rows, periods, starts, phases
+
+
+def _panel(full: pl.DataFrame, config: Config, truth: Truth) -> Panel:
+    """The panel of `_build`'s rows: the keys, `Truth.columns`, `ret` and
+    the target."""
+    schema = dataclasses.replace(config.schema, features=tuple(truth.columns))
+    return Panel(
+        full.select(
+            schema.timestamp, schema.asset, *schema.features, schema.ret, schema.target
+        ),
+        schema,
     )
 
 
