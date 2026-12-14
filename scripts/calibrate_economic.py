@@ -2,21 +2,19 @@
 
 Three subcommands, each printing a line per task as it goes:
 
-- ic-sharpe: the IC-to-Sharpe table. Per mix of active mechanisms (every
-  subset of 2 to 4 of `economic.MECHANISMS`), the oracle's hidden net Sharpe
-  (one backtest, without the checks) on train tasks of `--secret` whose
-  market has that mix, against `Truth.oracle_ic`; fitted per mix as
-  Sharpe = c IC through the origin. Markets that leave no room for noise
-  are skipped and counted.
+- sharpe: the oracle's hidden net Sharpe (one backtest, without the
+  checks) on each eval task, with its `Truth.oracle_ic`, then the median
+  and interquartile range over the tasks: the spec's G7 band is a median,
+  so no task's Sharpe is scaled to it.
 - realism: `realism.stylised_facts` of each eval task's hidden panel, a
   summary per fact over the tasks, and, if the realism file exists, the
   facts outside its ranges.
 - truth: per eval task, each mechanism's proxy, as the oracle builds it
   (`economic.proxy_code`), its mean per-period Pearson IC on the hidden
   periods against the idiosyncratic return z (news, value, reversal) or
-  the total return (factor momentum), and the oracle's against the total
-  return; then per mechanism the measured IC regressed on
-  `MechanismTruth.column_ic` over the tasks. Strengths are held steady
+  the total return (factor momentum), and the oracle's prediction, from its
+  own features, against the total return; then per mechanism the measured
+  IC regressed on `MechanismTruth.column_ic` over the tasks. Strengths are held steady
   (no drift, decay, death or birth), as the closed forms assume.
 
 Task i of a split uses `synthetic.dataset_seed(i, secret, split)` and its
@@ -24,8 +22,7 @@ varied market (`synthetic.variation_seed`), as the tasksets do. Calibration
 uses the public secret "calibration".
 
 Usage:
-    uv run python scripts/calibrate_economic.py ic-sharpe [--seeds 30]
-        [--workers 3] [--out results/economic/ic_to_sharpe.csv] [--runs CSV]
+    uv run python scripts/calibrate_economic.py sharpe [--tasks 30] [--out CSV]
     uv run python scripts/calibrate_economic.py realism [--tasks 30] [--out CSV]
     uv run python scripts/calibrate_economic.py truth [--tasks 30] [--out CSV]
 """
@@ -34,7 +31,6 @@ import argparse
 import concurrent.futures
 import dataclasses
 import functools
-import itertools
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -47,9 +43,6 @@ from quantenv.alpha import compile_alpha
 from quantenv.sources import economic, synthetic
 
 SECRET = "calibration"
-MIXES = tuple(
-    mix for k in (2, 3, 4) for mix in itertools.combinations(economic.MECHANISMS, k)
-)
 REALISM_FILE = Path("results/economic/realism.json")
 STEADY = {"life_mix": (("steady", 1.0),), "drift_sd": 0.0}
 
@@ -76,36 +69,6 @@ def task(
 def mix_of(truth: economic.Truth) -> tuple[str, ...]:
     """The market's active mechanisms, in `MECHANISMS` order."""
     return tuple(name for name, m in truth.mechanisms.items() if m.on)
-
-
-def mix_tasks(
-    n: int, secret: str, base: economic.Config
-) -> tuple[dict[tuple[str, ...], list[int]], int]:
-    """The first `n` train tasks of each mix, in index order.
-
-    Args:
-        n: Tasks per mix.
-        secret: The taskset's secret.
-        base: The market.
-
-    Returns:
-        Per mix, its task indices; and how many tasks were skipped because
-        their market leaves no room for noise.
-    """
-    chosen: dict[tuple[str, ...], list[int]] = {mix: [] for mix in MIXES}
-    skipped = 0
-    for index in itertools.count():
-        if all(len(v) == n for v in chosen.values()):
-            return chosen, skipped
-        seed, config = task(index, secret, "train", base)
-        try:
-            mix = mix_of(economic.ground_truth(seed, config))
-        except ValueError:
-            skipped += 1
-            continue
-        if len(chosen[mix]) < n:
-            chosen[mix].append(index)
-    raise AssertionError("unreachable")
 
 
 def oracle_run(index: int, secret: str, split: str, base: economic.Config) -> dict:
@@ -161,49 +124,23 @@ def run_parallel(
     return pl.DataFrame(rows)
 
 
-def fit_sharpe_per_ic(runs: pl.DataFrame) -> pl.DataFrame:
-    """Per mix, the least-squares slope c of Sharpe = c IC through the
-    origin, its standard error and the residuals' standard deviation.
-
-    Args:
-        runs: `oracle_run` rows.
-
-    Returns:
-        One row per mix: `mix`, `n`, `c`, `c_se`, `resid_sd`, and the
-        median `oracle_ic` and `sharpe`.
-    """
-    x, y = pl.col("oracle_ic"), pl.col("sharpe")
-    c = (x * y).sum() / (x * x).sum()
-    resid_var = ((y - c * x) ** 2).sum() / (pl.len() - 1)
-    return (
-        runs.lazy()
-        .group_by("mix")
-        .agg(
-            pl.len().alias("n"),
-            c.alias("c"),
-            (resid_var / (x * x).sum()).sqrt().alias("c_se"),
-            resid_var.sqrt().alias("resid_sd"),
-            x.median().alias("median_oracle_ic"),
-            y.median().alias("median_sharpe"),
-        )
-        .sort("mix")
-        .collect()
+def sharpe(args: argparse.Namespace) -> None:
+    work = functools.partial(
+        oracle_run, secret=args.secret, split="eval", base=synthetic.ECONOMIC
     )
-
-
-def ic_sharpe(args: argparse.Namespace) -> None:
-    base = synthetic.ECONOMIC
-    chosen, skipped = mix_tasks(args.seeds, args.secret, base)
-    print(f"{args.seeds} train tasks per mix; {skipped} skipped (no room)")
-    order = [index for mix in MIXES for index in chosen[mix]]
-    work = functools.partial(oracle_run, secret=args.secret, split="train", base=base)
-    runs = run_parallel(work, order, args.workers)
-    if args.runs:
-        runs.write_csv(args.runs)
-    table = fit_sharpe_per_ic(runs)
-    table.write_csv(args.out)
+    runs = run_parallel(work, range(args.tasks), args.workers)
+    if args.out:
+        runs.write_csv(args.out)
+    summary = runs.select(
+        pl.len().alias("tasks"),
+        *(
+            pl.col(k).quantile(q).alias(f"{k}_{name}")
+            for k in ("sharpe", "oracle_ic", "rank_ic")
+            for name, q in (("q25", 0.25), ("median", 0.5), ("q75", 0.75))
+        ),
+    )
     with pl.Config(tbl_rows=-1, tbl_cols=-1):
-        print(table)
+        print(summary)
 
 
 def facts_run(index: int, secret: str, base: economic.Config) -> dict:
@@ -305,9 +242,11 @@ def truth_run(index: int, secret: str, base: economic.Config) -> list[dict]:
     proxies = compile_alpha(economic.proxy_code(truth, s, names))().features(
         panel.observable
     )
-    oracle_code = truth.oracle_code(s, config.n_visible)
-    oracle = compile_alpha(oracle_code)()
-    prediction = oracle.predict(oracle.features(panel.observable))
+    oracle = compile_alpha(truth.oracle_code(s, config.n_visible))()
+    # The prediction on the oracle's own features: their proxy columns are
+    # ranked, `proxies`' are not.
+    engineered = oracle.features(panel.observable)
+    prediction = engineered.select(oracle.predict(engineered)).to_series()
     frame = (
         proxies.select(s.timestamp, *map(economic.oracle_column, names))
         .with_columns(
@@ -420,16 +359,11 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
 
     sweep = commands.add_parser(
-        "ic-sharpe", help="fit the oracle's net Sharpe per unit IC, per mix"
+        "sharpe", help="the oracle's hidden net Sharpe on the eval tasks"
     )
-    sweep.add_argument("--seeds", type=int, default=30, help="train tasks per mix")
-    sweep.add_argument(
-        "--out",
-        default="results/economic/ic_to_sharpe.csv",
-        help="the fitted table",
-    )
-    sweep.add_argument("--runs", help="write the per-task runs to this CSV")
-    sweep.set_defaults(run=ic_sharpe)
+    sweep.add_argument("--tasks", type=int, default=30, help="eval tasks 0..N-1")
+    sweep.add_argument("--out", help="write the per-task runs to this CSV")
+    sweep.set_defaults(run=sharpe)
 
     facts = commands.add_parser(
         "realism", help="stylised facts of the eval tasks' hidden panels"

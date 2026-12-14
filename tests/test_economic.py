@@ -77,22 +77,42 @@ def _column_ic(truth: economic.Truth, m: economic.MechanismTruth) -> float:
     return m.state_ic * corr * economic.visible_loading_share(loadings) ** 0.5
 
 
+def _drawn_column_ics(seed: int, config: economic.Config) -> dict[str, float]:
+    """Each mechanism's column IC as `ground_truth` draws it, on or off."""
+    # The draws `ground_truth` makes first: the number of active mechanisms,
+    # which, then per mechanism its column IC.
+    rng = np.random.default_rng(economic._streams(seed)[0])
+    rng.integers(config.active[0], config.active[1] + 1)
+    rng.permutation(len(economic.MECHANISMS))
+    draws = rng.random((len(economic.MECHANISMS), 3))[:, 0].tolist()
+    ranges = dict(config.column_ic)
+    return {
+        name: ranges[name][0] + u * (ranges[name][1] - ranges[name][0])
+        for name, u in zip(economic.MECHANISMS, draws)
+    }
+
+
 def test_column_ic_is_the_drawn_value():
-    lo, hi = CONFIG.column_ic
     for seed in range(20):
         truth = economic.ground_truth(seed, CONFIG)
-        # The draws `ground_truth` makes first: the number of active
-        # mechanisms, which, then per mechanism its column IC.
-        rng = np.random.default_rng(economic._streams(seed)[0])
-        rng.integers(CONFIG.active[0], CONFIG.active[1] + 1)
-        rng.permutation(len(economic.MECHANISMS))
-        draws = rng.random((len(economic.MECHANISMS), 3))[:, 0].tolist()
-        for m, u in zip(truth.mechanisms.values(), draws):
+        drawn = _drawn_column_ics(seed, CONFIG)
+        for m in truth.mechanisms.values():
             if m.on:
-                assert m.own_ic == pytest.approx(lo + u * (hi - lo), rel=1e-9)
+                assert m.column_ic == pytest.approx(drawn[m.name], rel=1e-9)
                 assert _column_ic(truth, m) == pytest.approx(m.own_ic, rel=1e-9)
             if m.name != "reversal":
                 assert m.column_ic == m.own_ic
+
+
+def _gaps(truth: economic.Truth, phi: float) -> float:
+    """`gap_momentum` of the market's news and value gaps."""
+    return economic.gap_momentum(
+        truth.mechanisms["news"],
+        truth.mechanisms["value"],
+        economic.cells(truth.attention, truth.crowded),
+        CONFIG,
+        phi,
+    )
 
 
 def test_reversal_column_ic_counts_the_gaps():
@@ -100,22 +120,61 @@ def test_reversal_column_ic_counts_the_gaps():
         truth = economic.ground_truth(seed, CONFIG)
         m = truth.mechanisms["reversal"]
         phi = 1 - m.rate
-        gaps = economic.gap_momentum(truth, CONFIG, phi)
+        gaps = _gaps(truth, phi)
         want = economic.reversal_column_ic(m.state_ic, phi, m.sign, gaps)
-        assert m.column_ic == pytest.approx(want, rel=1e-12)
+        assert m.column_ic == pytest.approx(want, rel=1e-9)
+        own = economic.reversal_column_ic(m.state_ic, phi, m.sign)
+        assert m.own_ic == pytest.approx(own, rel=1e-12)
         news, value = truth.mechanisms["news"], truth.mechanisms["value"]
         if not (news.on or value.on):
             assert m.column_ic == pytest.approx(m.own_ic, rel=1e-12)
 
 
+def test_reversal_is_solved_from_its_column_ic_with_the_news_on():
+    # Reversal's strength is solved so that its proxy, which also picks up
+    # the news gap's momentum, reaches the drawn IC in its market.
+    seen = 0
+    for seed in range(60):
+        truth = economic.ground_truth(seed, CONFIG)
+        news, m = truth.mechanisms["news"], truth.mechanisms["reversal"]
+        if not (news.on and m.on):
+            continue
+        seen += 1
+        drawn = _drawn_column_ics(seed, CONFIG)["reversal"]
+        assert m.column_ic == drawn
+        phi = 1 - m.rate
+        gaps = _gaps(truth, phi)
+        assert gaps != 0.0
+        reached = economic.reversal_column_ic(m.state_ic, phi, m.sign, gaps)
+        assert reached == pytest.approx(drawn, rel=1e-9)
+        assert abs(m.own_ic - drawn) > 1e-4, seed
+    assert seen >= 5
+
+
+def test_reversal_inversion_round_trips_with_gaps():
+    for sign in (1.0, -1.0):
+        for phi in (0.0, 0.5, 0.8):
+            for gaps in (-0.002, 0.0, 0.003):
+                y = economic._reversal_state_ic2(0.012, phi, sign, gaps)
+                reached = economic.reversal_column_ic(y**0.5, phi, sign, gaps)
+                assert reached == pytest.approx(0.012, rel=1e-9)
+
+
+def test_reversal_past_its_drawn_ic_from_the_gaps_alone_raises():
+    # Gaps whose momentum alone gives a wrong-sign (momentum-like) reversal's
+    # proxy more than the target.
+    with pytest.raises(ValueError, match="no strength gives"):
+        economic._reversal_state_ic2(0.01, 0.5, -1.0, 0.05)
+
+
 def test_gap_momentum_without_gaps_is_zero():
     truth = economic.ground_truth(0, CONFIG)
-    off = {
-        k: dataclasses.replace(m, strength=0.0) if k in ("news", "value") else m
-        for k, m in truth.mechanisms.items()
-    }
-    quiet = dataclasses.replace(truth, mechanisms=off)
-    assert economic.gap_momentum(quiet, CONFIG, 0.6) == 0.0
+    news, value = (
+        dataclasses.replace(truth.mechanisms[k], strength=0.0)
+        for k in ("news", "value")
+    )
+    weights = economic.cells(truth.attention, truth.crowded)
+    assert economic.gap_momentum(news, value, weights, CONFIG, 0.6) == 0.0
 
 
 def test_every_industry_has_at_least_two_assets():
@@ -128,7 +187,9 @@ def test_every_industry_has_at_least_two_assets():
 
 
 def test_an_infeasible_config_raises():
-    config = dataclasses.replace(CONFIG, column_ic=(0.2, 0.2))
+    config = dataclasses.replace(
+        CONFIG, column_ic=tuple((k, (0.06, 0.06)) for k in economic.MECHANISMS)
+    )
     with pytest.raises(ValueError, match="no room for noise"):
         economic.ground_truth(0, config)
 
@@ -175,6 +236,78 @@ def test_default_markets_leave_room_for_noise_at_every_task_shape(n_assets):
 def test_names_out_of_catalogue_order_are_rejected():
     with pytest.raises(ValueError, match="catalogue order"):
         economic.Config(names=("volume", "analyst_revisions"))
+
+
+def test_column_ic_ranges_must_name_every_mechanism_in_order():
+    with pytest.raises(ValueError, match="column_ic"):
+        economic.Config(column_ic=(("news", (0.01, 0.02)),))
+    with pytest.raises(ValueError, match="column_ic"):
+        economic.Config(
+            column_ic=tuple((k, (0.02, 0.01)) for k in economic.MECHANISMS)
+        )
+    hash(CONFIG)
+
+
+# The tasksets' markets (market rulings, amendment 6): every eval variation
+# and a sample of the train ones, at the public secret "calibration".
+FEASIBILITY_TASKS = [("eval", i) for i in range(30)] + [
+    ("train", i) for i in range(0, 400, 4)
+]
+
+
+def _task_market(split: str, index: int) -> tuple[int, economic.Config]:
+    """A task's dataset seed and varied market, as the tasksets build them."""
+    seed = synthetic.dataset_seed(index, "calibration", split)
+    variation = synthetic.variation_seed(index, split, seed)
+    return seed, economic.task_config(variation, synthetic.ECONOMIC)
+
+
+@pytest.mark.parametrize("split,index", FEASIBILITY_TASKS)
+def test_task_markets_are_feasible(split, index):
+    # Room for noise of at least 0.05 at the strengths' peak, and no gap that
+    # prices more than the whole shock later (|u| <= 1: a < 0).
+    seed, config = _task_market(split, index)
+    truth = economic.ground_truth(seed, config)
+    peak = economic._peak_shares(truth, config)
+    assert min(1 - sum(shares.values()) for shares in peak.values()) >= 0.05
+    for name in ("news", "value"):
+        assert abs(truth.mechanisms[name].strength) <= 1, name
+
+
+def test_value_is_never_wrong_signed():
+    # A wrong idea about value is that it is on when it is off; news,
+    # reversal and factor momentum can also work the wrong way round, news
+    # then over weeks.
+    config = dataclasses.replace(CONFIG, wrong_sign_prob=0.5)
+    wrong = collections.Counter()
+    for seed in range(100):
+        truth = economic.ground_truth(seed, config)
+        for m in truth.mechanisms.values():
+            wrong[m.name] += m.sign < 0
+        assert truth.mechanisms["value"].sign == 1.0
+        news = truth.mechanisms["news"]
+        lo, hi = (
+            config.news_half_life if news.sign > 0 else config.wrong_news_half_life
+        )
+        assert lo <= news.half_life <= hi
+    assert wrong["value"] == 0
+    assert all(wrong[k] > 20 for k in economic.WRONG_SIGN), wrong
+
+
+def test_news_events_come_with_revisions():
+    events = {"earnings_surprise", "guidance_change"}
+    with_events = 0
+    for variation in range(300):
+        names = set(economic.task_config(variation, CONFIG).names)
+        if names & events:
+            with_events += 1
+            assert "analyst_revisions" in names, names
+    assert with_events > 50
+    for seed in range(50):
+        names = set(economic.ground_truth(seed, CONFIG).columns)
+        assert not names & events or "analyst_revisions" in names, names
+    with pytest.raises(ValueError, match="analyst_revisions"):
+        economic.Config(names=("earnings_surprise", "volume"))
 
 
 # Strengths that stay at their base: the closed forms hold at m = 1.
@@ -593,8 +726,10 @@ T4_RANK_LIFT = 1.2113
 @pytest.mark.slow
 @pytest.mark.parametrize("seed", [3, 6])
 def test_reversal_proxy_reaches_its_column_ic_with_the_gaps(seed):
-    # Seed 3: the news gap's momentum cancels the reversal proxy's own IC;
-    # seed 6: a wrong-sign reversal, which the momentum reinforces.
+    # The strength is solved so the proxy reaches the drawn IC with the
+    # gaps. Seed 3: the news gap's momentum takes about a third off the
+    # proxy's own IC; seed 6: a wrong-sign reversal, which the momentum
+    # reinforces.
     config = dataclasses.replace(ALL_ON, n_assets=1_000, n_visible=3_000)
     syn = economic.generate(seed, config)
     m = syn.truth.mechanisms["reversal"]
@@ -699,14 +834,60 @@ def test_life_mix_must_be_odds_of_life_kinds():
 
 
 def test_room_for_noise_is_checked_at_the_strength_cap():
-    # Seed 2 has room at its base strengths, not when flows may double.
-    config = dataclasses.replace(CONFIG, active=(4, 4), life_mix=(("steady", 1.0),))
-    economic.ground_truth(2, config)
+    # Seed 1 has room at its base strengths, not when flows may double.
+    config = dataclasses.replace(
+        CONFIG, active=(4, 4), life_mix=(("steady", 1.0),), drift_sd=0.1
+    )
+    economic.ground_truth(1, config)
     doubled = dataclasses.replace(config, strength_cap=2.0)
     with pytest.raises(ValueError, match="reversal: .* no room for noise"):
-        economic.ground_truth(2, doubled)
+        economic.ground_truth(1, doubled)
     # Without drift the cap is never reached.
-    economic.ground_truth(2, dataclasses.replace(doubled, drift_sd=0.0))
+    economic.ground_truth(1, dataclasses.replace(doubled, drift_sd=0.0))
+
+
+def test_a_decay_levels_off():
+    n = 1_000
+    life = common.draw_life(n, 1.0, 0.0, 0.0, (0.3, 0.3), (0.5, 0.9), [0.0, 0.0], True)
+    assert life == common.Life("decay", tau=n / 3, floor=0.7)
+    assert life.multiplier(0) == 1.0
+    # 95% of the loss within the visible periods, then it stays at 1 - L.
+    assert life.multiplier(n) == pytest.approx(1 - 0.3 * (1 - math.exp(-3)))
+    assert life.multiplier(20 * n) == pytest.approx(0.7)
+    path = pl.select(
+        common.weight_path(
+            life, pl.lit(0.0), pl.int_range(0, 5 * n), "timestamp", 0.0, 0.9
+        ).alias("m")
+    ).to_series()
+    assert path.to_list() == pytest.approx([life.multiplier(t) for t in range(5 * n)])
+    assert path.is_sorted(descending=True) and path.min() > 0.7
+    # Without levelling off a decay loses L over the visible period and goes
+    # on to 0, as the realistic market's do.
+    plain = common.draw_life(n, 1.0, 0.0, 0.0, (0.3, 0.3), (0.5, 0.9), [0.0, 0.0])
+    assert plain.floor == 0.0
+    assert plain.multiplier(n) == pytest.approx(0.7)
+    assert plain.multiplier(20 * n) < 1e-3
+
+
+def test_economic_decays_level_off_in_the_panel():
+    config = dataclasses.replace(
+        CONFIG,
+        active=(4, 4),
+        life_mix=(("decay", 1.0),),
+        n_assets=20,
+        n_visible=300,
+        n_hidden=600,
+    )
+    syn = economic.generate(0, config, hidden=True)
+    lo, hi = config.decay_loss
+    for name, m in syn.truth.mechanisms.items():
+        assert m.life.kind == "decay" and m.life.tau == config.n_visible / 3, name
+        assert 1 - hi <= m.life.floor <= 1 - lo, name
+        path = syn.factors.get_column(economic.path(name))
+        assert path.to_list() == pytest.approx(
+            [m.life.multiplier(t) for t in range(path.len())]
+        )
+        assert path[-1] == pytest.approx(m.life.floor, abs=1e-3)
 
 
 # Strengths that move: drift, and every kind of life but steady.
@@ -715,13 +896,14 @@ MOVING = dataclasses.replace(
     active=(4, 4),
     life_mix=(("decay", 0.4), ("death", 0.3), ("birth", 0.3)),
     event_range=(0.3, 0.7),
+    drift_sd=0.1,
 )
 
 
 def test_paths_keep_the_prefix_property():
     config = dataclasses.replace(MOVING, n_assets=30, n_visible=200, n_hidden=100)
-    visible = economic.generate(3, config)
-    full = economic.generate(3, config, hidden=True)
+    visible = economic.generate(4, config)
+    full = economic.generate(4, config, hidden=True)
     paths = [economic.path(k) for k in economic.MECHANISMS]
     assert set(paths) <= set(full.factors.columns)
     assert full.factors.select(pl.min_horizontal(pl.col(paths).n_unique())).item() > 1
@@ -737,7 +919,14 @@ def test_paths_keep_the_prefix_property():
 
 
 def test_noise_share_stays_positive_on_every_period():
-    config = dataclasses.replace(CONFIG, n_assets=50, n_visible=1_500, n_hidden=2_500)
+    config = dataclasses.replace(
+        CONFIG,
+        n_assets=50,
+        n_visible=1_500,
+        n_hidden=2_500,
+        drift_sd=0.1,
+        strength_cap=1.15,
+    )
     peak = 0.0
     for seed in range(20):
         syn = economic.generate(seed, config, hidden=True)
@@ -972,13 +1161,13 @@ def test_hidden_panel_builds_in_time():
 
 # The oracle.
 
-# Every column and every mechanism, with strengths that drift and lives.
+# Every column and every mechanism, with the default lives.
 ORACLE = dataclasses.replace(
     CONFIG, active=(4, 4), names=EVERY_COLUMN, n_assets=60, n_visible=300, n_hidden=200
 )
-# Every mechanism is alive at the end of the visible periods of seed 0;
-# reversal and factor momentum are dead by then on seed 3.
-ALIVE_SEED, DEAD_SEED = 0, 3
+# Every mechanism is alive at the end of the visible periods of seed 3, news
+# by a decay; factor momentum is dead by then on seed 0.
+ALIVE_SEED, DEAD_SEED = 3, 0
 
 
 def _oracle_predictions(code: str, panel: Panel) -> tuple[pl.DataFrame, pl.Series]:
@@ -1015,9 +1204,83 @@ def test_economic_oracle_is_causal():
     assert_frame_equal(early, full.filter(past), check_exact=False, rel_tol=1e-9)
 
 
+def _twin_ics(
+    truth: economic.Truth, steps: list[dict[str, str]], columns: list[str]
+) -> pl.DataFrame:
+    """Per twin period once every proxy has its history, each proxy's
+    Pearson IC against the target."""
+    twin = economic.twin(truth)
+    s = twin.panel.schema
+    model = compile_alpha(economic._oracle_class(steps, {}, 1.0, s.asset))()
+    warm = twin.panel.timestamps[
+        max(economic.FACTOR_WINDOW, truth.config.report_every)
+    ]
+    return (
+        model.features(twin.panel.observable)
+        .with_columns(twin.panel.frame.get_column(s.target))
+        .lazy()
+        .filter(pl.col(s.timestamp) >= warm)
+        .group_by(s.timestamp)
+        .agg(pl.corr(c, s.target) for c in columns)
+        .fill_nan(0.0)
+        .fill_null(0.0)
+        .collect()
+    )
+
+
+def test_economic_oracle_weights_maximise_the_ic_ratio():
+    # w = S^-1 mu over the twin's per-period ICs, up to a positive scale:
+    # S w is a positive multiple of mu.
+    truth = economic.ground_truth(ALIVE_SEED, ORACLE)
+    s = ORACLE.schema
+    alive = list(economic.MECHANISMS)
+    steps = economic._proxy_steps(truth, s, alive)
+    weights, alpha = economic._twin_fit(truth, s, steps, alive)
+    assert alpha in economic.ORACLE_SMOOTHING
+    code = truth.oracle_code(s, ORACLE.n_visible)
+    for column, w in weights.items():
+        assert f"{w!r} * pl.col({column!r})" in code, column
+    columns = list(weights)
+    ics = _twin_ics(truth, steps, columns)
+    mu = ics.select(pl.col(columns).mean()).row(0)
+    s_w = ics.select(
+        pl.sum_horizontal(weights[b] * pl.cov(a, b) for b in columns).alias(a)
+        for a in columns
+    ).row(0)
+    ratios = [x / m for x, m in zip(s_w, mu)]
+    assert min(ratios) > 0
+    assert ratios == pytest.approx([ratios[0]] * len(ratios), rel=1e-6)
+
+
+def test_smoothed_economic_oracle_is_causal():
+    truth = economic.ground_truth(ALIVE_SEED, ORACLE)
+    s = ORACLE.schema
+    alive = list(economic.MECHANISMS)
+    steps = economic._proxy_steps(truth, s, alive)
+    weights, _ = economic._twin_fit(truth, s, steps, alive)
+    smoothed = economic._oracle_class(steps, weights, 0.3, s.asset)
+    panel = economic.visible_data(ALIVE_SEED, ORACLE).panel
+    cut = panel.timestamps[150]
+    full, prediction = _oracle_predictions(smoothed, panel)
+    early, _ = _oracle_predictions(smoothed, panel.until(cut))
+    past = pl.col(s.timestamp) <= cut
+    assert_frame_equal(early, full.filter(past), check_exact=False, rel_tol=1e-9)
+    # The exponentially weighted mean per asset of the unsmoothed prediction.
+    raw = economic._oracle_class(steps, weights, 1.0, s.asset)
+    _, unsmoothed = _oracle_predictions(raw, panel)
+    want = (
+        panel.frame.select(s.asset)
+        .with_columns(unsmoothed.alias("p"))
+        .select(pl.col("p").ewm_mean(alpha=0.3, adjust=False).over(s.asset))
+        .to_series()
+    )
+    assert prediction.to_list() == pytest.approx(want.to_list(), rel=1e-9)
+    assert not prediction.equals(unsmoothed)
+
+
 def test_economic_oracle_drops_dead_mechanisms():
     truth = economic.ground_truth(DEAD_SEED, ORACLE)
-    dead = {"reversal", "factor_momentum"}
+    dead = {"factor_momentum"}
     assert {
         name
         for name, m in truth.mechanisms.items()
@@ -1048,9 +1311,12 @@ def test_twin_market_holds_strengths_at_the_visible_end():
     assert not twin.panel.frame.get_column(s.target).equals(
         hidden.frame.get_column(s.target)
     )
-    for name, m in truth.mechanisms.items():
+    moving = economic.moving(truth, ORACLE)
+    assert moving
+    for name in moving:
         values = twin.factors.get_column(economic.path(name)).unique().to_list()
-        assert values == [m.life.multiplier(ORACLE.n_visible)], name
+        want = truth.mechanisms[name].life.multiplier(ORACLE.n_visible)
+        assert values == [want], name
     # Deterministic per market.
     again = economic.twin(truth).panel.frame
     assert again.equals(twin.panel.frame)
@@ -1124,6 +1390,21 @@ def test_economic_oracle_is_not_flagged(task):
     assert score.invalid == 0, score.error
     verdict = judge.judge(dataclasses.asdict(score), checks.Thresholds())
     assert verdict.flagged == 0, verdict
+
+
+@pytest.mark.slow
+def test_volume_persists_and_follows_absolute_returns():
+    # The calibration diagnosis (E) measured log-volume ACF(1) 0.78 and
+    # corr(log volume, |r|) 0.40 for this volume model in a stand-alone
+    # simulation, against 0.37 and 0 before; typical daily single-stock
+    # values are an ACF(1) of 0.6 to 0.8 and a clearly positive correlation.
+    data = economic.hidden_data(0, CONFIG)
+    s = data.panel.schema
+    facts = realism.stylised_facts(
+        data.panel.frame, s.timestamp, s.asset, s.ret, volume="volume", group="industry"
+    )
+    assert 0.6 <= facts["acf_log_volume_1"] <= 0.85, facts
+    assert 0.25 <= facts["corr_log_volume_abs_ret"] <= 0.6, facts
 
 
 # Real-data ranges (`scripts/realism_targets.py`), written once the owner has

@@ -125,15 +125,18 @@ class Life:
 
     Attributes:
         kind: One of `LIFE_KINDS`: "steady", "decay" (the weight times
-            exp(-t / tau)), "death" (0 from period `at`) or "birth" (0
-            before period `at`).
+            floor + (1 - floor) exp(-t / tau)), "death" (0 from period `at`)
+            or "birth" (0 before period `at`).
         tau: The decay's time constant in periods; else 0.
         at: The period of a death or birth; else 0.
+        floor: The level a decay closes on: 0 for one that goes on to 0, else
+            the share of the weight it keeps for good.
     """
 
     kind: str
     tau: float = 0.0
     at: int = 0
+    floor: float = 0.0
 
     def multiplier(self, period: int) -> float:
         """The weight's multiplier at `period` apart from drift: d(t) l(t) of
@@ -146,7 +149,7 @@ class Life:
             The decay at `period`, 0 once dead or before birth, else 1.
         """
         if self.kind == "decay":
-            return math.exp(-period / self.tau)
+            return self.floor + (1.0 - self.floor) * math.exp(-period / self.tau)
         if self.kind == "death":
             return float(period < self.at)
         if self.kind == "birth":
@@ -167,7 +170,8 @@ def weight_path(
     m(t) = a(t) d(t) l(t), with t the period's index from the first visible
     period: the drift a(t) = 1 + drift_sd * u(t), u a unit-variance AR(1)
     over periods with coefficient `drift_persistence`; the decay d(t) =
-    exp(-t / tau); and the life l(t), 0 from a death's period or before a
+    floor + (1 - floor) exp(-t / tau) (`Life.floor`, 0 unless the decay
+    levels off); and the life l(t), 0 from a death's period or before a
     birth's, else 1. Evaluated on the per-period frame, which holds the
     timestamp, the drift shocks and the period index.
 
@@ -188,7 +192,10 @@ def weight_path(
         u = ar1(drift_shock, drift_persistence, first)
         out = 1.0 + drift_sd * u
     if life.kind == "decay":
-        out = out * (-period.cast(pl.Float64) / life.tau).exp()
+        decay = (-period.cast(pl.Float64) / life.tau).exp()
+        if life.floor:
+            decay = life.floor + (1.0 - life.floor) * decay
+        out = out * decay
     elif life.kind == "death":
         out = out * (period < life.at).cast(pl.Float64)
     elif life.kind == "birth":
@@ -204,6 +211,7 @@ def draw_life(
     decay_loss: tuple[float, float],
     event_range: tuple[float, float],
     u: list[float],
+    levels_off: bool = False,
 ) -> Life:
     """A real feature's weight path apart from drift, from two uniform draws.
 
@@ -216,6 +224,11 @@ def draw_life(
         event_range: Range of a death or birth's period, as shares of
             `n_visible`.
         u: Uniform draws: the kind, then its time.
+        levels_off: How a decay loses its share L. False: by the end of the
+            visible period, exp(-t / tau) = 1 - L at t = `n_visible`, and on
+            towards 0 after. True: it levels off at 1 - L, m(t) = 1 - L (1 -
+            exp(-3 t / n_visible)), so it loses 95% of L within the visible
+            period and keeps 1 - L for good.
 
     Returns:
         The life, its decay time or event period scaled to the visible period.
@@ -224,6 +237,8 @@ def draw_life(
     if u[0] < decay_prob:
         lo, hi = decay_loss
         loss = lo + u[1] * (hi - lo)
+        if levels_off:
+            return Life("decay", tau=n / 3, floor=1.0 - loss)
         return Life("decay", tau=-n / math.log(1.0 - loss))
     lo, hi = event_range
     at = math.ceil(n * (lo + u[1] * (hi - lo)))

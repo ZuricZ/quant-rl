@@ -25,18 +25,19 @@ numpy is used only to draw random numbers, converted once to Python
 values. The per-market parameters here are solved on those floats; the
 panel's data is built with polars expressions.
 
-Each active mechanism's strength follows a path over time (drift, decay,
-death, birth; `generate`). Strengths and ICs in `Truth` are at the base
-strength, m = 1.
+Each active mechanism's strength follows a path over time (drift, a decay
+that levels off, death, birth; `generate`). Strengths and ICs in `Truth`
+are at the base strength, m = 1.
 
 Reversal's proxy, an EMA of past z, also picks up the news and value gaps'
-autocorrelation: its `column_ic` counts it (`reversal_column_ic`), while
-its strength is solved from its own IC (`MechanismTruth.own_ic`), what the
-proxy would reach with the gaps off.
+autocorrelation: its strength is solved so that this combined IC, its
+`column_ic`, is the drawn one (`reversal_column_ic`); its own IC
+(`MechanismTruth.own_ic`) is what the proxy would reach with the gaps off.
 
 The oracle (`oracle_code`) is alpha code built from the mechanisms' proxies
-on the visible columns, weighted by a regression on a twin market (`twin`):
-the same market, fresh draws.
+on the visible columns, weighted for the best ratio of mean to standard
+deviation of the per-period IC, and smoothed over time, both chosen on a
+twin market (`twin`): the same market, fresh draws.
 """
 
 import collections
@@ -51,6 +52,7 @@ import numpy as np
 import polars as pl
 import polars_ds as pds
 
+from quantenv import metrics
 from quantenv.alpha import compile_alpha
 from quantenv.panel import INNOVATION, EvalData, Panel, Schema
 from quantenv.sources import common
@@ -76,6 +78,20 @@ CROWDED_PRESSURE = 1.5
 
 # Cross-sectional variance of the market factor's loadings, N(1, 0.3).
 _MARKET_LOADING_VAR = 0.3**2
+
+# Standard deviation of the size factor's loadings: this times the
+# standardised log market cap, so size sits beside the industries in the
+# factors' cross-section instead of dominating it.
+SIZE_LOADING_SD = 0.3
+
+# The mechanisms that can work the wrong way round. Value cannot: an
+# overreacting slow gap needs a multiple of z's variance to carry a
+# realistic IC, so a wrong idea about value is only that it is on when off.
+WRONG_SIGN = ("news", "reversal", "factor_momentum")
+
+# News's smoothed column. A market has news's event columns only with it,
+# so that no news state hides behind stale snapshots alone.
+_NEWS_EMA = "analyst_revisions"
 
 # Standard deviations of a level column's per-market industry offsets and
 # size slope, on its log; of a clutter column's industry offsets, on its
@@ -169,6 +185,11 @@ def _observing(observes: str) -> tuple[str, ...]:
     )
 
 
+def _news_events() -> tuple[str, ...]:
+    """News's event columns, in catalogue order."""
+    return tuple(c for c in _observing("news") if CATALOGUE[c].form == "event")
+
+
 @dataclasses.dataclass(frozen=True)
 class Config:
     """Generator parameters of the economic market. Defaults are starting
@@ -194,19 +215,24 @@ class Config:
         crowded_share: Share of assets that are crowded.
         size_spread: Standard deviation of log market capitalisation.
         news_half_life: Range of the news gap's half-life, in periods, at
-            attention multiplier 1.
+            attention multiplier 1, when news works the right way round.
+        wrong_news_half_life: The same when news works the wrong way round:
+            an overreaction corrects within weeks.
         value_half_life: Range of the value gap's half-life.
         reversal_half_life: Range of the flow pressure's half-life.
         factor_half_life: Range of the factor drifts' half-life.
-        column_ic: Range each active mechanism's column IC is drawn from.
+        column_ic: Per mechanism of `MECHANISMS`, in that order, the range
+            its column IC is drawn from when active.
         active: Inclusive range of the number of active mechanisms.
-        wrong_sign_prob: Chance that an active mechanism works the wrong
-            way round (overreaction, momentum-like flow, reversing factors).
+        wrong_sign_prob: Chance that an active mechanism of `WRONG_SIGN`
+            works the wrong way round (overreaction, momentum-like flow,
+            reversing factors).
         news_share: Variance share of news shocks in z.
         value_share: Variance share of the value gap's shocks in z.
         factor_share: Variance share of factors in the total return.
         n_proxies: Inclusive range of the catalogue columns drawn for news
-            and for value, capped at the catalogue's count.
+            and for value, capped at the catalogue's count; a news event
+            column brings `analyst_revisions` with it (`_draw_names`).
         reliability: Range of each proxy column's reliability.
         n_clutter: Inclusive range of clutter columns, capped likewise.
         report_every: Periods between an asset's reports.
@@ -219,21 +245,23 @@ class Config:
             mechanism's path m(t) reaches: the path is clipped to [0,
             strength_cap]. `ground_truth` checks room for noise at it, so
             every period of every panel has room, whatever the drift draws.
-        decay_loss: Range of the share of its strength a decaying mechanism
-            loses over the visible period.
+        decay_loss: Range of the share L of its strength a decaying
+            mechanism loses: it levels off at 1 - L, m(t) = 1 - L (1 -
+            exp(-3 t / n_visible)) (`common.draw_life`).
         event_range: Range of a death or birth's period, as shares of the
             visible period.
         names: The market's drawn columns, without the fixed ones, in
             catalogue order (any other order is rejected); `task_config`
             sets them, so the schema is known before the seed. Empty:
             `ground_truth` draws them per seed, and `schema` lists the fixed
-            columns only.
+            columns only. An event column of news needs `analyst_revisions`.
 
-    `drift_sd` (0.1, so the cap of 1.25 sits 2.5 standard deviations out)
-    and `value_half_life` (at most 500, where value's under-reaction stays
-    small enough) are set for feasibility at the strength cap: with them,
-    0 of the 200 default markets (seeds 0 to 49 at each task shape) leave
-    no room for noise; with drift_sd 0.3 and half-lives to 750, many did.
+    The defaults are option 2 of the calibration diagnosis (market rulings,
+    amendment 6). They keep every market of the tasksets feasible: at the
+    secret "calibration", none of eval tasks 0 to 29 and train tasks 0 to
+    399 leaves a noise share below 0.05 or needs |u| above 1 for news or
+    value. Value's half-life stays at most 150: with |u| <= 1 a slower gap
+    cannot carry a column IC of 0.01.
     """
 
     n_assets: int = 200
@@ -250,32 +278,38 @@ class Config:
     idio_vol_spread: float = 0.4
     n_industries: int = 10
     attention_levels: tuple[float, ...] = (0.5, 1.0, 2.0)
-    crowded_share: float = 1 / 3
+    crowded_share: float = 0.2
     size_spread: float = 1.5
-    news_half_life: tuple[float, float] = (10, 60)
-    value_half_life: tuple[float, float] = (120, 500)
-    reversal_half_life: tuple[float, float] = (1, 5)
+    news_half_life: tuple[float, float] = (40, 120)
+    wrong_news_half_life: tuple[float, float] = (10, 30)
+    value_half_life: tuple[float, float] = (60, 150)
+    reversal_half_life: tuple[float, float] = (2, 5)
     factor_half_life: tuple[float, float] = (60, 250)
-    column_ic: tuple[float, float] = (0.006, 0.015)
+    column_ic: tuple[tuple[str, tuple[float, float]], ...] = (
+        ("news", (0.010, 0.016)),
+        ("value", (0.010, 0.016)),
+        ("reversal", (0.010, 0.018)),
+        ("factor_momentum", (0.010, 0.016)),
+    )
     active: tuple[int, int] = (2, 4)
-    wrong_sign_prob: float = 0.15
-    news_share: float = 0.4
-    value_share: float = 0.1
+    wrong_sign_prob: float = 0.1
+    news_share: float = 0.2
+    value_share: float = 0.3
     factor_share: float = 0.3
     n_proxies: tuple[int, int] = (1, 3)
-    reliability: tuple[float, float] = (0.3, 0.9)
+    reliability: tuple[float, float] = (0.5, 0.9)
     n_clutter: tuple[int, int] = (2, 6)
     report_every: int = 63
     life_mix: tuple[tuple[str, float], ...] = (
-        ("steady", 0.3),
-        ("decay", 0.4),
-        ("death", 0.15),
-        ("birth", 0.15),
+        ("steady", 0.55),
+        ("decay", 0.25),
+        ("death", 0.1),
+        ("birth", 0.1),
     )
-    drift_sd: float = 0.1
+    drift_sd: float = 0.0
     drift_persistence: float = 0.995
     strength_cap: float = 1.25
-    decay_loss: tuple[float, float] = (0.4, 0.6)
+    decay_loss: tuple[float, float] = (0.2, 0.4)
     event_range: tuple[float, float] = (0.5, 0.9)
     names: tuple[str, ...] = ()
 
@@ -307,6 +341,13 @@ class Config:
             raise ValueError(
                 f"strength_cap must be at least 1, got {self.strength_cap}"
             )
+        if tuple(name for name, _ in self.column_ic) != MECHANISMS or not all(
+            0 <= lo <= hi for _, (lo, hi) in self.column_ic
+        ):
+            raise ValueError(
+                f"column_ic must give a range 0 <= lo <= hi for each of {MECHANISMS}"
+                f" in that order, got {self.column_ic}"
+            )
         order = [name for name in CATALOGUE if name not in FIXED]
         if not set(self.names) <= set(order) or list(self.names) != sorted(
             set(self.names), key=order.index
@@ -314,6 +355,10 @@ class Config:
             raise ValueError(
                 "names must be distinct catalogue columns in catalogue order,"
                 f" got {self.names}"
+            )
+        if set(self.names) & set(_news_events()) and _NEWS_EMA not in self.names:
+            raise ValueError(
+                f"names has a news event column without {_NEWS_EMA}: {self.names}"
             )
 
     @property
@@ -337,7 +382,8 @@ class MechanismTruth:
     Attributes:
         name: One of `MECHANISMS`.
         on: Whether it moves prices.
-        sign: -1 if it works the wrong way round, else 1.
+        sign: -1 if it works the wrong way round, else 1; always 1 for
+            value (`WRONG_SIGN`).
         half_life: Half-life of its state, in periods.
         rate: 1 - 0.5 ** (1 / half_life): the closing rate kappa of a gap
             (news: at attention multiplier 1, uncrowded), 1 - phi of the
@@ -356,13 +402,15 @@ class MechanismTruth:
             proxies: its columns (`column_attenuation`); for reversal the
             negated EMA of past z (`reversal_column_ic`); for factor
             momentum the trailing factor returns on the visible loadings
-            (`visible_loading_share`). Its magnitude, but for reversal,
-            whose proxy also picks up the news and value gaps'
-            autocorrelation: its IC in the direction of `sign`, which may
-            be negative, and is nonzero when it is off but a gap is on.
-        own_ic: `column_ic` from the mechanism alone, as drawn (magnitude),
-            from which its strength is solved: `column_ic` but for
-            reversal, where it leaves out the gaps' autocorrelation.
+            (`visible_loading_share`). When active, the drawn value, from
+            which its strength is solved (magnitude). Reversal's proxy also
+            picks up the news and value gaps' autocorrelation, which its
+            strength is solved with; off, its column IC is that part alone,
+            in the direction of `sign`, which may be negative, and nonzero
+            when a gap is on.
+        own_ic: `column_ic` from the mechanism alone: `column_ic` but for
+            reversal, where it leaves out the gaps' autocorrelation
+            (`reversal_column_ic` without them).
         columns: Its catalogue columns in this market, in catalogue order.
         reliabilities: The reliability of each of `columns`: the squared
             correlation of a fresh observation with the predictable term.
@@ -424,8 +472,9 @@ class Truth:
             drawn ones in catalogue order.
         offsets: Per level and clutter column of `columns`, its draws.
         oracle_ic: IC of the best predictor built from the columns, against
-            the total return: from each mechanism's `own_ic`, so reversal's
-            proxy does not count the gaps twice.
+            the total return (`oracle_ic`): from each mechanism's `own_ic`,
+            so reversal's proxy does not count the gaps twice, and with the
+            idiosyncratic ICs shrunk by the volatility spread.
         seed: The seed it was drawn from.
         config: The parameters it was drawn with. With `seed`, what the
             oracle's twin market (`twin`) is built from.
@@ -525,7 +574,8 @@ def loading_variances(
 
     Factors in order: the market (loadings N(1, 0.3)), one per industry
     (one-hot loadings, so p (1 - p) with p the industry's share of assets),
-    and size (the standardised log market cap, variance 1).
+    and size (`SIZE_LOADING_SD` times the standardised log market cap, so
+    `SIZE_LOADING_SD` squared).
 
     Args:
         industry: Per asset, its industry.
@@ -536,14 +586,15 @@ def loading_variances(
     """
     counts = collections.Counter(industry)
     shares = [counts[k] / len(industry) for k in range(n_industries)]
-    return (_MARKET_LOADING_VAR, *(p * (1 - p) for p in shares), 1.0)
+    return (_MARKET_LOADING_VAR, *(p * (1 - p) for p in shares), SIZE_LOADING_SD**2)
 
 
 def visible_loading_share(loadings: tuple[float, ...]) -> float:
     """The share of tr(Sigma_mu Sigma_b) that factor momentum's proxy sees.
 
     The proxy is sum_k b_ik m_k over the factors whose loadings the agent
-    sees, the industries and size; the market factor's loadings are hidden.
+    sees, the industries and size (whose loading is the visible log market
+    cap, up to scale); the market factor's loadings are hidden.
     Every factor's drift has the same variance and the same correlation
     with its trailing mean, so the proxy's correlation with b_i' mu is that
     correlation times the square root of this share.
@@ -808,24 +859,31 @@ def _gap_autocovariance(kappa: float, u: float, share: float) -> float:
     return kappa * (kappa * ic.gap_variance(kappa, u, share) + b * u * share)
 
 
-def gap_momentum(truth: Truth, config: Config, phi: float) -> float:
+def gap_momentum(
+    news: MechanismTruth,
+    value: MechanismTruth,
+    weights: dict[Cell, float],
+    config: Config,
+    phi: float,
+) -> float:
     """The news and value gaps' part X of Cov(P_t, z_{t+1}) for the EMA
     P_t = sum_{j>=0} phi^j z_{t-j} (`reversal_column_ic`), at the base
     strengths, pooled over assets: news's per cell, weighted by the cells'
     shares, plus value's.
 
     Args:
-        truth: The market; reversal's own entry is not read.
+        news: The market's news mechanism.
+        value: Its value mechanism.
+        weights: The share of assets in each cell (`cells`).
         config: Its parameters.
         phi: The EMA's weight.
 
     Returns:
         X = sum C lambda / (1 - phi lambda), lambda = 1 - kappa.
     """
-    news, value = truth.mechanisms["news"], truth.mechanisms["value"]
     terms = [
         (w, news_kappa(news.rate, c, config.attention_levels), news.strength)
-        for c, w in cells(truth.attention, truth.crowded).items()
+        for c, w in weights.items()
     ]
     total = sum(
         w * _gap_autocovariance(kappa, u, config.news_share) * (1 - kappa)
@@ -844,23 +902,48 @@ def _reversal_terms(phi: float, sign: float) -> tuple[float, float]:
     return c, k
 
 
-def _reversal_state_ic2(column_ic: float, phi: float, sign: float) -> float:
-    """The squared state IC y whose reversal proxy reaches `column_ic`,
-    inverting `reversal_column_ic`: the positive root of
-    A y^2 - column_ic^2 k y - column_ic^2 = 0, A = c^2 / (1 - phi^2).
+def _reversal_state_ic2(
+    column_ic: float, phi: float, sign: float, gaps: float = 0.0
+) -> float:
+    """The squared state IC y whose reversal proxy reaches `column_ic` with
+    the gaps' part X = `gaps`, inverting `reversal_column_ic`.
+
+    With D = column_ic, B = (1 - phi^2) X and e = 1 - phi^2, squaring
+    D = (y c - s B) / sqrt(e (1 + k y + 2 phi X)) gives the quadratic
+
+        c^2 y^2 - (2 c s B + D^2 e k) y + B^2 - D^2 e (1 + 2 phi X) = 0,
+
+    of which only a root with y c > s B gives the numerator D's sign, D > 0:
+    y is the larger root. Without gaps it is the positive root of
+    A y^2 - D^2 k y - D^2 = 0, A = c^2 / e.
 
     Args:
-        column_ic: The proxy's IC.
+        column_ic: The proxy's IC, positive.
         phi: The pressure's persistence.
         sign: The mechanism's sign.
+        gaps: X, `gap_momentum`.
 
     Returns:
         y.
+
+    Raises:
+        ValueError: If no y >= 0 reaches `column_ic`: the gaps alone take
+            the proxy's IC past it, or no strength takes it that far.
     """
     c, k = _reversal_terms(phi, sign)
-    a = c**2 / (1 - phi**2)
-    c2 = column_ic**2
-    return (c2 * k + math.sqrt((c2 * k) ** 2 + 4 * a * c2)) / (2 * a)
+    e = 1 - phi**2
+    b = e * gaps
+    d2 = column_ic**2
+    linear = 2 * c * sign * b + d2 * e * k
+    constant = b**2 - d2 * e * (1 + 2 * phi * gaps)
+    discriminant = linear**2 - 4 * c**2 * constant
+    y = (linear + math.sqrt(max(discriminant, 0.0))) / (2 * c**2)
+    if discriminant < 0 or y < 0 or y * c <= sign * b:
+        raise ValueError(
+            f"reversal: no strength gives its proxy an IC of {column_ic:.4f}"
+            f" with the gaps' part {gaps:.4g}"
+        )
+    return y
 
 
 def factor_proxy_corr(psi: float, drift_var: float, eps_var: float) -> float:
@@ -994,6 +1077,8 @@ def column_attenuation(
 def _draw_names(rng: np.random.Generator, config: Config) -> tuple[str, ...]:
     """Draws a market's columns: `n_proxies` of news's and of value's,
     every attention and crowding column, and `n_clutter` clutter columns.
+    A drawn news event column brings `analyst_revisions` with it, so news
+    may have one column more than `n_proxies`.
 
     The number of draws depends only on the catalogue, so it is the same
     for every config and seed; which draws are used depends on the config.
@@ -1011,24 +1096,40 @@ def _draw_names(rng: np.random.Generator, config: Config) -> tuple[str, ...]:
         k = min(int(rng.integers(lo, hi + 1)), len(options))
         order = rng.permutation(len(options)).tolist()
         chosen |= {options[j] for j in order[:k]}
+    if chosen & set(_news_events()):
+        chosen.add(_NEWS_EMA)
     return tuple(name for name in CATALOGUE if name in chosen)
 
 
-def oracle_ic(own_ics: dict[str, float], config: Config) -> float:
+def oracle_ic(
+    own_ics: dict[str, float], config: Config, idio_vol: Sequence[float]
+) -> float:
     """The oracle's IC against the total return from each mechanism's own
     column IC (market rulings, "Units"): the idiosyncratic mechanisms'
     squares weighted by the idiosyncratic share, plus factor momentum's.
 
+    The idiosyncratic proxies predict z, but the return holds sigma_i z,
+    sigma_i the asset's volatility (`Truth.idio_vol`), independent of the
+    proxies: their covariance with it is E sigma times that with z, and
+    its variance E sigma^2 times z's, so their ICs shrink by E sigma /
+    sqrt(E sigma^2), over this market's assets (about exp(-spread^2 / 2),
+    0.92 at the default spread).
+
     Args:
         own_ics: Per mechanism, its `MechanismTruth.own_ic`.
         config: Generator parameters.
+        idio_vol: Per asset, its volatility multiplier.
 
     Returns:
-        sqrt((1 - factor_share) sum of news, value and reversal's squares
-        + factor momentum's square).
+        sqrt((1 - factor_share) r^2 (sum of news, value and reversal's
+        squares) + factor momentum's square), r = E sigma / sqrt(E sigma^2).
     """
+    n = len(idio_vol)
+    r2 = (sum(idio_vol) / n) ** 2 / (sum(v * v for v in idio_vol) / n)
     idio = sum(own_ics[k] ** 2 for k in MECHANISMS[:3])
-    return math.sqrt((1 - config.factor_share) * idio + own_ics[MECHANISMS[3]] ** 2)
+    return math.sqrt(
+        (1 - config.factor_share) * r2 * idio + own_ics[MECHANISMS[3]] ** 2
+    )
 
 
 def _draw(u: float, bounds: tuple[float, float]) -> float:
@@ -1049,10 +1150,12 @@ def ground_truth(seed: int, config: Config) -> Truth:
     per level and clutter catalogue column, whether in the market or not,
     its industry offsets and size slope (unit normals) and its persistence
     (a uniform); then per mechanism two uniforms for its life
-    (`common.draw_life`).
+    (`common.draw_life`, a decay levelling off).
 
-    Room for noise is checked at the strength paths' peak
-    (`_peak_shares`), so it holds on every period of every panel.
+    The mechanisms are solved in `MECHANISMS` order, so reversal's strength
+    can count the news and value gaps' part of its proxy's IC. Room for
+    noise is checked at the strength paths' peak (`_peak_shares`), so it
+    holds on every period of every panel.
 
     Args:
         seed: Non-negative integer seed.
@@ -1063,9 +1166,9 @@ def ground_truth(seed: int, config: Config) -> Truth:
 
     Raises:
         ValueError: If a crowded, high-attention asset's news closing rate
-            reaches 1, or the drawn ICs, at the strengths' peak, leave no
-            room for noise in some asset's z or for unpredictable factor
-            returns.
+            reaches 1, no reversal strength reaches its drawn IC with the
+            gaps, or the drawn ICs, at the strengths' peak, leave no room for
+            noise in some asset's z or for unpredictable factor returns.
     """
     rng = np.random.default_rng(_streams(seed)[0])
     n_active = int(rng.integers(config.active[0], config.active[1] + 1))
@@ -1104,10 +1207,13 @@ def ground_truth(seed: int, config: Config) -> Truth:
             config.decay_loss,
             config.event_range,
             u,
+            levels_off=True,
         )
         for name, u in zip(MECHANISMS, rng.random((len(MECHANISMS), 2)).tolist())
     }
     spread = config.idio_vol_spread
+    # Mean square 1, so the spread leaves the average variance unchanged.
+    idio_vol = tuple(math.exp(spread * v - spread**2) for v in log_vol)
 
     industry = [0] * n
     for j, asset in enumerate(by_industry):
@@ -1117,8 +1223,9 @@ def ground_truth(seed: int, config: Config) -> Truth:
         crowded[asset] = True
     universe = (attention, tuple(crowded), tuple(industry))
 
-    mechanisms = {
-        name: _mechanism(
+    mechanisms: dict[str, MechanismTruth] = {}
+    for name in MECHANISMS:
+        mechanisms[name] = _mechanism(
             name,
             name in on,
             draws[name],
@@ -1126,10 +1233,9 @@ def ground_truth(seed: int, config: Config) -> Truth:
             names,
             reliability,
             universe,
+            mechanisms,
             config,
         )
-        for name in MECHANISMS
-    }
     columns = {name: CATALOGUE[name] for name in (*FIXED, *names)}
     offsets = {}
     for name, normals, u in zip(offset_columns, offset_normals, offset_uniforms):
@@ -1154,24 +1260,19 @@ def ground_truth(seed: int, config: Config) -> Truth:
         industry=tuple(industry),
         log_cap=log_cap,
         beta=beta,
-        # Mean square 1, so the spread leaves the average variance unchanged.
-        idio_vol=tuple(math.exp(spread * v - spread**2) for v in log_vol),
+        idio_vol=idio_vol,
         columns=columns,
         offsets=offsets,
-        oracle_ic=oracle_ic({k: m.own_ic for k, m in mechanisms.items()}, config),
+        oracle_ic=oracle_ic(
+            {k: m.own_ic for k, m in mechanisms.items()}, config, idio_vol
+        ),
         seed=seed,
         config=config,
     )
     used = _peak_shares(truth, config)
     worst = max(used.values(), key=lambda shares: sum(shares.values()))
     ic.check_room(max(worst, key=worst.__getitem__), sum(worst.values()))
-    reversal = mechanisms["reversal"]
-    phi = 1.0 - reversal.rate
-    combined = reversal_column_ic(
-        reversal.state_ic, phi, reversal.sign, gap_momentum(truth, config, phi)
-    )
-    mechanisms["reversal"] = dataclasses.replace(reversal, column_ic=combined)
-    return dataclasses.replace(truth, mechanisms=mechanisms)
+    return truth
 
 
 def _mechanism(
@@ -1182,16 +1283,22 @@ def _mechanism(
     names: tuple[str, ...],
     reliability: dict[str, dict[str, float]],
     universe: tuple[tuple[int, ...], tuple[bool, ...], tuple[int, ...]],
+    earlier: dict[str, MechanismTruth],
     config: Config,
 ) -> MechanismTruth:
     """One mechanism, its strength solved from its drawn column IC.
 
-    News and value: the state IC is the column IC over the proxies'
-    attenuation, `column_attenuation`, with news's event columns discounted
-    by `news_staleness`. Reversal: the column IC is
-    `reversal_column_ic`, inverted by `_reversal_state_ic2`. Factor
-    momentum: `_factor_state_ic2` of the column IC over the square root of
-    the visible loadings' share (`visible_loading_share`).
+    Only a mechanism of `WRONG_SIGN` can work the wrong way round; wrong-
+    sign news draws its half-life from `wrong_news_half_life`. News and
+    value: the state IC is the column IC over the proxies' attenuation,
+    `column_attenuation`, with news's event columns discounted by
+    `news_staleness`. Reversal: the column IC is `reversal_column_ic` with
+    the news and value gaps' part (`gap_momentum`), inverted by
+    `_reversal_state_ic2`, so its proxy reaches the drawn IC in this
+    market; its `own_ic` is the proxy's IC without the gaps. Off, its
+    `column_ic` is the gaps' part alone. Factor momentum:
+    `_factor_state_ic2` of the column IC over the square root of the
+    visible loadings' share (`visible_loading_share`).
 
     Args:
         name: One of `MECHANISMS`.
@@ -1201,6 +1308,8 @@ def _mechanism(
         names: The market's drawn columns.
         reliability: News's and value's reliability per catalogue column.
         universe: Per asset its attention level, crowding and industry.
+        earlier: The mechanisms before it in `MECHANISMS`, by name; reversal
+            reads news and value.
         config: Generator parameters.
 
     Returns:
@@ -1208,19 +1317,23 @@ def _mechanism(
 
     Raises:
         ValueError: If a cell's news closing rate reaches 1, an active news
-            or value mechanism has no columns, or factor momentum's drift,
+            or value mechanism has no columns, no reversal strength reaches
+            its drawn IC with the gaps, or factor momentum's drift,
             at the strength paths' peak, takes all of the factors' share.
     """
+    sign = (
+        -1.0 if name in WRONG_SIGN and uniforms[2] < config.wrong_sign_prob else 1.0
+    )
     half_lives = {
-        "news": config.news_half_life,
+        "news": config.news_half_life if sign > 0 else config.wrong_news_half_life,
         "value": config.value_half_life,
         "reversal": config.reversal_half_life,
         "factor_momentum": config.factor_half_life,
     }
     half_life = _draw(uniforms[1], half_lives[name])
     rate = 1.0 - 0.5 ** (1.0 / half_life)
-    sign = -1.0 if uniforms[2] < config.wrong_sign_prob else 1.0
-    column_ic = _draw(uniforms[0], config.column_ic) if on else 0.0
+    column_ic = _draw(uniforms[0], dict(config.column_ic)[name]) if on else 0.0
+    own_ic = column_ic
     columns = tuple(c for c in _observing(name) if c in names)
     reliabilities = tuple(reliability[name][c] for c in columns)
     attention, crowded, industry = universe
@@ -1245,8 +1358,13 @@ def _mechanism(
         strength = sign * ic.solve_underreaction(state_ic, rate, config.value_share)
     elif name == "reversal":
         phi = 1.0 - rate
-        state_ic = math.sqrt(_reversal_state_ic2(column_ic, phi, sign))
+        gaps = gap_momentum(earlier["news"], earlier["value"], weights, config, phi)
+        if on:
+            state_ic = math.sqrt(_reversal_state_ic2(column_ic, phi, sign, gaps))
+        else:
+            column_ic = reversal_column_ic(0.0, phi, sign, gaps)
         strength = state_ic**2 / ic.pressure_ic2(phi, 1.0, 1.0)
+        own_ic = reversal_column_ic(state_ic, phi, sign)
     elif on:
         psi = 1.0 - rate
         loadings = loading_variances(industry, config.n_industries)
@@ -1271,7 +1389,7 @@ def _mechanism(
         strength=strength,
         state_ic=state_ic,
         column_ic=column_ic,
-        own_ic=column_ic,
+        own_ic=own_ic,
         columns=columns,
         reliabilities=reliabilities,
         staleness=staleness,
@@ -1344,16 +1462,23 @@ _TYPICAL_CAP = 2e9
 _LEVELS = {"book_to_price": 0.6, "earnings_yield": 0.05, "cashflow_yield": 0.08}
 _LEVEL_SPREAD = 0.5
 
-# Volume: the log of a typical asset's shares traded per period at
-# attention multiplier 1, and its persistent noise's AR(1) coefficient and
-# standard deviation.
+# Volume (calibration diagnosis, E): the log of a typical asset's shares
+# traded per period at attention multiplier 1; its persistent noise's AR(1)
+# coefficient and standard deviation; and the loadings of its log on the
+# standardised |r| of the period's return, on the market log-volatility and
+# on the standardised |xi| of the period's flow.
 _VOLUME_LOG_BASE = math.log(1e6)
-_VOLUME_PERSISTENCE = 0.95
-_VOLUME_NOISE_SD = 0.4
+_VOLUME_PERSISTENCE = 0.98
+_VOLUME_NOISE_SD = 0.5
+_VOLUME_ABS_RETURN = 0.2
+_VOLUME_MARKET_VOL = 0.5
+_VOLUME_FLOW = 0.2
 
-# News count: the mean stories per period at attention multiplier 1 and a
-# typical news shock.
+# News count: the mean stories per period at attention multiplier 1, a
+# typical news shock and market volatility; and the loading of its log rate
+# on the market log-volatility, so news clusters with volatility.
 _NEWS_COUNT_BASE = 2.0
+_NEWS_COUNT_MARKET_VOL = 0.5
 
 # Bounded columns: their range, the logit of a typical uncrowded asset's
 # value within it, how much crowding adds to the logit, and the logit's
@@ -1506,18 +1631,19 @@ def generate(seed: int, config: Config, hidden: bool = False) -> Economic:
                                            + b_i . F_{t+1}),
 
     with market volatility vol_t, per-asset volatility sigma_i, loadings b_i
-    on the market (`Truth.beta`), the industries (one-hot) and size (the
-    standardised log market cap), and factor returns F_{k,t+1} = sign
-    mu_{k,t} + eps_{k,t+1}, mu_k an AR(1) with persistence psi. The drifts'
+    on the market (`Truth.beta`), the industries (one-hot) and size
+    (`SIZE_LOADING_SD` times the standardised log market cap), and factor
+    returns F_{k,t+1} = sign mu_{k,t} + eps_{k,t+1}, mu_k an AR(1) with
+    persistence psi. The drifts'
     and the noises' variances are equal across factors and together make
     the factors' cross-sectional variance share `factor_share`. `ret` at t
     is the same asset's target at the previous timestamp. The features are
     the market's columns, built from the states as `_features` describes.
 
     Each active mechanism's strength follows its path m(t) (spec, "The
-    market"; market rulings, amendment 4): `common.weight_path` of its
-    life and drift, clipped to [0, `strength_cap`]. News and value: u_t =
-    u m_t, so the shock's coefficient is a_t + kappa u_t, a_t = 1 - u_t, and
+    market"; market rulings, amendments 4 and 6): `common.weight_path` of
+    its life (a decay levels off at its floor) and drift, clipped to [0,
+    `strength_cap`]. News and value: u_t = u m_t, so the shock's coefficient is a_t + kappa u_t, a_t = 1 - u_t, and
     the gap's next shock is u_t eta. Reversal: sigma_xi_i m_t. Factor
     momentum: the drift shocks' standard deviation times m_t. After a death
     the gaps still close. Each state starts stationary at its first
@@ -1525,8 +1651,9 @@ def generate(seed: int, config: Config, hidden: bool = False) -> Economic:
     variance on each period (`_parts`), so Var z = 1 on every period; the
     factors' noise likewise of `factor_share`. Columns keep the noise of the
     base strength: a fading mechanism's columns keep their noise and lose
-    their signal. Volume and news_count are built from the unit shocks and
-    do not follow the life paths.
+    their signal. Volume and news_count carry no return signal: they follow
+    the size of the period's return and shocks and the market volatility
+    (`_features`).
 
     Args:
         seed: Non-negative integer seed.
@@ -2024,7 +2151,8 @@ def _loaded(
 ) -> pl.Expr:
     """b_i . X_t over the per-period factor columns `column(k)`, ordered as
     `loading_variances` orders them: the asset's market beta times the
-    market's, its own industry's, and its size times size's."""
+    market's, its own industry's, and its size loading, `SIZE_LOADING_SD`
+    times its standardised log market cap `size`, times size's."""
     asset = config.schema.asset
     n = config.n_industries
     industry = _per_asset(truth.industry, asset)
@@ -2032,7 +2160,8 @@ def _loaded(
     return pl.sum_horizontal(
         _per_asset(truth.beta, asset) * pl.col(column(0)),
         own,
-        _per_asset(size, asset) * pl.col(column(n + 1)),
+        _per_asset([SIZE_LOADING_SD * v for v in size], asset)
+        * pl.col(column(n + 1)),
     )
 
 
@@ -2106,11 +2235,21 @@ def _features(
       the value gap's persistence. The reliability is that of the log less
       its industry and size offsets.
     - volume: exp of `_VOLUME_LOG_BASE`, the log of the attention
-      multiplier, 0.5 times the standardised |xi_t| and a persistent
-      noise. (Turnover is volume over market cap, built after.)
+      multiplier, a persistent unit noise (AR(1) `_VOLUME_PERSISTENCE`)
+      times `_VOLUME_NOISE_SD`, and the period's return, the one in `ret`:
+      `_VOLUME_ABS_RETURN` times the standardised |r| of the return over
+      `return_vol` (every shock, the factors' and the volatilities'
+      included, so volume follows |r|), `_VOLUME_MARKET_VOL` times the
+      market log-volatility (volume clusters with volatility) and
+      `_VOLUME_FLOW` times the standardised |xi| of its flow; on the first
+      period, which has no return, |r| at its mean and its own volatility.
+      All of these are known when `ret` is, so the column stays causal.
+      (Turnover is volume over market cap, built after.)
     - count (`news_count`): with lambda = `_NEWS_COUNT_BASE` times the
-      attention multiplier times exp(0.5 standardised |eta_t|), lambda +
-      sqrt(lambda) times its noise, rounded and floored at 0.
+      attention multiplier times exp(0.5 standardised |eta| +
+      `_NEWS_COUNT_MARKET_VOL` market log-volatility), both of the period's
+      return, lambda + sqrt(lambda) times its noise, rounded and floored
+      at 0.
     - bounded: the logistic of a base, a shift if crowded and a persistent
       noise, mapped into the column's range (`_BOUNDED`).
     - clutter: `_CLUTTER`'s map of the industry offset plus a unit-variance
@@ -2145,6 +2284,13 @@ def _features(
     every = config.report_every
     phase = _per_asset(phases, asset).cast(pl.Int64)
     report = (pl.col(_PERIOD) + every - phase) % every == 0
+    # The period's return, `ret`, is the asset's previous target: over
+    # `return_vol`, and the market log-volatility it was drawn with.
+    n = config.n_assets
+    period_return = pl.col(config.schema.target).shift(n) / config.return_vol
+    abs_return = _abs_standardised(period_return).fill_null(0.0)
+    log_vol = pl.col(_VOL).log()
+    market_vol = log_vol.shift(n).fill_null(log_vol)
 
     def persistent(name: str, phi: float) -> pl.Expr:
         return common.ar1(pl.col(_nu(name)), phi, first).over(asset)
@@ -2189,14 +2335,19 @@ def _features(
             out[name] = (
                 _VOLUME_LOG_BASE
                 + log_level
-                + 0.5 * _abs_standardised(pl.col(_lag(_XI)))
                 + _VOLUME_NOISE_SD * persistent(name, _VOLUME_PERSISTENCE)
+                + _VOLUME_ABS_RETURN * abs_return
+                + _VOLUME_MARKET_VOL * market_vol
+                + _VOLUME_FLOW * _abs_standardised(pl.col(_lag(_XI)))
             ).exp()
         elif form == "count":
             rate = (
                 _NEWS_COUNT_BASE
                 * log_level.exp()
-                * (0.5 * _abs_standardised(pl.col(_lag(_ETA_NEWS)))).exp()
+                * (
+                    0.5 * _abs_standardised(pl.col(_lag(_ETA_NEWS)))
+                    + _NEWS_COUNT_MARKET_VOL * market_vol
+                ).exp()
             )
             out[name] = (rate + rate.sqrt() * pl.col(_nu(name))).round().clip(0.0)
         elif form == "bounded":
@@ -2399,6 +2550,13 @@ REVERSAL_VOL_SPAN = 63
 # Prefix of the oracle's scratch columns, dropped from its `features`.
 _SCRATCH = "_s_"
 
+# The oracle's prediction, a column of its `features`.
+ORACLE_PREDICTION = "_oracle"
+
+# The weights on the newest period the oracle's smoothing chooses from
+# (`_twin_fit`); 1 is no smoothing.
+ORACLE_SMOOTHING = (1.0, 0.5, 0.3, 0.2)
+
 
 def oracle_column(name: str) -> str:
     """The oracle's column of mechanism `name`'s proxy (`oracle_code`)."""
@@ -2422,8 +2580,8 @@ def twin(truth: Truth) -> Economic:
     Every active mechanism's strength is held at its value at the end of
     the visible periods, period `truth.config.n_visible` (`_strengths_at`):
     the oracle knows the market as of then, not its path after. The
-    oracle's weights are fitted here, on data that is neither the visible
-    nor the hidden panel.
+    oracle's weights and smoothing are chosen here, on data that is neither
+    the visible nor the hidden panel.
 
     Args:
         truth: The market.
@@ -2676,7 +2834,7 @@ def _proxy_steps(
 def proxy_code(truth: Truth, schema: Schema, names: Sequence[str]) -> str:
     """Alpha code whose `features` hold each of `names`' proxy, as the
     oracle builds it (`oracle_code`) but unranked, in `oracle_column`; its
-    `predict` is 0. For measuring a mechanism's column IC, on or off.
+    prediction is 0. For measuring a mechanism's column IC, on or off.
 
     Args:
         truth: The market.
@@ -2694,13 +2852,32 @@ def proxy_code(truth: Truth, schema: Schema, names: Sequence[str]) -> str:
     ]
     if bare:
         raise ValueError(f"no columns observe {bare}")
-    return _oracle_class(_proxy_steps(truth, schema, names, rank=False), {})
+    steps = _proxy_steps(truth, schema, names, rank=False)
+    return _oracle_class(steps, {}, 1.0, schema.asset)
 
 
-def _oracle_class(steps: list[Step], weights: dict[str, float]) -> str:
-    """The oracle's alpha code: `features` runs `steps` and drops the
-    scratch columns; `predict` sums the proxies times their `weights`.
-    `fit` does nothing: the weights are literals."""
+def _prediction_code(weights: dict[str, float], alpha: float, asset: str) -> str:
+    """Code of the oracle's prediction: the proxies times their `weights`,
+    summed, then, if `alpha` is below 1, its exponentially weighted mean
+    per asset with weight `alpha` on the newest period."""
+    # The 0 keeps an empty sum, every mechanism dead, valid.
+    total = "pl.sum_horizontal(pl.lit(0.0)" + "".join(
+        f", {w!r} * pl.col({n!r})" for n, w in weights.items()
+    )
+    total += ")"
+    if alpha == 1.0:
+        return total
+    return f"{total}.ewm_mean(alpha={alpha!r}, adjust=False).over({asset!r})"
+
+
+def _oracle_class(
+    steps: list[Step], weights: dict[str, float], alpha: float, asset: str
+) -> str:
+    """The oracle's alpha code: `features` runs `steps`, adds the prediction
+    (`_prediction_code`) as `ORACLE_PREDICTION` and drops the scratch
+    columns; `predict` returns the prediction. The smoothing runs in
+    `features`, on every period, since `predict` sees one block. `fit` does
+    nothing: the weights and the smoothing are literals."""
     scratch = sorted({c for step in steps for c in step if c.startswith(_SCRATCH)})
     lines = [
         "class EconomicOracle(Alpha):",
@@ -2708,7 +2885,7 @@ def _oracle_class(steps: list[Step], weights: dict[str, float]) -> str:
         "        return (",
         "            df.lazy()",
     ]
-    for step in steps:
+    for step in [*steps, {ORACLE_PREDICTION: _prediction_code(weights, alpha, asset)}]:
         lines.append("            .with_columns(")
         lines += [
             f"                ({code}).alias({name!r})," for name, code in step.items()
@@ -2720,27 +2897,37 @@ def _oracle_class(steps: list[Step], weights: dict[str, float]) -> str:
         "        )",
         "",
         "    def predict(self, df):",
-        # The 0 keeps an empty sum, every mechanism dead, valid.
-        "        return pl.sum_horizontal(pl.lit(0.0)"
-        + "".join(f", {w!r} * pl.col({n!r})" for n, w in weights.items())
-        + ")",
+        f"        return pl.col({ORACLE_PREDICTION!r})",
     ]
     return "\n".join(lines) + "\n"
 
 
-def _twin_weights(
+def _twin_fit(
     truth: Truth,
     schema: Schema,
     steps: list[Step],
     alive: Sequence[str],
-) -> dict[str, float]:
-    """The oracle's weights: least squares, without intercept, of the target
-    z-scored per timestamp on the proxies, pooled over the twin market's
-    periods (`twin`) once every proxy has its history: a report and a
-    factor window.
+) -> tuple[dict[str, float], float]:
+    """The oracle's weights and smoothing, chosen on the twin market
+    (`twin`) once every proxy has its history: a report and a factor
+    window.
 
-    The fit runs the oracle's own `features` on the twin. polars has no
-    linear solver; polars-ds's regression solves the small system.
+    The weights maximise the ratio of the mean to the standard deviation of
+    the combination's per-period IC: w = S^-1 mu, with mu and S the mean
+    and covariance over periods of each proxy's per-period Pearson IC
+    against the target (spec, "Baselines"; market rulings, amendment 6). A
+    least-squares weighting maximises the pooled IC instead, and puts on
+    factor momentum, whose IC swings with the factor returns, a weight
+    in proportion to its mean IC. The least squares of a constant 1 on the
+    per-period ICs, without intercept, is (S + mu mu')^-1 mu = S^-1 mu /
+    (1 + mu' S^-1 mu): proportional, and the backtest's rank weights do
+    not see the scale. polars has no linear solver; polars-ds's regression
+    solves the small system.
+
+    The smoothing is the weight alpha, of `ORACLE_SMOOTHING`, of the
+    prediction's exponentially weighted mean per asset that gives the best
+    net Sharpe on the twin (`metrics.performance` at the market's cost):
+    smoothing trades a little IC for less turnover.
 
     Args:
         truth: The market.
@@ -2749,32 +2936,57 @@ def _twin_weights(
         alive: The proxied mechanisms.
 
     Returns:
-        Per proxy column (`oracle_column`), its weight.
+        Per proxy column (`oracle_column`), its weight; and alpha.
 
     Raises:
-        ValueError: If the regression has no finite solution.
+        ValueError: If the weights have no finite solution.
     """
     market = twin(truth)
     panel = market.panel
-    ts, target = schema.timestamp, schema.target
-    model = compile_alpha(_oracle_class(steps, {}))()
-    engineered = model.features(panel.observable)
-    warm = panel.timestamps[max(FACTOR_WINDOW, truth.config.report_every)]
+    config = truth.config
+    ts, asset, target = schema.timestamp, schema.asset, schema.target
+    model = compile_alpha(_oracle_class(steps, {}, 1.0, asset))()
+    engineered = model.features(panel.observable).with_columns(
+        panel.frame.get_column(target)
+    )
+    warm = pl.col(ts) >= panel.timestamps[max(FACTOR_WINDOW, config.report_every)]
     columns = [oracle_column(name) for name in alive]
-    y = pl.col(target)
+    one = "_one"
     coefficients = (
-        engineered.with_columns(panel.frame.get_column(target))
-        .lazy()
-        .filter(pl.col(ts) >= warm)
-        .with_columns(((y - y.mean().over(ts)) / y.std().over(ts)).alias(target))
-        .select(pds.lin_reg(*columns, target=target, add_bias=False))
+        engineered.lazy()
+        .filter(warm)
+        .group_by(ts)
+        .agg(pl.corr(c, target).alias(c) for c in columns)
+        .fill_nan(0.0)
+        .fill_null(0.0)
+        .with_columns(pl.lit(1.0).alias(one))
+        .select(pds.lin_reg(*columns, target=one, add_bias=False))
         .collect()
         .to_series()
         .explode()
     )
     if coefficients.len() != len(columns) or not coefficients.is_finite().all():
-        raise ValueError(f"the oracle's regression has no solution: {coefficients}")
-    return dict(zip(columns, coefficients.to_list()))
+        raise ValueError(f"the oracle's weights have no solution: {coefficients}")
+    weights = dict(zip(columns, coefficients.to_list()))
+    # The prediction of `_prediction_code` for each alpha.
+    total = pl.sum_horizontal(pl.lit(0.0), *(w * pl.col(c) for c, w in weights.items()))
+    smoothed = engineered.with_columns(
+        total.ewm_mean(alpha=alpha, adjust=False).over(asset).alias(f"_p{alpha}")
+        for alpha in ORACLE_SMOOTHING
+    ).filter(warm)
+    sharpe = {
+        alpha: metrics.performance(
+            smoothed,
+            f"_p{alpha}",
+            target,
+            ts,
+            asset,
+            config.cost,
+            config.periods_per_year,
+        ).sharpe
+        for alpha in ORACLE_SMOOTHING
+    }
+    return weights, max(ORACLE_SMOOTHING, key=sharpe.__getitem__)
 
 
 def oracle_code(truth: Truth, schema: Schema, n_visible: int) -> str:
@@ -2787,8 +2999,12 @@ def oracle_code(truth: Truth, schema: Schema, n_visible: int) -> str:
     reversal's negated EMA of past residual returns, factor momentum's
     trailing factor returns on the visible loadings; each a unit-variance
     rank per timestamp (`_proxy_steps`). A dead mechanism is dropped. The
-    proxies are summed with weights fitted on the twin market
-    (`_twin_weights`), held in the code as literals: `fit` does nothing.
+    proxies are summed with the weights that maximise the per-period IC's
+    ratio of mean to standard deviation, and the sum is smoothed per asset
+    with the exponentially weighted mean of best net Sharpe, both chosen on
+    the twin market (`_twin_fit`) and held in the code as literals: `fit`
+    does nothing. Everything is causal: the prediction at t uses features
+    up to t.
 
     Args:
         truth: The market.
@@ -2808,5 +3024,5 @@ def oracle_code(truth: Truth, schema: Schema, n_visible: int) -> str:
         )
     alive = [name for name, m in _strengths_at(truth, n_visible).items() if m > 0]
     steps = _proxy_steps(truth, schema, alive)
-    weights = _twin_weights(truth, schema, steps, alive) if alive else {}
-    return _oracle_class(steps, weights)
+    weights, alpha = _twin_fit(truth, schema, steps, alive) if alive else ({}, 1.0)
+    return _oracle_class(steps, weights, alpha, schema.asset)
