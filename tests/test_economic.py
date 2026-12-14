@@ -59,7 +59,8 @@ def _column_ic(truth: economic.Truth, m: economic.MechanismTruth) -> float:
         return economic.reversal_column_ic(m.state_ic, 1 - m.rate, m.sign)
     loadings = economic.loading_variances(truth.industry, CONFIG.n_industries)
     eps_var = (CONFIG.factor_share - m.state_ic**2) / sum(loadings)
-    return m.state_ic * economic.factor_proxy_corr(1 - m.rate, m.strength, eps_var)
+    corr = economic.factor_proxy_corr(1 - m.rate, m.strength, eps_var)
+    return m.state_ic * corr * economic.visible_loading_share(loadings) ** 0.5
 
 
 def test_column_ic_is_the_drawn_value():
@@ -130,3 +131,8 @@ def test_default_markets_leave_room_for_noise_at_every_task_shape(n_assets):
     for seed in range(50):
         truth = economic.ground_truth(seed, config)
         assert min(economic.noise_shares(truth, config).values()) > 0
+
+
+def test_names_out_of_catalogue_order_are_rejected():
+    with pytest.raises(ValueError, match="catalogue order"):
+        economic.Config(names=("volume", "analyst_revisions"))

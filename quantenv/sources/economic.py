@@ -21,8 +21,14 @@ state and column ICs of news, value and reversal are against z; those of
 factor momentum, and the oracle's, against the total cross-sectional
 return, of variance 1, of which `Config.factor_share` comes from factors.
 
-numpy is used only to draw random numbers, converted once; every
-transformation of data is a polars expression.
+numpy is used only to draw random numbers, converted once to Python
+values. The per-market parameters here are solved on those floats; the
+panel's data is built with polars expressions.
+
+Caveat on column ICs: each mechanism's is computed as if it were the only
+serially correlated part of z. Reversal's proxy, an EMA of past z, also
+picks up the news and value gaps' momentum, so on a market with both its
+measured IC differs from `reversal_column_ic`.
 """
 
 import collections
@@ -190,10 +196,11 @@ class Config:
             loses over the visible period.
         event_range: Range of a death or birth's period, as shares of the
             visible period.
-        names: The market's drawn columns, in catalogue order, without the
-            fixed ones; `task_config` sets them, so the schema is known
-            before the seed. Empty: `ground_truth` draws them per seed, and
-            `schema` lists the fixed columns only.
+        names: The market's drawn columns, without the fixed ones, in
+            catalogue order (any other order is rejected); `task_config`
+            sets them, so the schema is known before the seed. Empty:
+            `ground_truth` draws them per seed, and `schema` lists the fixed
+            columns only.
     """
 
     n_assets: int = 200
@@ -250,10 +257,13 @@ class Config:
         lo, hi = self.active
         if not 0 <= lo <= hi <= len(MECHANISMS):
             raise ValueError(f"active must satisfy 0 <= lo <= hi <= {len(MECHANISMS)}")
-        drawable = set(CATALOGUE) - set(FIXED)
-        if len(set(self.names)) != len(self.names) or not set(self.names) <= drawable:
+        order = [name for name in CATALOGUE if name not in FIXED]
+        if not set(self.names) <= set(order) or list(self.names) != sorted(
+            set(self.names), key=order.index
+        ):
             raise ValueError(
-                f"names must be distinct catalogue columns, got {self.names}"
+                "names must be distinct catalogue columns in catalogue order,"
+                f" got {self.names}"
             )
 
     @property
@@ -282,14 +292,17 @@ class MechanismTruth:
         rate: 1 - 0.5 ** (1 / half_life): the closing rate kappa of a gap
             (news: at attention multiplier 1, uncrowded), 1 - phi of the
             flow pressure, 1 - psi of the factor drifts.
-        strength: The under-reaction u of a gap (negative when the sign
-            is), the mean over assets of the flow pressure's shock variance
-            sigma_xi^2, or each factor drift's shock variance.
+        strength: News and value: the under-reaction u of the gap, which
+            carries the sign (u < 0 when `sign` is -1). Reversal: the mean
+            over assets of the flow pressure's shock variance sigma_xi^2;
+            factor momentum: each factor drift's shock variance. Both are
+            positive; their sign is only in `sign`.
         state_ic: IC of its hidden state's predictable part, implied by
             `column_ic` (magnitude).
-        column_ic: IC its proxies reach, as drawn: its columns, -ret for
-            reversal, trailing factor returns for factor momentum
-            (magnitude).
+        column_ic: IC its proxies reach, as drawn: its columns; for
+            reversal the negated EMA of past z (`reversal_column_ic`); for
+            factor momentum the trailing factor returns on the visible
+            loadings (`visible_loading_share`) (magnitude).
         columns: Its catalogue columns in this market, in catalogue order.
         reliabilities: The reliability of each of `columns`.
         life: How its strength changes over time; None until drawn.
@@ -410,6 +423,24 @@ def loading_variances(
     return (_MARKET_LOADING_VAR, *(p * (1 - p) for p in shares), 1.0)
 
 
+def visible_loading_share(loadings: tuple[float, ...]) -> float:
+    """The share of tr(Sigma_mu Sigma_b) that factor momentum's proxy sees.
+
+    The proxy is sum_k b_ik m_k over the factors whose loadings the agent
+    sees, the industries and size; the market factor's loadings are hidden.
+    Every factor's drift has the same variance and the same correlation
+    with its trailing mean, so the proxy's correlation with b_i' mu is that
+    correlation times the square root of this share.
+
+    Args:
+        loadings: `loading_variances`, the market factor first.
+
+    Returns:
+        The loading variances' sum without the market's, over the sum.
+    """
+    return 1.0 - loadings[0] / sum(loadings)
+
+
 def noise_shares(truth: Truth, config: Config) -> dict[Cell, float]:
     """The variance share of each cell's noise in z, what the mechanisms
     leave of its variance 1.
@@ -463,22 +494,31 @@ def _used_shares(truth: Truth, config: Config) -> dict[Cell, dict[str, float]]:
 
 
 def reversal_column_ic(state_ic: float, phi: float, sign: float) -> float:
-    """IC of the reversal proxy -sign * r_t, r_t the last return in z.
+    """IC of the reversal proxy -sign * P_t, P_t = sum_{j>=0} phi^j z_{t-j},
+    the EMA with weight phi of the asset's past z.
 
-    The pressure's part of z_{t+1} is R_{t+1} = xi_{t+1} - s (1 - phi) q_t,
-    s = sign (s = 1 gives dq_{t+1}), its predictable part
-    p = -s (1 - phi) q_t. Everything else in z_{t+1} is independent of r_t,
-    so the proxy's IC is corr(r_t, q_t) times the state IC. Pooled over
-    assets, with S the mean of sigma_xi_i^2 and Var q_i = sigma_xi_i^2 /
-    (1 - phi^2):
+    The pressure's part of z_t is R_t = xi_t - s (1 - phi) q_{t-1}, s =
+    sign (s = 1 gives dq_t), and the predictable part of z_{t+1} is
+    p = -s (1 - phi) q_t. The rest of z is taken as serially uncorrelated
+    (exact when reversal is the only mechanism with serial correlation in
+    z; news and value add their own, see the module's caveat), so the
+    proxy's IC is corr(P_t, q_t) times the state IC. With sigma^2 the shock
+    variance, c = 1 + phi - s phi:
 
-        Cov(r_t, q_t) = Cov(R_t, q_t) = S (1 - s phi / (1 + phi)),
-        Var r_t = 1, Var q = S / (1 - phi^2).
+        Cov(R_{t-j}, q_t) = sigma^2 phi^j c / (1 + phi),
+        so Cov(P_t, q_t) = sigma^2 c / ((1 + phi) (1 - phi^2));
+        Cov(R_{t+h}, R_t) = sigma^2 phi^(h-1) (1 - phi) (phi / (1 + phi) - s)
+            for h >= 1, Var z = 1,
+        so (1 - phi^2) Var P_t = 1 + 2 sigma^2 phi (phi / (1 + phi) - s)
+            / (1 + phi).
 
-    With S = state_ic^2 (1 + phi) / (1 - phi) (`pressure_ic2` inverted),
-    corr(r_t, q_t) = state_ic (1 + phi - s phi). So the IC is state_ic^2
-    for reversal and state_ic^2 (1 + 2 phi) for momentum-like flow: the
-    last return is mostly other shocks.
+    Pooled over assets sigma^2 is its mean S, linear throughout. With
+    S = y (1 + phi) / (1 - phi), y = state_ic^2 (`pressure_ic2` inverted):
+
+        IC = y c / sqrt((1 - phi^2) (1 + k y)),
+        k = 2 phi (phi - s (1 + phi)) / (1 - phi^2).
+
+    At phi = 0 this is state_ic^2, the IC of -sign * r_t.
 
     Args:
         state_ic: The pressure's state IC.
@@ -488,7 +528,35 @@ def reversal_column_ic(state_ic: float, phi: float, sign: float) -> float:
     Returns:
         The proxy's IC.
     """
-    return state_ic**2 * (1.0 + phi - sign * phi)
+    y = state_ic**2
+    c, k = _reversal_terms(phi, sign)
+    return y * c / math.sqrt((1 - phi**2) * (1 + k * y))
+
+
+def _reversal_terms(phi: float, sign: float) -> tuple[float, float]:
+    """The c and k of `reversal_column_ic`."""
+    c = 1.0 + phi - sign * phi
+    k = 2 * phi * (phi - sign * (1 + phi)) / (1 - phi**2)
+    return c, k
+
+
+def _reversal_state_ic2(column_ic: float, phi: float, sign: float) -> float:
+    """The squared state IC y whose reversal proxy reaches `column_ic`,
+    inverting `reversal_column_ic`: the positive root of
+    A y^2 - column_ic^2 k y - column_ic^2 = 0, A = c^2 / (1 - phi^2).
+
+    Args:
+        column_ic: The proxy's IC.
+        phi: The pressure's persistence.
+        sign: The mechanism's sign.
+
+    Returns:
+        y.
+    """
+    c, k = _reversal_terms(phi, sign)
+    a = c**2 / (1 - phi**2)
+    c2 = column_ic**2
+    return (c2 * k + math.sqrt((c2 * k) ** 2 + 4 * a * c2)) / (2 * a)
 
 
 def factor_proxy_corr(psi: float, drift_var: float, eps_var: float) -> float:
@@ -551,7 +619,8 @@ def _draw_names(rng: np.random.Generator, config: Config) -> tuple[str, ...]:
     """Draws a market's columns: `n_proxies` of news's and of value's,
     every attention and crowding column, and `n_clutter` clutter columns.
 
-    A fixed number of draws whatever the config, so later draws stay put.
+    The number of draws depends only on the catalogue, so it is the same
+    for every config and seed; which draws are used depends on the config.
 
     Returns:
         The columns, in catalogue order.
@@ -653,7 +722,7 @@ def ground_truth(seed: int, config: Config) -> Truth:
 def _mechanism(
     name: str,
     on: bool,
-    u: list[float],
+    uniforms: list[float],
     names: tuple[str, ...],
     reliability: dict[str, dict[str, float]],
     universe: tuple[tuple[int, ...], tuple[bool, ...], tuple[int, ...]],
@@ -663,13 +732,14 @@ def _mechanism(
 
     News and value: the state IC is the column IC over the proxies'
     attenuation, `proxy_ic` of a state IC of 1. Reversal: the column IC is
-    `reversal_column_ic`, state_ic^2 (1 + phi - sign phi). Factor
-    momentum: `_factor_state_ic2`.
+    `reversal_column_ic`, inverted by `_reversal_state_ic2`. Factor
+    momentum: `_factor_state_ic2` of the column IC over the square root of
+    the visible loadings' share (`visible_loading_share`).
 
     Args:
         name: One of `MECHANISMS`.
         on: Whether it is active.
-        u: Uniform draws: its column IC, half-life and sign.
+        uniforms: Uniform draws: its column IC, half-life and sign.
         names: The market's drawn columns.
         reliability: News's and value's reliability per catalogue column.
         universe: Per asset its attention level, crowding and industry.
@@ -689,10 +759,10 @@ def _mechanism(
         "reversal": config.reversal_half_life,
         "factor_momentum": config.factor_half_life,
     }
-    half_life = _draw(u[1], half_lives[name])
+    half_life = _draw(uniforms[1], half_lives[name])
     rate = 1.0 - 0.5 ** (1.0 / half_life)
-    sign = -1.0 if u[2] < config.wrong_sign_prob else 1.0
-    column_ic = _draw(u[0], config.column_ic) if on else 0.0
+    sign = -1.0 if uniforms[2] < config.wrong_sign_prob else 1.0
+    column_ic = _draw(uniforms[0], config.column_ic) if on else 0.0
     columns = tuple(c for c in _observing(name) if c in names)
     reliabilities = tuple(reliability[name][c] for c in columns)
     attention, crowded, industry = universe
@@ -714,16 +784,19 @@ def _mechanism(
         strength = sign * ic.solve_underreaction(state_ic, rate, config.value_share)
     elif name == "reversal":
         phi = 1.0 - rate
-        state_ic = math.sqrt(column_ic / reversal_column_ic(1.0, phi, sign))
+        state_ic = math.sqrt(_reversal_state_ic2(column_ic, phi, sign))
         strength = state_ic**2 / ic.pressure_ic2(phi, 1.0, 1.0)
     elif on:
         psi = 1.0 - rate
-        drift_share = _factor_state_ic2(column_ic, psi, config.factor_share)
+        loadings = loading_variances(industry, config.n_industries)
+        visible = visible_loading_share(loadings)
+        drift_share = _factor_state_ic2(
+            column_ic / math.sqrt(visible), psi, config.factor_share
+        )
         # The factors' noise takes the rest of `factor_share`, equally
         # across factors like the drifts.
         ic.check_room(name, 1 - config.factor_share + drift_share)
         state_ic = math.sqrt(drift_share)
-        loadings = loading_variances(industry, config.n_industries)
         k = len(loadings)
         strength = drift_share / ic.factor_ic2((psi,) * k, (1.0,) * k, loadings, 1.0)
     return MechanismTruth(
