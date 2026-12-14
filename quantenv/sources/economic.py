@@ -25,6 +25,10 @@ numpy is used only to draw random numbers, converted once to Python
 values. The per-market parameters here are solved on those floats; the
 panel's data is built with polars expressions.
 
+Each active mechanism's strength follows a path over time (drift, decay,
+death, birth; `generate`). Strengths and ICs in `Truth` are at the base
+strength, m = 1.
+
 Caveat on column ICs: each mechanism's is computed as if it were the only
 serially correlated part of z. Reversal's proxy, an EMA of past z, also
 picks up the news and value gaps' momentum, so on a market with both its
@@ -199,10 +203,14 @@ class Config:
         n_clutter: Inclusive range of clutter columns, capped likewise.
         report_every: Periods between an asset's reports.
         life_mix: Each `common.LIFE_KINDS` kind of a mechanism's life with
-            its probability.
+            its probability; the probabilities sum to 1.
         drift_sd: Standard deviation of a mechanism's relative strength
             drift; 0 for none.
         drift_persistence: AR(1) coefficient of the strength drift.
+        strength_cap: The largest multiple of its base strength a
+            mechanism's path m(t) reaches: the path is clipped to [0,
+            strength_cap]. `ground_truth` checks room for noise at it, so
+            every period of every panel has room, whatever the drift draws.
         decay_loss: Range of the share of its strength a decaying mechanism
             loses over the visible period.
         event_range: Range of a death or birth's period, as shares of the
@@ -231,7 +239,7 @@ class Config:
     crowded_share: float = 1 / 3
     size_spread: float = 1.5
     news_half_life: tuple[float, float] = (10, 60)
-    value_half_life: tuple[float, float] = (120, 750)
+    value_half_life: tuple[float, float] = (120, 500)
     reversal_half_life: tuple[float, float] = (1, 5)
     factor_half_life: tuple[float, float] = (60, 250)
     column_ic: tuple[float, float] = (0.006, 0.015)
@@ -250,8 +258,9 @@ class Config:
         ("death", 0.15),
         ("birth", 0.15),
     )
-    drift_sd: float = 0.3
+    drift_sd: float = 0.1
     drift_persistence: float = 0.995
+    strength_cap: float = 1.25
     decay_loss: tuple[float, float] = (0.4, 0.6)
     event_range: tuple[float, float] = (0.5, 0.9)
     names: tuple[str, ...] = ()
@@ -268,6 +277,22 @@ class Config:
         lo, hi = self.active
         if not 0 <= lo <= hi <= len(MECHANISMS):
             raise ValueError(f"active must satisfy 0 <= lo <= hi <= {len(MECHANISMS)}")
+        kinds = [kind for kind, _ in self.life_mix]
+        odds = [p for _, p in self.life_mix]
+        if (
+            not set(kinds) <= set(common.LIFE_KINDS)
+            or len(set(kinds)) != len(kinds)
+            or min(odds, default=-1.0) < 0
+            or not math.isclose(sum(odds), 1.0)
+        ):
+            raise ValueError(
+                f"life_mix must give distinct kinds of {common.LIFE_KINDS}"
+                f" odds summing to 1, got {self.life_mix}"
+            )
+        if self.strength_cap < 1:
+            raise ValueError(
+                f"strength_cap must be at least 1, got {self.strength_cap}"
+            )
         order = [name for name in CATALOGUE if name not in FIXED]
         if not set(self.names) <= set(order) or list(self.names) != sorted(
             set(self.names), key=order.index
@@ -303,14 +328,18 @@ class MechanismTruth:
         rate: 1 - 0.5 ** (1 / half_life): the closing rate kappa of a gap
             (news: at attention multiplier 1, uncrowded), 1 - phi of the
             flow pressure, 1 - psi of the factor drifts.
-        strength: News and value: the under-reaction u of the gap, which
-            carries the sign (u < 0 when `sign` is -1). Reversal: the mean
-            over assets of the flow pressure's shock variance sigma_xi^2;
-            factor momentum: each factor drift's shock variance. Both are
-            positive; their sign is only in `sign`.
+        strength: Its base strength, which its path m(t) multiplies (see
+            `generate`). News and value: the under-reaction u of the gap,
+            which carries the sign (u < 0 when `sign` is -1). Reversal: the
+            mean over assets of the flow pressure's shock variance
+            sigma_xi^2; factor momentum: each factor drift's shock variance.
+            Both are positive; their sign is only in `sign`.
         state_ic: IC of its hidden state's predictable part, implied by
-            `column_ic` (magnitude).
-        column_ic: IC its proxies reach, as drawn: its columns
+            `column_ic` (magnitude), at the base strength (m = 1).
+        column_ic: IC its proxies reach at the base strength (m = 1), as
+            drawn; a column's noise keeps its m = 1 variance, so as the
+            strength fades the column keeps its noise and loses its signal.
+            The proxies: its columns
             (`column_attenuation`); for reversal the negated EMA of past z
             (`reversal_column_ic`); for factor momentum the trailing factor
             returns on the visible loadings (`visible_loading_share`)
@@ -321,7 +350,7 @@ class MechanismTruth:
         staleness: News: how much a forward-filled event column's
             correlation with the predictable term shrinks with its age
             (`news_staleness`); 1 for the other mechanisms.
-        life: How its strength changes over time; None until drawn.
+        life: How its strength changes over time apart from its drift.
     """
 
     name: str
@@ -335,7 +364,7 @@ class MechanismTruth:
     columns: tuple[str, ...]
     reliabilities: tuple[float, ...]
     staleness: float
-    life: Life | None
+    life: Life
 
 
 @dataclasses.dataclass(frozen=True)
@@ -392,8 +421,9 @@ class Truth:
 
 def _streams(seed: int) -> list[np.random.SeedSequence]:
     """Independent streams, in order: metadata, visible periods, hidden
-    periods, strength drift, events (the report schedule) and the oracle's
-    twin market. Spawning more children keeps these unchanged."""
+    periods, strength drift, events and the oracle's twin market. The events
+    stream is reserved for the report schedule (`_report_phases`), so that
+    `redraw` keeps it. Spawning more children keeps these unchanged."""
     if seed < 0:
         raise ValueError(f"seed must be non-negative, got {seed}")
     return np.random.SeedSequence(seed).spawn(6)
@@ -485,7 +515,7 @@ def visible_loading_share(loadings: tuple[float, ...]) -> float:
 
 def noise_shares(truth: Truth, config: Config) -> dict[Cell, float]:
     """The variance share of each cell's noise in z, what the mechanisms
-    leave of its variance 1.
+    leave of its variance 1, at their base strengths (m = 1).
 
     Args:
         truth: The market.
@@ -518,38 +548,148 @@ def pressure_variances(truth: Truth, config: Config) -> dict[Cell, float]:
     return {c: strength * pressure_scale(c, levels) / mean_scale for c in weights}
 
 
-def _used_shares(truth: Truth, config: Config) -> dict[Cell, dict[str, float]]:
-    """Each mechanism's variance share in z, per cell.
+# A variance share: a number, or per period a polars expression.
+type Share = float | pl.Expr
 
-    News, per asset: the predictable part kappa_i g plus the shock's part
+
+def _parts(
+    truth: Truth,
+    config: Config,
+    held: Callable[[str, float], Share],
+    now: Callable[[str], Share],
+) -> dict[Cell, dict[str, tuple[Share, Share]]]:
+    """Each mechanism's variance share in z, per cell, as the share of its
+    predictable part and that of its shock.
+
+    News, per asset: the predictable part kappa_i g and the shock's part
     (a + kappa_i u) eta, a = 1 - u, Var eta = news_share; value likewise,
     with its own rate and share, and no attention. An inactive gap has
     u = 0: its shocks are priced at once and still take their share.
-    Reversal: Var dq = 2 sigma_xi_i^2 / (1 + phi), sigma_xi_i^2 from
+    Reversal: the predictable part (1 - phi) q and the shock xi, of
+    variances (1 - phi)^2 sigma_xi_i^2 / (1 - phi^2) and sigma_xi_i^2,
+    together 2 sigma_xi_i^2 / (1 + phi), sigma_xi_i^2 from
     `pressure_variances`.
+
+    Along a strength path m (`generate`): u_t = u m_t, a_t = 1 - u_t and
+    sigma_xi^2 m_t^2 in the shocks, and a state's variance obeys
+    Var g_t = (1 - kappa)^2 (Var g_{t-1} + u_{t-1}^2 Var eta), likewise q's,
+    so it is its stationary variance at the base strength times a weighted
+    mean of past m^2 (`_held`).
+
+    Args:
+        truth: The market.
+        config: Its parameters.
+        held: Per mechanism and its state's AR(1) coefficient, its state's
+            variance relative to the stationary one at the base strength.
+        now: Per mechanism, its path's current value m_t.
+
+    Returns:
+        Per cell that has assets, per mechanism but factor momentum, the
+        pair (predictable share, shock share).
     """
     levels = config.attention_levels
-    weights = cells(truth.attention, truth.crowded)
     news, value, reversal = (truth.mechanisms[k] for k in MECHANISMS[:3])
     phi = 1.0 - reversal.rate
     pressure = pressure_variances(truth, config)
 
-    def gap(kappa: float, u: float, share: float) -> float:
+    # Squares as products, correctly rounded on every chunk of a period
+    # column, so the visible panel stays an exact prefix (`_period_states`).
+    def gap(name: str, kappa: float, u: float, share: float) -> tuple[Share, Share]:
+        coefficient = 1 - (1 - kappa) * u * now(name)
         return (
-            kappa**2 * ic.gap_variance(kappa, u, share)
-            + (1 - u + kappa * u) ** 2 * share
+            kappa**2 * ic.gap_variance(kappa, u, share) * held(name, 1 - kappa),
+            share * coefficient * coefficient,
         )
 
+    flow = now("reversal")
     out = {}
-    for cell in weights:
+    for cell, p in pressure.items():
+        kappa = news_kappa(news.rate, cell, levels)
         out[cell] = {
-            "news": gap(
-                news_kappa(news.rate, cell, levels), news.strength, config.news_share
+            "news": gap("news", kappa, news.strength, config.news_share),
+            "value": gap("value", value.rate, value.strength, config.value_share),
+            "reversal": (
+                (1 - phi) ** 2 / (1 - phi**2) * p * held("reversal", phi),
+                p * flow * flow,
             ),
-            "value": gap(value.rate, value.strength, config.value_share),
-            "reversal": 2 * pressure[cell] / (1 + phi),
         }
     return out
+
+
+def _used_shares(
+    truth: Truth,
+    config: Config,
+    moving: Sequence[str] = (),
+    held: float = 1.0,
+    now: float = 1.0,
+) -> dict[Cell, dict[str, float]]:
+    """Each mechanism's variance share in z, per cell (`_parts`).
+
+    Args:
+        truth: The market.
+        config: Its parameters.
+        moving: The mechanisms whose strength is off its base.
+        held: Their states' variance relative to the stationary one at the
+            base strength.
+        now: Their paths' current value.
+
+    Returns:
+        Per cell that has assets, per mechanism but factor momentum, its
+        share.
+    """
+    parts = _parts(
+        truth,
+        config,
+        lambda name, _: held if name in moving else 1.0,
+        lambda name: now if name in moving else 1.0,
+    )
+    return {
+        cell: {name: p + q for name, (p, q) in shares.items()}
+        for cell, shares in parts.items()
+    }
+
+
+def moving(truth: Truth, config: Config) -> tuple[str, ...]:
+    """The active mechanisms whose strength moves: those that drift, or
+    whose life is not steady.
+
+    Args:
+        truth: The market.
+        config: Its parameters.
+
+    Returns:
+        Their names, in `MECHANISMS` order.
+    """
+    return tuple(
+        name
+        for name, m in truth.mechanisms.items()
+        if m.on and (config.drift_sd > 0 or m.life.kind != "steady")
+    )
+
+
+def _peak(config: Config) -> float:
+    """The largest value a strength path takes: `strength_cap` with drift,
+    else 1 (decay, death and birth only lower it)."""
+    return config.strength_cap if config.drift_sd > 0 else 1.0
+
+
+def _peak_shares(truth: Truth, config: Config) -> dict[Cell, dict[str, float]]:
+    """Each mechanism's largest variance share in z over every period, per
+    cell: a bound on `_used_shares` along any strength path in [0, peak].
+
+    A moving mechanism's state variance is a weighted mean of its past
+    squared path, at most peak^2 times its stationary one; its shocks'
+    share is convex in the path's current value, so largest at 0 or at
+    the peak. Each is bounded separately, so their sum bounds every
+    period's. Without moving mechanisms these are the shares at m = 1.
+    """
+    names = moving(truth, config)
+    peak = _peak(config)
+    ends = [_used_shares(truth, config, names, peak**2, now) for now in (0.0, peak)]
+    return {
+        cell: {k: max(end[cell][k] for end in ends) for k in shares}
+        for cell, shares in ends[0].items()
+    }
 
 
 def reversal_column_ic(state_ic: float, phi: float, sign: float) -> float:
@@ -694,9 +834,10 @@ def news_staleness(rate: float, weights: dict[Cell, float], config: Config) -> f
     staleness: the stale snapshot is s kappa g_t plus a part uncorrelated
     with kappa g_t and with every other column's noise, so a stale column
     of reliability R is a proxy of reliability R s^2 (`column_attenuation`).
-    This is exact for the pooled correlation, which the mean per-period
-    cross-sectional IC equals up to the ratio-of-means approximation the
-    other closed forms make.
+    This is exact in expectation over uniform phases for the pooled
+    correlation; a market's realised phases are a finite sample of them.
+    The mean per-period cross-sectional IC equals the pooled correlation up
+    to the ratio-of-means approximation the other closed forms make.
 
     Args:
         rate: News's closing rate at attention multiplier 1, uncrowded.
@@ -785,7 +926,11 @@ def ground_truth(seed: int, config: Config) -> Truth:
     attention, crowding, log market cap, market beta and volatility; then
     per level and clutter catalogue column, whether in the market or not,
     its industry offsets and size slope (unit normals) and its persistence
-    (a uniform).
+    (a uniform); then per mechanism two uniforms for its life
+    (`common.draw_life`).
+
+    Room for noise is checked at the strength paths' peak
+    (`_peak_shares`), so it holds on every period of every panel.
 
     Args:
         seed: Non-negative integer seed.
@@ -796,8 +941,9 @@ def ground_truth(seed: int, config: Config) -> Truth:
 
     Raises:
         ValueError: If a crowded, high-attention asset's news closing rate
-            reaches 1, or the drawn ICs leave no room for noise in some
-            asset's z or for unpredictable factor returns.
+            reaches 1, or the drawn ICs, at the strengths' peak, leave no
+            room for noise in some asset's z or for unpredictable factor
+            returns.
     """
     rng = np.random.default_rng(_streams(seed)[0])
     n_active = int(rng.integers(config.active[0], config.active[1] + 1))
@@ -826,6 +972,19 @@ def ground_truth(seed: int, config: Config) -> Truth:
         (len(offset_columns), config.n_industries + 1)
     ).tolist()
     offset_uniforms = rng.random(len(offset_columns)).tolist()
+    mix = dict(config.life_mix)
+    lives = {
+        name: common.draw_life(
+            config.n_visible,
+            mix.get("decay", 0.0),
+            mix.get("death", 0.0),
+            mix.get("birth", 0.0),
+            config.decay_loss,
+            config.event_range,
+            u,
+        )
+        for name, u in zip(MECHANISMS, rng.random((len(MECHANISMS), 2)).tolist())
+    }
     spread = config.idio_vol_spread
 
     industry = [0] * n
@@ -838,7 +997,14 @@ def ground_truth(seed: int, config: Config) -> Truth:
 
     mechanisms = {
         name: _mechanism(
-            name, name in on, draws[name], names, reliability, universe, config
+            name,
+            name in on,
+            draws[name],
+            lives[name],
+            names,
+            reliability,
+            universe,
+            config,
         )
         for name in MECHANISMS
     }
@@ -874,7 +1040,7 @@ def ground_truth(seed: int, config: Config) -> Truth:
         offsets=offsets,
         oracle_ic=math.sqrt((1 - config.factor_share) * idio + factor),
     )
-    used = _used_shares(truth, config)
+    used = _peak_shares(truth, config)
     worst = max(used.values(), key=lambda shares: sum(shares.values()))
     ic.check_room(max(worst, key=worst.__getitem__), sum(worst.values()))
     return truth
@@ -884,6 +1050,7 @@ def _mechanism(
     name: str,
     on: bool,
     uniforms: list[float],
+    life: Life,
     names: tuple[str, ...],
     reliability: dict[str, dict[str, float]],
     universe: tuple[tuple[int, ...], tuple[bool, ...], tuple[int, ...]],
@@ -902,6 +1069,7 @@ def _mechanism(
         name: One of `MECHANISMS`.
         on: Whether it is active.
         uniforms: Uniform draws: its column IC, half-life and sign.
+        life: Its life.
         names: The market's drawn columns.
         reliability: News's and value's reliability per catalogue column.
         universe: Per asset its attention level, crowding and industry.
@@ -912,8 +1080,8 @@ def _mechanism(
 
     Raises:
         ValueError: If a cell's news closing rate reaches 1, an active news
-            or value mechanism has no columns, or factor momentum's drift
-            takes all of the factors' share.
+            or value mechanism has no columns, or factor momentum's drift,
+            at the strength paths' peak, takes all of the factors' share.
     """
     half_lives = {
         "news": config.news_half_life,
@@ -959,8 +1127,10 @@ def _mechanism(
             column_ic / math.sqrt(visible), psi, config.factor_share
         )
         # The factors' noise takes the rest of `factor_share`, equally
-        # across factors like the drifts.
-        ic.check_room(name, 1 - config.factor_share + drift_share)
+        # across factors like the drifts, on every period: the drifts'
+        # variance is at most the peak's square times its base.
+        peak = _peak(config)
+        ic.check_room(name, 1 - config.factor_share + drift_share * peak**2)
         state_ic = math.sqrt(drift_share)
         k = len(loadings)
         strength = drift_share / ic.factor_ic2((psi,) * k, (1.0,) * k, loadings, 1.0)
@@ -976,7 +1146,7 @@ def _mechanism(
         columns=columns,
         reliabilities=reliabilities,
         staleness=staleness,
-        life=None,
+        life=life,
     )
 
 
@@ -1122,6 +1292,29 @@ def n_factors(config: Config) -> int:
     return config.n_industries + 2
 
 
+def path(name: str) -> str:
+    """The per-period column of mechanism `name`'s strength path m(t)
+    (`Economic.factors`)."""
+    return f"_m_{name}"
+
+
+def noise_share(j: int) -> str:
+    """The per-period column of the noise share in z of the assets of the
+    j-th cell, in `cells` order (`Economic.factors`)."""
+    return f"_noise_share{j}"
+
+
+def _innovation_sd(j: int) -> str:
+    """The per-period column of the standard deviation of the shocks drawn
+    for z of the assets of the j-th cell."""
+    return f"_innovation_sd{j}"
+
+
+def _drift_shock(name: str) -> str:
+    """The per-period shock column of mechanism `name`'s strength drift."""
+    return f"_drift_shock_{name}"
+
+
 def industry_names(config: Config) -> tuple[str, ...]:
     """The categories of the `industry` column, in industry order."""
     return tuple(f"industry_{k:02d}" for k in range(config.n_industries))
@@ -1139,14 +1332,19 @@ class Economic:
         hidden_start: First hidden timestamp, or None if the panel holds only
             the visible periods.
         innovation: Per row, the shocks drawn for its target, divided by
-            their per-asset standard deviation, in column `INNOVATION`;
+            their standard deviation for its asset and period, in column
+            `INNOVATION`;
             keyed by timestamp and asset in panel order. Kept out of the
             panel so it cannot reach agent code.
         states: Per row, the hidden states `STATES`, keyed like
             `innovation`. Never in the panel.
         factors: Per timestamp, the market volatility `_vol`, each factor's
             drift (`mu`) and return (`factor`), the factors ordered as
-            `loading_variances` orders them. Never in the panel.
+            `loading_variances` orders them; and, if any mechanism's strength
+            moves (`moving`), each moving mechanism's path (`path`) and its
+            previous period's, and each cell's noise share in z
+            (`noise_share`) and shocks' standard deviation. Never in the
+            panel.
     """
 
     seed: int
@@ -1187,6 +1385,19 @@ def generate(seed: int, config: Config, hidden: bool = False) -> Economic:
     is the same asset's target at the previous timestamp. The features are
     the market's columns, built from the states as `_features` describes.
 
+    Each active mechanism's strength follows its path m(t) (spec, "The
+    market"; market rulings, amendment 4): `common.weight_path` of its
+    life and drift, clipped to [0, `strength_cap`]. News and value: u_t =
+    u m_t, so the shock's coefficient is a_t + kappa u_t, a_t = 1 - u_t, and
+    the gap's next shock is u_t eta. Reversal: sigma_xi_i m_t. Factor
+    momentum: the drift shocks' standard deviation times m_t. After a death
+    the gaps still close. Each state starts stationary at its first
+    period's strength. The noise takes what the mechanisms leave of z's
+    variance on each period (`_parts`), so Var z = 1 on every period; the
+    factors' noise likewise of `factor_share`. Columns keep the noise of the
+    base strength: a fading mechanism's columns keep their noise and lose
+    their signal.
+
     Args:
         seed: Non-negative integer seed.
         config: Generator parameters.
@@ -1198,10 +1409,13 @@ def generate(seed: int, config: Config, hidden: bool = False) -> Economic:
     truth = ground_truth(seed, config)
     streams = _streams(seed)
     noisy = _noisy(tuple(truth.columns))
-    parts = [_draws(streams[1], config, 0, config.n_visible, noisy)]
+    drift = streams[3].spawn(2)
+    parts = [_draws(streams[1], drift[0], config, 0, config.n_visible, noisy)]
     if hidden:
         parts.append(
-            _draws(streams[2], config, config.n_visible, config.n_hidden, noisy)
+            _draws(
+                streams[2], drift[1], config, config.n_visible, config.n_hidden, noisy
+            )
         )
     rows = pl.concat([p[0] for p in parts], rechunk=False)
     periods = pl.concat([p[1] for p in parts], rechunk=False)
@@ -1250,6 +1464,7 @@ def _report_phases(stream: np.random.SeedSequence, config: Config) -> list[int]:
 
 def _draws(
     stream: np.random.SeedSequence,
+    drift_stream: np.random.SeedSequence,
     config: Config,
     offset: int,
     n_periods: int,
@@ -1265,6 +1480,9 @@ def _draws(
 
     Args:
         stream: Stream of the draws.
+        drift_stream: Stream of the strength drift shocks, one per mechanism
+            and period, drawn only if `config.drift_sd` is positive.
+            Separate, so markets without drift keep every other draw.
         config: Generator parameters.
         offset: Index of the first period.
         n_periods: Periods to draw.
@@ -1298,6 +1516,12 @@ def _draws(
         .hstack(common.columns([_eps(j) for j in range(k)], eps))
         .hstack(common.columns([_VOL_SHOCK], vol_shocks))
     )
+    if config.drift_sd > 0:
+        shocks = np.random.default_rng(drift_stream).standard_normal(
+            (len(MECHANISMS), n_periods)
+        )
+        names = [_drift_shock(name) for name in MECHANISMS]
+        periods = periods.hstack(common.columns(names, shocks))
     return rows, periods
 
 
@@ -1341,86 +1565,154 @@ def _gap(lagged: pl.Expr, kappa: float, u: float, share: float, asset: str) -> p
 
 
 def _asset_terms(truth: Truth, config: Config) -> dict[str, list[float]]:
-    """Per asset, its coefficients in z and the return.
+    """Per asset, its coefficients in z and the return at the base strengths.
 
     Returns:
         By name, one value per asset: `kappa` (news closing rate),
-        `news_shock` (a + kappa_i u) sqrt(news_share), `value_shock`
-        (a_V + kappa_V u_V) sqrt(value_share), `pressure_sd`
-        sigma_xi_i, `noise_sd` sqrt(noise_i), `innovation_sd` the standard
-        deviation of the shocks drawn for z, `size` the standardised log
-        market cap.
+        `pressure_sd` sigma_xi_i, `noise_sd` sqrt(noise_i), `innovation_sd`
+        the standard deviation of the shocks drawn for z, `cell` the index of
+        its cell in `cells` order, `size` the standardised log market cap.
     """
     levels = config.attention_levels
-    news, value = truth.mechanisms["news"], truth.mechanisms["value"]
+    news = truth.mechanisms["news"]
     asset_cells = list(zip(truth.attention, truth.crowded))
+    order = list(cells(truth.attention, truth.crowded))
     noise = noise_shares(truth, config)
     pressure = pressure_variances(truth, config)
-    kappa = [news_kappa(news.rate, c, levels) for c in asset_cells]
-    news_shock = [
-        (1 - news.strength + k * news.strength) * math.sqrt(config.news_share)
-        for k in kappa
-    ]
-    value_shock = (1 - value.strength + value.rate * value.strength) * math.sqrt(
-        config.value_share
-    )
+    parts = _parts(truth, config, lambda *_: 1.0, lambda _: 1.0)
+    innovation_var = {c: 1 - sum(p for p, _ in v.values()) for c, v in parts.items()}
     mean = sum(truth.log_cap) / len(truth.log_cap)
     sd = math.sqrt(sum((v - mean) ** 2 for v in truth.log_cap) / len(truth.log_cap))
     return {
-        "kappa": kappa,
-        "news_shock": news_shock,
-        "value_shock": [value_shock] * len(asset_cells),
+        "kappa": [news_kappa(news.rate, c, levels) for c in asset_cells],
         "pressure_sd": [math.sqrt(pressure[c]) for c in asset_cells],
         "noise_sd": [math.sqrt(noise[c]) for c in asset_cells],
-        "innovation_sd": [
-            math.sqrt(s**2 + value_shock**2 + pressure[c] + noise[c])
-            for s, c in zip(news_shock, asset_cells)
-        ],
+        "innovation_sd": [math.sqrt(innovation_var[c]) for c in asset_cells],
+        "cell": [order.index(c) for c in asset_cells],
         "size": [(v - mean) / sd for v in truth.log_cap],
     }
 
 
-def _factor_states(periods: pl.DataFrame, config: Config, truth: Truth) -> pl.LazyFrame:
-    """Per period: market volatility, each factor's drift mu_k and return
-    F_k = sign mu_k + eps_k (see `generate`).
+def _held(m: pl.Expr, phi: float) -> pl.Expr:
+    """A state's variance along a strength path, relative to its stationary
+    variance V at the base strength.
 
-    The drift of a period uses that period's shock, so the first period's
-    drift is stationary and a factor return at t carries the drift known at
-    t. Each drift has variance strength / (1 - psi^2); each noise takes an
-    equal part of what `factor_share` leaves.
+    For x_t = phi x_{t-1} + m_t e_t, Var x_t / V = phi^2 Var x_{t-1} / V
+    + (1 - phi^2) m_t^2, V = Var e / (1 - phi^2): an exponentially weighted
+    mean of m^2, started at m_0^2 since the state starts stationary at its
+    first strength. A gap, x_t = phi (x_{t-1} + m_t e_t), has the same
+    ratio.
+
+    Args:
+        m: Per period, the path's value scaling that period's shock.
+        phi: The state's AR(1) coefficient.
+
+    Returns:
+        The ratio per period.
+    """
+    return (m * m).ewm_mean(alpha=1 - phi**2, adjust=False)
+
+
+def _period_states(periods: pl.DataFrame, config: Config, truth: Truth) -> pl.LazyFrame:
+    """Per period: `Economic.factors` and the period's index `_PERIOD`.
+
+    A gap's or the pressure's shock enters its state a period after it is
+    drawn, so the state is driven by the previous period's path
+    (`_lag(path)`, the first period's own on the first). A factor's drift
+    of a period uses that period's shock times that period's path, so the
+    first period's drift is stationary at the first strength and a factor
+    return at t carries the drift known at t. Each drift has variance
+    strength / (1 - psi^2) times `_held`; each factor noise takes an equal
+    part of what `factor_share` leaves.
     """
     ts = config.schema.timestamp
     first = pl.col(ts) == pl.col(ts).first()
     log_vol = common.ar1(pl.col(_VOL_SHOCK), config.vol_persistence, first)
     vov = config.vol_of_vol
-    m = truth.mechanisms["factor_momentum"]
-    psi = 1 - m.rate
+    names = moving(truth, config)
+    momentum = truth.mechanisms["factor_momentum"]
+    psi = 1 - momentum.rate
     loadings = loading_variances(truth.industry, config.n_industries)
     k = len(loadings)
-    drift_share = ic.factor_ic2((psi,) * k, (m.strength,) * k, loadings, 1.0)
-    eps_sd = math.sqrt((config.factor_share - drift_share) / sum(loadings))
-    mu_sd = math.sqrt(m.strength / (1 - psi**2))
+    drift_share = ic.factor_ic2((psi,) * k, (momentum.strength,) * k, loadings, 1.0)
+    mu_sd = math.sqrt(momentum.strength / (1 - psi**2))
+    zetas = [pl.col(_zeta(j)) for j in range(k)]
+    drift_held: Share = drift_share
+    if "factor_momentum" in names:
+        scale = pl.col(path("factor_momentum"))
+        zetas = [zeta * scale for zeta in zetas]
+        drift_held = drift_share * _held(scale, psi)
+    # Times the reciprocal, not divided by the number: polars divided a
+    # period column by a number differently, in the last bit, in a visible
+    # and a hidden build, which broke the exact prefix. Products, sums and
+    # square roots are correctly rounded whatever the chunks.
+    eps_sd = ((pl.lit(config.factor_share) - drift_held) * (1 / sum(loadings))).sqrt()
+
+    def held(name: str, phi: float) -> Share:
+        return _held(pl.col(_lag(path(name))), phi) if name in names else 1.0
+
+    def now(name: str) -> Share:
+        return pl.col(path(name)) if name in names else 1.0
+
+    per_cell = []
+    if names:
+        for j, shares in enumerate(_parts(truth, config, held, now).values()):
+            innovation_var = pl.lit(1.0) - sum(p for p, _ in shares.values())
+            per_cell += [
+                (innovation_var - sum(q for _, q in shares.values())).alias(
+                    noise_share(j)
+                ),
+                innovation_var.sqrt().alias(_innovation_sd(j)),
+            ]
     return (
         periods.lazy()
+        .with_columns(pl.int_range(pl.len(), dtype=pl.UInt32).alias(_PERIOD))
+        .with_columns(
+            common.weight_path(
+                truth.mechanisms[name].life,
+                pl.col(_drift_shock(name)),
+                pl.col(_PERIOD),
+                ts,
+                config.drift_sd,
+                config.drift_persistence,
+            )
+            .clip(0.0, config.strength_cap)
+            .alias(path(name))
+            for name in names
+        )
+        .with_columns(
+            pl.when(first)
+            .then(pl.col(path(name)))
+            .otherwise(pl.col(path(name)).shift(1))
+            .alias(_lag(path(name)))
+            for name in names
+        )
         .select(
             ts,
+            _PERIOD,
             (vov * log_vol - vov**2 / 2.0).exp().alias(_VOL),
+            *(pl.col(path(name), _lag(path(name))) for name in names),
             *(
-                (mu_sd * common.ar1(pl.col(_zeta(j)), psi, first)).alias(mu(j))
-                for j in range(k)
+                (mu_sd * common.ar1(zeta, psi, first)).alias(mu(j))
+                for j, zeta in enumerate(zetas)
             ),
             *(pl.col(_eps(j)) for j in range(k)),
+            *per_cell,
         )
-        .select(
-            ts,
-            _VOL,
-            *(mu(j) for j in range(k)),
-            *(
-                (m.sign * pl.col(mu(j)) + eps_sd * pl.col(_eps(j))).alias(factor(j))
-                for j in range(k)
-            ),
+        .with_columns(
+            (momentum.sign * pl.col(mu(j)) + eps_sd * pl.col(_eps(j))).alias(factor(j))
+            for j in range(k)
         )
+        .drop([_eps(j) for j in range(k)])
     )
+
+
+def _by_cell(column: Callable[[int], str], cell: pl.Expr, n_cells: int) -> pl.Expr:
+    """Per row, the per-period column `column(j)` of its asset's cell j."""
+    out = pl.when(cell == 0).then(pl.col(column(0)))
+    for j in range(1, n_cells):
+        out = out.when(cell == j).then(pl.col(column(j)))
+    return out
 
 
 def _loaded(
@@ -1658,7 +1950,17 @@ def _build(
         )
     news, value, reversal, momentum = (truth.mechanisms[k] for k in MECHANISMS)
     terms = _asset_terms(truth, config)
-    factors = _factor_states(periods, config, truth).collect()
+    per_period = _period_states(periods, config, truth).collect()
+    names = moving(truth, config)
+
+    def driven(shock: str, name: str) -> pl.Expr:
+        # A state's lagged unit shock, times the path of the period it was
+        # drawn in.
+        lagged = pl.col(_lag(shock))
+        return lagged * pl.col(_lag(path(name))) if name in names else lagged
+
+    def now(name: str) -> pl.Expr | float:
+        return pl.col(path(name)) if name in names else 1.0
 
     # The news gap: one AR(1) per distinct closing rate, picked per asset.
     rates = sorted(set(terms["kappa"]))
@@ -1666,7 +1968,7 @@ def _build(
     g_news = pl.lit(0.0)
     if news.strength != 0:
         gaps = [
-            _gap(pl.col(_lag(_ETA_NEWS)), r, news.strength, config.news_share, asset)
+            _gap(driven(_ETA_NEWS, "news"), r, news.strength, config.news_share, asset)
             for r in rates
         ]
         chain = pl.when(group == 0).then(gaps[0])
@@ -1676,7 +1978,7 @@ def _build(
     g_value = pl.lit(0.0)
     if value.strength != 0:
         g_value = _gap(
-            pl.col(_lag(_ETA_VALUE)),
+            driven(_ETA_VALUE, "value"),
             value.rate,
             value.strength,
             config.value_share,
@@ -1687,17 +1989,32 @@ def _build(
     pressure_sd = _per_asset(terms["pressure_sd"], asset)
     q = pl.lit(0.0)
     if reversal.strength != 0:
-        unit = common.ar1(pl.col(_lag(_XI)), phi, pl.col(_FIRST)).over(asset)
+        unit = common.ar1(driven(_XI, "reversal"), phi, pl.col(_FIRST)).over(asset)
         q = pressure_sd * unit / math.sqrt(1 - phi**2)
 
+    # The shocks' coefficients: a_t + kappa u_t = 1 - (1 - kappa) u m_t.
+    kappa = _per_asset(terms["kappa"], asset)
+    news_shock = math.sqrt(config.news_share) * (
+        1 - (1 - kappa) * news.strength * now("news")
+    )
+    value_shock = math.sqrt(config.value_share) * (
+        1 - (1 - value.rate) * value.strength * now("value")
+    )
+    noise_sd = _per_asset(terms["noise_sd"], asset)
+    innovation_sd = _per_asset(terms["innovation_sd"], asset)
+    if names:
+        cell = _per_asset(terms["cell"], asset)
+        n_cells = max(terms["cell"]) + 1
+        noise_sd = _by_cell(noise_share, cell, n_cells).sqrt()
+        innovation_sd = _by_cell(_innovation_sd, cell, n_cells)
     shocks = pl.sum_horizontal(
-        _per_asset(terms["news_shock"], asset) * pl.col(_ETA_NEWS),
-        _per_asset(terms["value_shock"], asset) * pl.col(_ETA_VALUE),
-        pressure_sd * pl.col(_XI),
-        _per_asset(terms["noise_sd"], asset) * pl.col(_NOISE),
+        news_shock * pl.col(_ETA_NEWS),
+        value_shock * pl.col(_ETA_VALUE),
+        pressure_sd * now("reversal") * pl.col(_XI),
+        noise_sd * pl.col(_NOISE),
     )
     z = pl.sum_horizontal(
-        _per_asset(terms["kappa"], asset) * pl.col(G_NEWS),
+        kappa * pl.col(G_NEWS),
         value.rate * pl.col(G_VALUE),
         -reversal.sign * reversal.rate * pl.col(Q),
         pl.col(_SHOCKS),
@@ -1723,10 +2040,8 @@ def _build(
     features = _features(truth, config, terms, phases)
     full = (
         rows.lazy()
-        .with_columns(
-            (pl.col(ts) == pl.col(ts).first()).alias(_FIRST),
-            (pl.col(ts).rank("dense") - 1).cast(pl.Int64).alias(_PERIOD),
-        )
+        .join(per_period.lazy(), on=ts, maintain_order="left")
+        .with_columns((pl.col(ts) == pl.col(ts).first()).alias(_FIRST))
         .with_columns(
             _lagged(shock, start, asset, n).alias(_lag(shock))
             for shock, start in zip((_ETA_NEWS, _ETA_VALUE, _XI), starts)
@@ -1738,7 +2053,6 @@ def _build(
             shocks.alias(_SHOCKS),
         )
         .with_columns(z.alias(Z))
-        .join(factors.lazy(), on=ts, maintain_order="left")
         .with_columns(
             drift.cast(pl.Float32).alias(DRIFT),
             target.alias(schema.target),
@@ -1748,9 +2062,7 @@ def _build(
             industry.alias("industry"),
             market_cap.cast(pl.Float32).alias("market_cap"),
             pl.col(schema.target).shift(n).alias(schema.ret),
-            (pl.col(_SHOCKS) / _per_asset(terms["innovation_sd"], asset)).alias(
-                INNOVATION
-            ),
+            (pl.col(_SHOCKS) / innovation_sd).alias(INNOVATION),
             pl.col(Z).cast(pl.Float32),
             *features,
         )
@@ -1770,4 +2082,4 @@ def _build(
         )
         .collect()
     )
-    return full, factors
+    return full, per_period.drop(_PERIOD)

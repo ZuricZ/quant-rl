@@ -3,6 +3,7 @@ hidden states, returns and columns."""
 
 import collections
 import dataclasses
+import math
 
 import numpy as np
 import polars as pl
@@ -144,8 +145,12 @@ def test_names_out_of_catalogue_order_are_rejected():
         economic.Config(names=("volume", "analyst_revisions"))
 
 
+# Strengths that stay at their base: the closed forms hold at m = 1.
+STEADY = {"life_mix": (("steady", 1.0),), "drift_sd": 0.0}
+
 # Every mechanism on: the state tests need news, value and reversal active.
-ALL_ON = dataclasses.replace(CONFIG, active=(4, 4))
+# Steady, so the tests of closed forms can use it.
+ALL_ON = dataclasses.replace(CONFIG, active=(4, 4), **STEADY)
 
 
 def _per_asset(values: list[float]) -> pl.Expr:
@@ -323,7 +328,12 @@ def test_a_ragged_grid_is_rejected():
     truth = economic.ground_truth(0, config)
     streams = economic._streams(0)
     rows, periods = economic._draws(
-        streams[1], config, 0, config.n_visible, economic._noisy(tuple(truth.columns))
+        streams[1],
+        streams[3],
+        config,
+        0,
+        config.n_visible,
+        economic._noisy(tuple(truth.columns)),
     )
     with pytest.raises(ValueError, match="every asset in every period"):
         economic._build(
@@ -440,14 +450,21 @@ def test_surprises_appear_only_on_report_dates(columns):
 
 
 def test_report_dates_do_not_depend_on_the_returns_draws():
-    # The schedule has its own stream: a market of the same seed whose
-    # returns differ reports on the same dates.
-    config = dataclasses.replace(COLUMNS, n_assets=20, n_visible=200)
-    a = economic.generate(1, config).panel.frame
-    other = dataclasses.replace(config, news_half_life=(30, 30))
-    b = economic.generate(1, other).panel.frame
-    assert not a.get_column("fwd_return").equals(b.get_column("fwd_return"))
+    # The schedule has its own stream. The hidden periods' draws depend on
+    # how many hidden periods are drawn, so two hidden builds of the same
+    # seed with different lengths have other returns on the periods they
+    # share, and must report on the same dates.
+    config = dataclasses.replace(COLUMNS, n_assets=20, n_visible=100, n_hidden=150)
+    longer = dataclasses.replace(config, n_hidden=200)
+    a = economic.generate(1, config, hidden=True).panel.frame
+    b = economic.generate(1, longer, hidden=True).panel.frame.head(a.height)
+    hidden = pl.col("timestamp") >= a.get_column("timestamp").unique().sort()[100]
+    a_hidden, b_hidden = a.filter(hidden), b.filter(hidden)
+    assert not a_hidden.get_column("fwd_return").equals(
+        b_hidden.get_column("fwd_return")
+    )
     for name in ("earnings_surprise", "guidance_change"):
+        assert a_hidden.get_column(name).is_null().any()
         assert a.get_column(name).is_null().equals(b.get_column(name).is_null())
 
 
@@ -566,3 +583,150 @@ def test_clutter_has_no_ic():
     for name in _forms(syn.truth, "clutter"):
         _, rank, _, se_rank = _mean_ics(frame, name, "_z").row(0)
         assert abs(rank) < 3 * se_rank, (name, rank, se_rank)
+
+
+def test_news_staleness_without_decay_is_one():
+    weights = {(0, False): 0.5, (2, True): 0.5}
+    assert economic.news_staleness(1e-9, weights, CONFIG) == pytest.approx(1.0)
+
+
+def test_news_staleness_of_one_cell_is_the_mean_autocorrelation_over_ages():
+    rate = 0.03
+    kappa = economic.news_kappa(rate, (1, False), CONFIG.attention_levels)
+    period = CONFIG.report_every
+    want = sum((1 - kappa) ** a for a in range(period)) / period
+    assert economic.news_staleness(rate, {(1, False): 1.0}, CONFIG) == pytest.approx(
+        want, rel=1e-12
+    )
+
+
+def test_column_attenuation_combines_events_into_one_stale_proxy():
+    # One event column of reliability R and staleness s: sqrt(R) s.
+    one = economic.column_attenuation(("earnings_surprise",), (0.5,), 0.8)
+    assert one == pytest.approx(0.8 * 0.5**0.5)
+    # Two events share a snapshot: S = sum R / (1 - R), reliability S / (1 + S).
+    two = economic.column_attenuation(
+        ("earnings_surprise", "guidance_change"), (0.5, 0.75), 1.0
+    )
+    s = 1.0 + 3.0
+    assert two == pytest.approx((s / (1 + s)) ** 0.5)
+    # A fresh column combines with them as `proxy_ic` does; staleness 1 is
+    # an event column that is never stale.
+    mixed = economic.column_attenuation(
+        ("analyst_revisions", "earnings_surprise"), (0.4, 0.6), 1.0
+    )
+    assert mixed == pytest.approx(ic.proxy_ic(1.0, (0.4, 0.6)))
+
+
+def test_every_mechanism_has_a_life_from_the_mix():
+    config = dataclasses.replace(
+        CONFIG, life_mix=(("death", 1.0),), event_range=(0.5, 0.5)
+    )
+    truth = economic.ground_truth(0, config)
+    for m in truth.mechanisms.values():
+        assert m.life == common.Life("death", at=config.n_visible // 2)
+    for seed in range(10):
+        for m in economic.ground_truth(seed, CONFIG).mechanisms.values():
+            assert m.life is not None and m.life.kind in common.LIFE_KINDS
+
+
+def test_life_mix_must_be_odds_of_life_kinds():
+    with pytest.raises(ValueError, match="life_mix"):
+        economic.Config(life_mix=(("steady", 0.5), ("vanish", 0.5)))
+    with pytest.raises(ValueError, match="life_mix"):
+        economic.Config(life_mix=(("steady", 0.5), ("death", 0.4)))
+
+
+def test_room_for_noise_is_checked_at_the_strength_cap():
+    # Seed 2 has room at its base strengths, not when flows may double.
+    config = dataclasses.replace(CONFIG, active=(4, 4), life_mix=(("steady", 1.0),))
+    economic.ground_truth(2, config)
+    doubled = dataclasses.replace(config, strength_cap=2.0)
+    with pytest.raises(ValueError, match="reversal: .* no room for noise"):
+        economic.ground_truth(2, doubled)
+    # Without drift the cap is never reached.
+    economic.ground_truth(2, dataclasses.replace(doubled, drift_sd=0.0))
+
+
+# Strengths that move: drift, and every kind of life but steady.
+MOVING = dataclasses.replace(
+    CONFIG,
+    active=(4, 4),
+    life_mix=(("decay", 0.4), ("death", 0.3), ("birth", 0.3)),
+    event_range=(0.3, 0.7),
+)
+
+
+def test_paths_keep_the_prefix_property():
+    config = dataclasses.replace(MOVING, n_assets=30, n_visible=200, n_hidden=100)
+    visible = economic.generate(3, config)
+    full = economic.generate(3, config, hidden=True)
+    paths = [economic.path(k) for k in economic.MECHANISMS]
+    assert set(paths) <= set(full.factors.columns)
+    assert full.factors.select(pl.min_horizontal(pl.col(paths).n_unique())).item() > 1
+    n = visible.panel.frame.height
+    assert_frame_equal(visible.panel.frame, full.panel.frame.head(n), check_exact=True)
+    assert_frame_equal(visible.innovation, full.innovation.head(n), check_exact=True)
+    assert_frame_equal(visible.states, full.states.head(n), check_exact=True)
+    assert_frame_equal(
+        visible.factors,
+        full.factors.head(visible.factors.height),
+        check_exact=True,
+    )
+
+
+def test_noise_share_stays_positive_on_every_period():
+    config = dataclasses.replace(CONFIG, n_assets=50, n_visible=1_500, n_hidden=2_500)
+    peak = 0.0
+    for seed in range(20):
+        syn = economic.generate(seed, config, hidden=True)
+        n_cells = len(economic.cells(syn.truth.attention, syn.truth.crowded))
+        shares = syn.factors.select(
+            pl.min_horizontal(economic.noise_share(j) for j in range(n_cells))
+        ).to_series()
+        assert shares.min() > 0, seed
+        assert syn.panel.frame.get_column("fwd_return").is_finite().all(), seed
+        moving = [
+            c for c in map(economic.path, economic.MECHANISMS) if c in syn.factors
+        ]
+        peak = max(peak, syn.factors.select(pl.max_horizontal(moving).max()).item())
+    # The drift took some strength above its base.
+    assert peak > 1
+
+
+@pytest.mark.slow
+def test_a_dead_mechanism_has_no_ic_after_its_death():
+    config = dataclasses.replace(
+        ALL_ON,
+        n_assets=1_000,
+        n_visible=1_500,
+        life_mix=(("death", 1.0),),
+        event_range=(0.2, 0.2),
+        news_half_life=(20, 20),
+    )
+    syn = economic.generate(0, config)
+    truth = syn.truth
+    news, reversal = truth.mechanisms["news"], truth.mechanisms["reversal"]
+    predictable = {
+        "news": _per_asset(_news_kappas(truth, config)) * pl.col("_g_news"),
+        "reversal": -reversal.sign * reversal.rate * pl.col("_q"),
+    }
+    stamps = syn.panel.timestamps
+    for m in (news, reversal):
+        assert m.on and m.life.kind == "death"
+        at = m.life.at
+        # While alive, the closed form at its base strength.
+        before = syn.states.filter(pl.col("timestamp") < stamps[at])
+        mean, se = _mean_ic(before, predictable[m.name])
+        assert abs(mean - m.state_ic) < 3 * se, (m.name, mean, m.state_ic, se)
+        # After it dies, its state still closes: from five half-lives on,
+        # nothing is left. Over 100 periods: the states are Float32, and a
+        # dead flow's pressure underflows to 0, where its IC is undefined,
+        # within a few hundred.
+        start = at + math.ceil(5 * m.half_life)
+        after = pl.col("timestamp").is_between(stamps[start], stamps[start + 99])
+        mean, se = _mean_ic(syn.states.filter(after), predictable[m.name])
+        assert abs(mean) < 3 * se, (m.name, mean, se)
+    # Its strength is 0 from its death on.
+    paths = syn.factors.filter(pl.col("timestamp") >= stamps[news.life.at])
+    assert (paths.get_column(economic.path("news")) == 0).all()
