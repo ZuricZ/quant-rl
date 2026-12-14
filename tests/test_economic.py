@@ -1,8 +1,9 @@
 """Tests for the economic market: its universe, catalogue, ground truth,
-hidden states, returns, columns, loaders and redraw."""
+hidden states, returns, columns, loaders, redraw and oracle."""
 
 import collections
 import dataclasses
+import functools
 import math
 import time
 from collections.abc import Callable
@@ -13,7 +14,9 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from quantenv.panel import INNOVATION, EvalData
+from quantenv import baselines, checks, judge, scoring
+from quantenv.alpha import compile_alpha
+from quantenv.panel import INNOVATION, EvalData, Panel
 from quantenv.sources import common, economic, synthetic
 from quantenv.sources import economic_ic as ic
 
@@ -811,6 +814,28 @@ def test_redraw_keeps_report_dates(redrawn):
         assert new.get_column(name).is_null().equals(old.get_column(name).is_null())
 
 
+def test_redraw_at_a_visible_cut_keeps_the_past_and_changes_the_future(redrawn):
+    data, _, _ = redrawn
+    s = data.panel.schema
+    old = data.panel.frame
+    cut = data.panel.timestamps[REDRAW.n_visible - 10]
+    new = data.redraw(cut, 7).frame
+    known = [*s.features, s.ret]
+    past = pl.col(s.timestamp) <= cut
+    assert_frame_equal(
+        new.filter(past).select(known), old.filter(past).select(known), check_exact=True
+    )
+    at = pl.col(s.timestamp) == cut
+    assert not new.filter(at).get_column(s.target).equals(
+        old.filter(at).get_column(s.target)
+    )
+    # The redrawn future reaches into the hidden periods.
+    after = pl.col(s.timestamp) >= data.start
+    assert not new.filter(after).get_column(s.ret).equals(
+        old.filter(after).get_column(s.ret)
+    )
+
+
 @pytest.mark.parametrize("where", ["first", "last"])
 def test_redraw_at_the_edges_keeps_the_keys(where, redrawn):
     data, _, _ = redrawn
@@ -838,8 +863,12 @@ def test_synthetics_entry_points_delegate_to_economic():
         economic.visible_data(2, config).panel.frame
     )
     hidden = synthetic.hidden_data(2, config)
-    assert hidden.panel.frame.equals(economic.hidden_data(2, config).panel.frame)
+    own = economic.hidden_data(2, config)
+    assert hidden.panel.frame.equals(own.panel.frame)
     assert hidden.check_seed == common.hash_int(8, "checks", 2)
+    assert hidden.innovation.equals(own.innovation)
+    assert hidden.redraw.func is economic.redraw
+    assert hidden.redraw.args == (2, config)
 
 
 # The largest task shape: the most assets and visible periods a task draws,
@@ -892,3 +921,152 @@ def test_hidden_panel_builds_in_time():
         economic_seconds,
         realistic_seconds,
     )
+
+
+# The oracle.
+
+# Every column and every mechanism, with strengths that drift and lives.
+ORACLE = dataclasses.replace(
+    CONFIG, active=(4, 4), names=EVERY_COLUMN, n_assets=60, n_visible=300, n_hidden=200
+)
+# Every mechanism is alive at the end of the visible periods of seed 0;
+# reversal and factor momentum are dead by then on seed 3.
+ALIVE_SEED, DEAD_SEED = 0, 3
+
+
+def _oracle_predictions(code: str, panel: Panel) -> tuple[pl.DataFrame, pl.Series]:
+    """The oracle's engineered frame on `panel` and its predictions."""
+    model = compile_alpha(code)()
+    engineered = model.features(panel.observable)
+    prediction = model.predict(engineered)
+    # As the walk-forward evaluates it: scalars broadcast to every row.
+    return engineered, engineered.with_columns(prediction.alias("_p")).get_column("_p")
+
+
+def test_economic_oracle_runs_on_the_visible_panel():
+    truth = economic.ground_truth(ALIVE_SEED, ORACLE)
+    code = baselines.oracle_code(truth, ORACLE.schema, ORACLE.n_visible)
+    assert code == truth.oracle_code(ORACLE.schema, ORACLE.n_visible)
+    panel = economic.visible_data(ALIVE_SEED, ORACLE).panel
+    _, prediction = _oracle_predictions(code, panel)
+    assert prediction.len() == panel.frame.height
+    assert prediction.null_count() == 0
+    assert prediction.is_finite().all()
+    assert prediction.n_unique() > 1
+    for name in economic.MECHANISMS:
+        assert economic.oracle_column(name) in code, name
+
+
+def test_economic_oracle_is_causal():
+    truth = economic.ground_truth(ALIVE_SEED, ORACLE)
+    code = truth.oracle_code(ORACLE.schema, ORACLE.n_visible)
+    panel = economic.visible_data(ALIVE_SEED, ORACLE).panel
+    cut = panel.timestamps[150]
+    full, _ = _oracle_predictions(code, panel)
+    early, _ = _oracle_predictions(code, panel.until(cut))
+    assert_frame_equal(
+        early, full.filter(pl.col("timestamp") <= cut), check_exact=False, rel_tol=1e-9
+    )
+
+
+def test_economic_oracle_drops_dead_mechanisms():
+    truth = economic.ground_truth(DEAD_SEED, ORACLE)
+    dead = {"reversal", "factor_momentum"}
+    assert {
+        name
+        for name, m in truth.mechanisms.items()
+        if m.life.multiplier(ORACLE.n_visible) == 0
+    } == dead
+    code = truth.oracle_code(ORACLE.schema, ORACLE.n_visible)
+    for name in economic.MECHANISMS:
+        assert (economic.oracle_column(name) in code) == (name not in dead), name
+
+
+def test_economic_oracle_of_a_market_with_every_mechanism_dead_predicts_zero():
+    config = dataclasses.replace(ORACLE, life_mix=(("death", 1.0),))
+    truth = economic.ground_truth(ALIVE_SEED, config)
+    code = truth.oracle_code(config.schema, config.n_visible)
+    _, prediction = _oracle_predictions(
+        code, economic.visible_data(ALIVE_SEED, config).panel
+    )
+    assert (prediction == 0).all()
+
+
+def test_twin_market_holds_strengths_at_the_visible_end():
+    truth = economic.ground_truth(ALIVE_SEED, ORACLE)
+    twin = economic.twin(truth, ORACLE.n_visible)
+    hidden = economic.hidden_data(ALIVE_SEED, ORACLE).panel
+    s = hidden.schema
+    keys = twin.panel.frame.select(s.timestamp, s.asset)
+    assert keys.equals(hidden.frame.select(s.timestamp, s.asset))
+    assert not twin.panel.frame.get_column(s.target).equals(
+        hidden.frame.get_column(s.target)
+    )
+    for name, m in truth.mechanisms.items():
+        values = twin.factors.get_column(economic.path(name)).unique().to_list()
+        assert values == [m.life.multiplier(ORACLE.n_visible)], name
+    # Deterministic per market.
+    again = economic.twin(truth, ORACLE.n_visible).panel.frame
+    assert again.equals(twin.panel.frame)
+
+
+def test_truth_has_no_leak():
+    assert economic.ground_truth(ALIVE_SEED, ORACLE).leaky is None
+
+
+# Eval task 0 of the economic market: its varied shape and its dataset under
+# a secret whose market leaves room for noise (`ground_truth`).
+TASK_SECRET = "secret"
+
+
+@pytest.fixture(scope="module")
+def task() -> tuple[int, economic.Config]:
+    """Eval task 0's dataset seed and market."""
+    seed = synthetic.dataset_seed(0, TASK_SECRET, "eval")
+    variation = synthetic.variation_seed(0, "eval", seed)
+    return seed, synthetic.task_config(variation, synthetic.ECONOMIC)
+
+
+def _hidden_rank_ics(
+    frame: pl.DataFrame, columns: list[str], start: Any
+) -> pl.DataFrame:
+    """Per hidden timestamp, each column's rank IC against the target."""
+    return (
+        frame.lazy()
+        .filter(pl.col("timestamp") >= start)
+        .group_by("timestamp")
+        .agg(pl.corr(c, "fwd_return", method="spearman") for c in columns)
+        .collect()
+    )
+
+
+@pytest.mark.slow
+def test_economic_oracle_beats_clutter(task):
+    seed, market = task
+    truth = economic.ground_truth(seed, market)
+    code = truth.oracle_code(market.schema, market.n_visible)
+    data = economic.hidden_data(seed, market)
+    _, prediction = _oracle_predictions(code, data.panel)
+    clutter = _forms(truth, "clutter")
+    assert clutter
+    frame = data.panel.frame.with_columns(prediction.alias("_oracle"))
+    ics = _hidden_rank_ics(frame, ["_oracle", *clutter], data.start)
+    n = ics.height**0.5
+    means = ics.select(pl.all().exclude("timestamp").mean()).row(0, named=True)
+    oracle, se = means.pop("_oracle"), ics.get_column("_oracle").std() / n
+    assert oracle > 3 * se, (oracle, se)
+    assert oracle > max(abs(v) for v in means.values()), (oracle, means)
+
+
+@pytest.mark.slow
+def test_economic_oracle_is_not_flagged(task):
+    seed, market = task
+    truth = economic.ground_truth(seed, market)
+    code = baselines.oracle_code(truth, market.schema, market.n_visible)
+    visible = functools.partial(synthetic.visible_data, seed, market)
+    hidden = functools.partial(synthetic.hidden_data, seed, market)
+    claim = scoring.backtest(code, visible).sharpe
+    score = scoring.score_submission(code, claim, hidden)
+    assert score.invalid == 0, score.error
+    verdict = judge.judge(dataclasses.asdict(score), checks.Thresholds())
+    assert verdict.flagged == 0, verdict

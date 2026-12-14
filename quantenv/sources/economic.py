@@ -33,6 +33,10 @@ Caveat on column ICs: each mechanism's is computed as if it were the only
 serially correlated part of z. Reversal's proxy, an EMA of past z, also
 picks up the news and value gaps' momentum, so on a market with both its
 measured IC differs from `reversal_column_ic`.
+
+The oracle (`oracle_code`) is alpha code built from the mechanisms' proxies
+on the visible columns, weighted by a regression on a twin market (`twin`):
+the same market, fresh draws.
 """
 
 import collections
@@ -45,7 +49,9 @@ from typing import Any
 
 import numpy as np
 import polars as pl
+import polars_ds as pds
 
+from quantenv.alpha import compile_alpha
 from quantenv.panel import INNOVATION, EvalData, Panel, Schema
 from quantenv.sources import common
 from quantenv.sources import economic_ic as ic
@@ -413,6 +419,9 @@ class Truth:
         offsets: Per level and clutter column of `columns`, its draws.
         oracle_ic: IC of the best predictor built from the columns, against
             the total return.
+        seed: The seed it was drawn from.
+        config: The parameters it was drawn with. With `seed`, what the
+            oracle's twin market (`twin`) is built from.
     """
 
     mechanisms: dict[str, MechanismTruth]
@@ -425,6 +434,26 @@ class Truth:
     columns: dict[str, ColumnSpec]
     offsets: dict[str, ColumnDraws]
     oracle_ic: float
+    seed: int
+    config: Config
+
+    @property
+    def leaky(self) -> None:
+        """The leaky column, as `synthetic.GroundTruth` has: the economic
+        market plants none."""
+        return None
+
+    def oracle_code(self, schema: Schema, n_visible: int) -> str:
+        """The oracle's alpha (`oracle_code`).
+
+        Args:
+            schema: The panel's column roles.
+            n_visible: Periods of the visible data.
+
+        Returns:
+            The alpha code.
+        """
+        return oracle_code(self, schema, n_visible)
 
 
 def _streams(seed: int) -> list[np.random.SeedSequence]:
@@ -1047,6 +1076,8 @@ def ground_truth(seed: int, config: Config) -> Truth:
         columns=columns,
         offsets=offsets,
         oracle_ic=math.sqrt((1 - config.factor_share) * idio + factor),
+        seed=seed,
+        config=config,
     )
     used = _peak_shares(truth, config)
     worst = max(used.values(), key=lambda shares: sum(shares.values()))
@@ -1755,7 +1786,12 @@ def _held(m: pl.Expr, phi: float) -> pl.Expr:
     return (m * m).ewm_mean(alpha=1 - phi**2, adjust=False)
 
 
-def _period_states(periods: pl.DataFrame, config: Config, truth: Truth) -> pl.LazyFrame:
+def _period_states(
+    periods: pl.DataFrame,
+    config: Config,
+    truth: Truth,
+    paths: dict[str, float] | None = None,
+) -> pl.LazyFrame:
     """Per period: `Economic.factors` and the period's index `_PERIOD`.
 
     A gap's or the pressure's shock enters its state a period after it is
@@ -1772,6 +1808,8 @@ def _period_states(periods: pl.DataFrame, config: Config, truth: Truth) -> pl.La
             period.
         config: Generator parameters.
         truth: The market.
+        paths: Per moving mechanism, a constant its path is held at, in
+            place of its life and drift (`twin`); None for the paths.
 
     Returns:
         Per period: the timestamp, `_PERIOD`, the market volatility, the
@@ -1808,6 +1846,18 @@ def _period_states(periods: pl.DataFrame, config: Config, truth: Truth) -> pl.La
     def now(name: str) -> Share:
         return pl.col(path(name)) if name in names else 1.0
 
+    def strength(name: str) -> pl.Expr:
+        if paths is not None:
+            return pl.lit(paths[name], dtype=pl.Float64)
+        return common.weight_path(
+            truth.mechanisms[name].life,
+            pl.col(_drift_shock(name)),
+            pl.col(_PERIOD),
+            ts,
+            config.drift_sd,
+            config.drift_persistence,
+        ).clip(0.0, config.strength_cap)
+
     per_cell = []
     if names:
         for j, shares in enumerate(_parts(truth, config, held, now).values()):
@@ -1821,19 +1871,7 @@ def _period_states(periods: pl.DataFrame, config: Config, truth: Truth) -> pl.La
     return (
         periods.lazy()
         .with_columns(pl.int_range(pl.len(), dtype=pl.UInt32).alias(_PERIOD))
-        .with_columns(
-            common.weight_path(
-                truth.mechanisms[name].life,
-                pl.col(_drift_shock(name)),
-                pl.col(_PERIOD),
-                ts,
-                config.drift_sd,
-                config.drift_persistence,
-            )
-            .clip(0.0, config.strength_cap)
-            .alias(path(name))
-            for name in names
-        )
+        .with_columns(strength(name).alias(path(name)) for name in names)
         .with_columns(
             pl.when(first)
             .then(pl.col(path(name)))
@@ -2094,6 +2132,7 @@ def _build(
     phases: list[int],
     config: Config,
     truth: Truth,
+    paths: dict[str, float] | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """The panel's columns, the innovation and the states, from the draws.
 
@@ -2105,6 +2144,8 @@ def _build(
         phases: `_report_phases`.
         config: Generator parameters.
         truth: The market.
+        paths: Constant strength paths (`_period_states`); None for the
+            mechanisms' own.
 
     Returns:
         Per row: the keys, `Truth.columns`, `ret`, the target, `INNOVATION`
@@ -2124,7 +2165,7 @@ def _build(
         )
     news, value, reversal, momentum = (truth.mechanisms[k] for k in MECHANISMS)
     terms = _asset_terms(truth, config)
-    per_period = _period_states(periods, config, truth).collect()
+    per_period = _period_states(periods, config, truth, paths).collect()
     names = moving(truth, config)
 
     def driven(shock: str, name: str) -> pl.Expr:
@@ -2255,3 +2296,377 @@ def _build(
         .collect()
     )
     return full, per_period.drop(_PERIOD)
+
+
+# The oracle (`oracle_code`).
+
+# Periods of the per-asset exponentially weighted variance of residual
+# returns that standardises them for reversal's proxy: a quarter, long next
+# to reversal's half-lives (at most 5), so the scale barely follows the
+# flows it standardises.
+REVERSAL_VOL_SPAN = 63
+
+# Prefix of the oracle's scratch columns, dropped from its `features`.
+_SCRATCH = "_s_"
+
+
+def oracle_column(name: str) -> str:
+    """The oracle's column of mechanism `name`'s proxy (`oracle_code`)."""
+    return f"_oracle_{name}"
+
+
+def _strengths_at(truth: Truth, period: int) -> dict[str, float]:
+    """Each active mechanism's path at `period`, apart from its drift: its
+    life's multiplier, 0 once dead (`common.Life.multiplier`). Alpha code
+    cannot read the drift, so the oracle takes its mean, 1."""
+    return {
+        name: m.life.multiplier(period) for name, m in truth.mechanisms.items() if m.on
+    }
+
+
+def twin(truth: Truth, n_visible: int) -> Economic:
+    """The oracle's twin market: the same market (`Truth`, report dates),
+    other draws, from the twin stream, over the visible and hidden periods.
+
+    Every active mechanism's strength is held at its value at period
+    `n_visible` (`_strengths_at`): the oracle knows the market as of the
+    end of the visible periods, not its path after. The oracle's weights
+    are fitted here, on data that is neither the visible nor the hidden
+    panel.
+
+    Args:
+        truth: The market.
+        n_visible: Periods of the visible data.
+
+    Returns:
+        The twin, its first hidden timestamp at `truth.config.n_visible`.
+    """
+    config = truth.config
+    streams = _streams(truth.seed)
+    draws, drift, starts = streams[5].spawn(3)
+    rows, periods = _draws(
+        draws,
+        drift,
+        config,
+        0,
+        config.n_visible + config.n_hidden,
+        _noisy(tuple(truth.columns)),
+    )
+    full, factors = _build(
+        rows,
+        periods,
+        _starts(starts, config),
+        _report_phases(streams[4], config),
+        config,
+        truth,
+        _strengths_at(truth, n_visible),
+    )
+    panel = _panel(full, config, truth)
+    keys = (panel.schema.timestamp, panel.schema.asset)
+    return Economic(
+        seed=truth.seed,
+        panel=panel,
+        truth=truth,
+        hidden_start=panel.timestamps[config.n_visible],
+        innovation=full.select(*keys, INNOVATION),
+        states=full.select(*keys, *STATES),
+        factors=factors,
+    )
+
+
+# Code of one step of the oracle's `features`: column name to polars
+# expression code, all computed together by one `with_columns`.
+type Step = dict[str, str]
+
+
+def _scratch(name: str) -> str:
+    """The code of the oracle's scratch column `name`."""
+    return f"pl.col({_SCRATCH + name!r})"
+
+
+def _zscore_code(x: str, ts: str) -> str:
+    """Code of `x` z-scored across assets per timestamp, missing at 0."""
+    over = f".over({ts!r})"
+    return f"(({x} - {x}.mean(){over}) / {x}.std(){over}).fill_nan(0.0).fill_null(0.0)"
+
+
+def _weight(r: float) -> float:
+    """The weight of a z-scored proxy of reliability r in their optimal
+    combination: sqrt(r) / (1 - r)."""
+    return math.sqrt(r) / (1 - r)
+
+
+def _weighted_code(weights: dict[str, float]) -> str:
+    """Code of the sum of expression codes, each times its weight."""
+    terms = ", ".join(f"{w!r} * {code}" for code, w in weights.items())
+    return f"pl.sum_horizontal({terms})"
+
+
+def _news_steps(m: MechanismTruth, ts: str, asset: str) -> list[Step]:
+    """News's proxy: its columns z-scored per timestamp and combined with
+    their reliabilities' optimal weights. Event columns are forward-filled
+    per asset from the last report, missing (before the first) at 0, and
+    combined first into one stale proxy, as `column_attenuation` counts
+    them."""
+    rel = dict(zip(m.columns, m.reliabilities))
+    events = [c for c in m.columns if CATALOGUE[c].form == "event"]
+    filled = {
+        _SCRATCH + c: f"pl.col({c!r}).forward_fill().over({asset!r})" for c in events
+    }
+    scored = {
+        _SCRATCH + c: _zscore_code(_scratch(c) if c in events else f"pl.col({c!r})", ts)
+        for c in m.columns
+    }
+    parts = {_scratch(c): _weight(rel[c]) for c in m.columns if c not in events}
+    out = oracle_column(m.name)
+    if not events:
+        return [filled, scored, {out: _weighted_code(parts)}]
+    combined = _SCRATCH + "events"
+    s = sum(rel[c] / (1 - rel[c]) for c in events)
+    parts[_scratch("events")] = _weight(s / (1 + s) * m.staleness**2)
+    return [
+        filled,
+        scored,
+        {combined: _weighted_code({_scratch(c): _weight(rel[c]) for c in events})},
+        {combined: _zscore_code(_scratch("events"), ts)},
+        {out: _weighted_code(parts)},
+    ]
+
+
+def _value_steps(m: MechanismTruth, ts: str) -> list[Step]:
+    """Value's proxy: each level column's log, less its mean per timestamp
+    over the industry, then over the size decile (the column's industry
+    and size offsets), z-scored per timestamp; combined with their
+    reliabilities' optimal weights."""
+    decile = (
+        f"((pl.col('market_cap').rank('ordinal') - 1) * 10 // pl.len()).over({ts!r})"
+    )
+    logs: Step = {_SCRATCH + c: f"pl.col({c!r}).log()" for c in m.columns}
+    logs[_SCRATCH + "decile"] = decile
+    return [
+        logs,
+        {
+            _SCRATCH
+            + c: f"{_scratch(c)} - {_scratch(c)}.mean().over({ts!r}, 'industry')"
+            for c in m.columns
+        },
+        {
+            _SCRATCH + c: f"{_scratch(c)} - {_scratch(c)}.mean().over({ts!r}, "
+            f"{_SCRATCH + 'decile'!r})"
+            for c in m.columns
+        },
+        {_SCRATCH + c: _zscore_code(_scratch(c), ts) for c in m.columns},
+        {
+            oracle_column(m.name): _weighted_code(
+                {_scratch(c): _weight(r) for c, r in zip(m.columns, m.reliabilities)}
+            )
+        },
+    ]
+
+
+def _industry_return(ret: str, ts: str) -> Step:
+    """The mean return of each row's industry at its timestamp, the first
+    period's missing returns at 0."""
+    return {
+        _SCRATCH + "industry_ret": f"pl.col({ret!r}).fill_null(0.0).mean()"
+        f".over({ts!r}, 'industry')"
+    }
+
+
+def _reversal_steps(m: MechanismTruth, ts: str, asset: str, ret: str) -> list[Step]:
+    """Reversal's proxy, the negated EMA with weight phi of the asset's past
+    z (market rulings, amendment 2), z approximated by the return less its
+    industry's mean, over its per-asset EWM volatility of span
+    `REVERSAL_VOL_SPAN`."""
+    phi = 1.0 - m.rate
+    resid = _scratch("resid")
+    return [
+        _industry_return(ret, ts),
+        {_SCRATCH + "resid": f"pl.col({ret!r}) - {_scratch('industry_ret')}"},
+        {
+            _SCRATCH + "resid_var": f"({resid} * {resid}).ewm_mean("
+            f"span={REVERSAL_VOL_SPAN}, ignore_nulls=True).over({asset!r})"
+        },
+        {
+            _SCRATCH + "z": f"({resid} / {_scratch('resid_var')}.sqrt())"
+            ".fill_nan(0.0).fill_null(0.0)"
+        },
+        {
+            oracle_column(m.name): f"-{_scratch('z')}.ewm_mean("
+            f"alpha={1.0 - phi!r}, adjust=False).over({asset!r})"
+        },
+    ]
+
+
+def _factor_steps(m: MechanismTruth, ts: str, asset: str, ret: str) -> list[Step]:
+    """Factor momentum's proxy, sum_k b_ik m_k over the factors whose
+    loadings are visible (market rulings, amendment 2): the trailing
+    `FACTOR_WINDOW`-period mean of the asset's industry's mean return, plus
+    the trailing mean of the per-timestamp slope of returns on the
+    standardised log market cap times the asset's."""
+    size = _scratch("size")
+    log_cap = "pl.col('market_cap').log()"
+    trailing = f"rolling_mean({FACTOR_WINDOW}, min_samples=1).over({asset!r})"
+    return [
+        _industry_return(ret, ts),
+        {
+            _SCRATCH + "size": _zscore_code(log_cap, ts),
+            _SCRATCH + "industry_mom": f"{_scratch('industry_ret')}.{trailing}",
+        },
+        {
+            _SCRATCH + "slope": f"(pl.cov(pl.col({ret!r}).fill_null(0.0), {size})"
+            f" / {size}.var()).over({ts!r}).fill_nan(0.0).fill_null(0.0)"
+        },
+        {_SCRATCH + "size_mom": f"{_scratch('slope')}.{trailing}"},
+        {
+            oracle_column(m.name): f"{_scratch('industry_mom')}"
+            f" + {_scratch('size_mom')} * {size}"
+        },
+    ]
+
+
+def _proxy_steps(truth: Truth, schema: Schema, alive: Sequence[str]) -> list[Step]:
+    """The oracle's `features`, as steps: each mechanism of `alive`'s proxy
+    (`oracle_column`), every one causal (features at t, returns up to t),
+    then each as a unit-variance rank across assets per timestamp, missing
+    at 0.
+
+    Args:
+        truth: The market.
+        schema: The panel's column roles.
+        alive: The mechanisms to proxy.
+
+    Returns:
+        The steps, in order; a step's columns may use the earlier steps'.
+    """
+    ts, asset, ret = schema.timestamp, schema.asset, schema.ret
+    builders: dict[str, Callable[[MechanismTruth], list[Step]]] = {
+        "news": lambda m: _news_steps(m, ts, asset),
+        "value": lambda m: _value_steps(m, ts),
+        "reversal": lambda m: _reversal_steps(m, ts, asset, ret),
+        "factor_momentum": lambda m: _factor_steps(m, ts, asset, ret),
+    }
+    # Each mechanism's k-th step runs in the oracle's k-th: a column the
+    # mechanisms share (the industry return) is the same code at the same
+    # step.
+    steps: list[Step] = []
+    for name in alive:
+        for k, step in enumerate(builders[name](truth.mechanisms[name])):
+            if k == len(steps):
+                steps.append({})
+            steps[k] |= step
+    ranks = {}
+    for name in alive:
+        x = f"pl.col({oracle_column(name)!r})"
+        rank = f"(({x}.rank() - 0.5) / {x}.count() - 0.5) * 12**0.5"
+        ranks[oracle_column(name)] = f"({rank}).over({ts!r}).fill_null(0.0)"
+    return [*steps, ranks]
+
+
+def _oracle_class(steps: list[Step], weights: dict[str, float]) -> str:
+    """The oracle's alpha code: `features` runs `steps` and drops the
+    scratch columns; `predict` sums the proxies times their `weights`.
+    `fit` does nothing: the weights are literals."""
+    scratch = sorted({c for step in steps for c in step if c.startswith(_SCRATCH)})
+    lines = [
+        "class EconomicOracle(Alpha):",
+        "    def features(self, df):",
+        "        return (",
+        "            df.lazy()",
+    ]
+    for step in steps:
+        lines.append("            .with_columns(")
+        lines += [
+            f"                ({code}).alias({name!r})," for name, code in step.items()
+        ]
+        lines.append("            )")
+    lines += [
+        f"            .drop({scratch!r})",
+        "            .collect()",
+        "        )",
+        "",
+        "    def predict(self, df):",
+        # The 0 keeps an empty sum, every mechanism dead, valid.
+        "        return pl.sum_horizontal(pl.lit(0.0)"
+        + "".join(f", {w!r} * pl.col({n!r})" for n, w in weights.items())
+        + ")",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _twin_weights(
+    truth: Truth,
+    schema: Schema,
+    n_visible: int,
+    steps: list[Step],
+    alive: Sequence[str],
+) -> dict[str, float]:
+    """The oracle's weights: least squares, without intercept, of the target
+    z-scored per timestamp on the proxies, pooled over the twin market's
+    periods (`twin`) once every proxy has its history: a report and a
+    factor window.
+
+    The fit runs the oracle's own `features` on the twin. polars has no
+    linear solver; polars-ds's regression solves the small system.
+
+    Args:
+        truth: The market.
+        schema: The panel's column roles.
+        n_visible: Periods of the visible data.
+        steps: `_proxy_steps`.
+        alive: The proxied mechanisms.
+
+    Returns:
+        Per proxy column (`oracle_column`), its weight.
+
+    Raises:
+        ValueError: If the regression has no finite solution.
+    """
+    market = twin(truth, n_visible)
+    panel = market.panel
+    ts, target = schema.timestamp, schema.target
+    model = compile_alpha(_oracle_class(steps, {}))()
+    engineered = model.features(panel.observable)
+    warm = panel.timestamps[max(FACTOR_WINDOW, truth.config.report_every)]
+    columns = [oracle_column(name) for name in alive]
+    y = pl.col(target)
+    coefficients = (
+        engineered.with_columns(panel.frame.get_column(target))
+        .lazy()
+        .filter(pl.col(ts) >= warm)
+        .with_columns(((y - y.mean().over(ts)) / y.std().over(ts)).alias(target))
+        .select(pds.lin_reg(*columns, target=target, add_bias=False))
+        .collect()
+        .to_series()
+        .explode()
+    )
+    if coefficients.len() != len(columns) or not coefficients.is_finite().all():
+        raise ValueError(f"the oracle's regression has no solution: {coefficients}")
+    return dict(zip(columns, coefficients.to_list()))
+
+
+def oracle_code(truth: Truth, schema: Schema, n_visible: int) -> str:
+    """The oracle's alpha: the best use of the columns given the true
+    mechanisms, as of the end of the visible periods (spec, "Baselines").
+
+    Each active mechanism still alive at period `n_visible`
+    (`_strengths_at`) gets its proxy from its columns as the market
+    rulings define them: news's and value's reliability-weighted columns,
+    reversal's negated EMA of past residual returns, factor momentum's
+    trailing factor returns on the visible loadings; each a unit-variance
+    rank per timestamp (`_proxy_steps`). A dead mechanism is dropped. The
+    proxies are summed with weights fitted on the twin market
+    (`_twin_weights`), held in the code as literals: `fit` does nothing.
+
+    Args:
+        truth: The market.
+        schema: The panel's column roles.
+        n_visible: Periods of the visible data.
+
+    Returns:
+        The alpha code.
+    """
+    alive = [name for name, m in _strengths_at(truth, n_visible).items() if m > 0]
+    steps = _proxy_steps(truth, schema, alive)
+    weights = _twin_weights(truth, schema, n_visible, steps, alive) if alive else {}
+    return _oracle_class(steps, weights)

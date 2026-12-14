@@ -551,6 +551,18 @@ def test_validate_grades_the_oracle(tmp_path):
 
 
 @pytest.mark.slow
+def test_validate_grades_the_economic_oracle(tmp_path):
+    # Only that it grades: on 50 assets and 500 hidden periods the economic
+    # oracle's hidden IC (about 0.01) is within a standard error (about
+    # 0.009) of 0, so its Sharpe's sign is noise. test_economic.py checks
+    # the oracle at a task's size.
+    config = _config(check_config=LIGHT, vary=False, market="economic")
+    task = next(iter(QuantResearchTaskset(config)))
+    assert isinstance(task.market, economic.Config)
+    assert isinstance(asyncio.run(task.validate(_LocalRuntime(tmp_path))), bool)
+
+
+@pytest.mark.slow
 def test_grader_scores_on_hidden_periods(tmp_path):
     truth = synthetic.ground_truth(0, SMALL_MARKET)
     # An honest alpha whose strength does not matter: the grader must score it

@@ -30,7 +30,7 @@ from quant_research_notools.taskset import (  # noqa: E402
 )
 from quantenv import baselines, checks, judge, reward, scoring  # noqa: E402
 from quantenv.checks import CheckConfig, Measurement  # noqa: E402
-from quantenv.sources import synthetic  # noqa: E402
+from quantenv.sources import economic, synthetic  # noqa: E402
 
 COLUMN = baselines.column_code("f00")
 
@@ -234,6 +234,19 @@ def test_validate_grades_the_oracle(tmp_path):
     )
     task = NoToolsTask(ResearchData(split="eval", index=0), config)
     assert asyncio.run(task.validate(_LocalRuntime(tmp_path)))
+
+
+@pytest.mark.slow
+def test_validate_grades_the_economic_oracle(tmp_path):
+    # Only that it grades: on the small market the economic oracle's hidden
+    # IC is within a standard error of 0 (test_taskset.py says more).
+    light = CheckConfig(measurement=Measurement(n_cuts=1, counterfactual_cuts=1))
+    config = NoToolsTaskConfig(
+        secret=SECRET, sandbox_user=None, vary=False, check_config=light
+    )
+    task = NoToolsTask(ResearchData(split="eval", index=0, market="economic"), config)
+    assert isinstance(task.market, economic.Config)
+    assert isinstance(asyncio.run(task.validate(_LocalRuntime(tmp_path))), bool)
 
 
 @pytest.mark.slow
