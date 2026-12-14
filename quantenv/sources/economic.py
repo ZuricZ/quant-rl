@@ -35,10 +35,12 @@ import collections
 import dataclasses
 import datetime as dt
 import math
+from collections.abc import Callable, Sequence
 
 import numpy as np
+import polars as pl
 
-from quantenv.panel import Schema
+from quantenv.panel import INNOVATION, Panel, Schema
 from quantenv.sources import common
 from quantenv.sources import economic_ic as ic
 from quantenv.sources.common import Life
@@ -333,6 +335,9 @@ class Truth:
         industry: Per asset, its industry, from 0.
         log_cap: Per asset, its log market capitalisation relative to a
             typical company's.
+        beta: Per asset, its loading on the market factor, N(1, 0.3).
+        idio_vol: Per asset, its volatility multiplier, log-normal with
+            mean square 1.
         columns: This market's columns, the fixed ones first, then the
             drawn ones in catalogue order.
         oracle_ic: IC of the best predictor built from the columns, against
@@ -344,6 +349,8 @@ class Truth:
     crowded: tuple[bool, ...]
     industry: tuple[int, ...]
     log_cap: tuple[float, ...]
+    beta: tuple[float, ...]
+    idio_vol: tuple[float, ...]
     columns: dict[str, ColumnSpec]
     oracle_ic: float
 
@@ -458,6 +465,24 @@ def noise_shares(truth: Truth, config: Config) -> dict[Cell, float]:
     }
 
 
+def pressure_variances(truth: Truth, config: Config) -> dict[Cell, float]:
+    """The flow pressure's shock variance sigma_xi^2 of each cell's assets.
+
+    Args:
+        truth: The market.
+        config: Its parameters.
+
+    Returns:
+        Per cell that has assets, reversal's strength (the mean over assets)
+        times the cell's `pressure_scale` over the scales' mean.
+    """
+    levels = config.attention_levels
+    weights = cells(truth.attention, truth.crowded)
+    mean_scale = sum(w * pressure_scale(c, levels) for c, w in weights.items())
+    strength = truth.mechanisms["reversal"].strength
+    return {c: strength * pressure_scale(c, levels) / mean_scale for c in weights}
+
+
 def _used_shares(truth: Truth, config: Config) -> dict[Cell, dict[str, float]]:
     """Each mechanism's variance share in z, per cell.
 
@@ -465,14 +490,14 @@ def _used_shares(truth: Truth, config: Config) -> dict[Cell, dict[str, float]]:
     (a + kappa_i u) eta, a = 1 - u, Var eta = news_share; value likewise,
     with its own rate and share, and no attention. An inactive gap has
     u = 0: its shocks are priced at once and still take their share.
-    Reversal: Var dq = 2 sigma_xi_i^2 / (1 + phi), with sigma_xi_i^2 the
-    mean shock variance times the cell's `pressure_scale` over its mean.
+    Reversal: Var dq = 2 sigma_xi_i^2 / (1 + phi), sigma_xi_i^2 from
+    `pressure_variances`.
     """
     levels = config.attention_levels
     weights = cells(truth.attention, truth.crowded)
     news, value, reversal = (truth.mechanisms[k] for k in MECHANISMS[:3])
     phi = 1.0 - reversal.rate
-    mean_scale = sum(w * pressure_scale(c, levels) for c, w in weights.items())
+    pressure = pressure_variances(truth, config)
 
     def gap(kappa: float, u: float, share: float) -> float:
         return (
@@ -482,13 +507,12 @@ def _used_shares(truth: Truth, config: Config) -> dict[Cell, dict[str, float]]:
 
     out = {}
     for cell in weights:
-        shock_var = reversal.strength * pressure_scale(cell, levels) / mean_scale
         out[cell] = {
             "news": gap(
                 news_kappa(news.rate, cell, levels), news.strength, config.news_share
             ),
             "value": gap(value.rate, value.strength, config.value_share),
-            "reversal": 2 * shock_var / (1 + phi),
+            "reversal": 2 * pressure[cell] / (1 + phi),
         }
     return out
 
@@ -652,7 +676,7 @@ def ground_truth(seed: int, config: Config) -> Truth:
     mechanism its column IC, half-life and sign; the columns (`_draw_names`,
     drawn even when `config.names` fixes them); news's and value's
     reliabilities, one per catalogue column; then per asset its industry,
-    attention, crowding and log market cap.
+    attention, crowding, log market cap, market beta and volatility.
 
     Args:
         seed: Non-negative integer seed.
@@ -686,6 +710,9 @@ def ground_truth(seed: int, config: Config) -> Truth:
     attention = tuple(rng.integers(0, len(config.attention_levels), n).tolist())
     by_crowding = rng.permutation(n).tolist()
     log_cap = tuple(rng.normal(0.0, config.size_spread, n).tolist())
+    beta = tuple(rng.normal(1.0, math.sqrt(_MARKET_LOADING_VAR), n).tolist())
+    log_vol = rng.standard_normal(n).tolist()
+    spread = config.idio_vol_spread
 
     industry = [0] * n
     for j, asset in enumerate(by_industry):
@@ -710,6 +737,9 @@ def ground_truth(seed: int, config: Config) -> Truth:
         crowded=tuple(crowded),
         industry=tuple(industry),
         log_cap=log_cap,
+        beta=beta,
+        # Mean square 1, so the spread leaves the average variance unchanged.
+        idio_vol=tuple(math.exp(spread * v - spread**2) for v in log_vol),
         columns=columns,
         oracle_ic=math.sqrt((1 - config.factor_share) * idio + factor),
     )
@@ -842,3 +872,473 @@ def task_config(variation_seed: int | None, base: Config) -> Config:
         # In whole tenths of a basis point, so the prompt can state it.
         cost=round(float(rng.uniform(*common.COST_BP)), 1) * 1e-4,
     )
+
+
+# Scratch columns of the generator. Per row: the unit-variance shocks drawn
+# for the target at that row, the news and value gaps' shocks, the flow
+# pressure's and the noise e; the first period's flag. Per period: the
+# market volatility's shock and the volatility.
+_ETA_NEWS = "_eta_news"
+_ETA_VALUE = "_eta_value"
+_XI = "_xi"
+_NOISE = "_noise"
+_FIRST = "_first"
+_VOL_SHOCK = "_vol_shock"
+_VOL = "_vol"
+# Per row, the sum of the shocks drawn for its target, each scaled.
+_SHOCKS = "_shocks"
+
+# The hidden states, per row (`Economic.states`): the news and value gaps g
+# and g^V, the flow pressure q, all as of the row's timestamp; the
+# standardised idiosyncratic return z of the row's target; and the factors'
+# predictable part sign * b_i . mu_t of its factor return.
+G_NEWS = "_g_news"
+G_VALUE = "_g_value"
+Q = "_q"
+Z = "_z"
+DRIFT = "_drift"
+STATES = (G_NEWS, G_VALUE, Q, Z, DRIFT)
+
+# A typical company's market capitalisation, the scale of `log_cap`.
+_TYPICAL_CAP = 2e9
+
+
+def _zeta(k: int) -> str:
+    """The per-period shock column of factor k's drift."""
+    return f"_zeta{k}"
+
+
+def _eps(k: int) -> str:
+    """The per-period unit-variance noise column of factor k's return."""
+    return f"_eps{k}"
+
+
+def mu(k: int) -> str:
+    """The per-period column of factor k's drift mu_k (`Economic.factors`)."""
+    return f"_mu{k}"
+
+
+def factor(k: int) -> str:
+    """The per-period column of factor k's return F_k (`Economic.factors`)."""
+    return f"_F{k}"
+
+
+def n_factors(config: Config) -> int:
+    """The market, one factor per industry, and size."""
+    return config.n_industries + 2
+
+
+def industry_names(config: Config) -> tuple[str, ...]:
+    """The categories of the `industry` column, in industry order."""
+    return tuple(f"industry_{k:02d}" for k in range(config.n_industries))
+
+
+@dataclasses.dataclass(frozen=True)
+class Economic:
+    """A simulated economic market with its ground truth.
+
+    Attributes:
+        seed: The seed it was built from.
+        panel: The data: visible periods, then hidden ones if requested. Its
+            features are the fixed columns, `FIXED`.
+        truth: Ground truth for the seed.
+        hidden_start: First hidden timestamp, or None if the panel holds only
+            the visible periods.
+        innovation: Per row, the shocks drawn for its target, divided by
+            their per-asset standard deviation, in column `INNOVATION`;
+            keyed by timestamp and asset in panel order. Kept out of the
+            panel so it cannot reach agent code.
+        states: Per row, the hidden states `STATES`, keyed like
+            `innovation`. Never in the panel.
+        factors: Per timestamp, the market volatility `_vol`, each factor's
+            drift (`mu`) and return (`factor`), the factors ordered as
+            `loading_variances` orders them. Never in the panel.
+    """
+
+    seed: int
+    panel: Panel
+    truth: Truth
+    hidden_start: dt.date | None
+    innovation: pl.DataFrame
+    states: pl.DataFrame
+    factors: pl.DataFrame
+
+
+def generate(seed: int, config: Config, hidden: bool = False) -> Economic:
+    """Builds the panel for a seed.
+
+    The standardised idiosyncratic return of asset i from t to t + 1 is
+
+        z = kappa_i g_t + (a + kappa_i u) eta_{t+1}
+            + kappa_V g^V_t + (a_V + kappa_V u_V) eta^V_{t+1}
+            + xi_{t+1} - sign (1 - phi) q_t + sqrt(noise_i) e_{t+1},
+
+    a = 1 - u, with Var eta = `news_share`, Var eta^V = `value_share`, and
+    the gaps g_t = (1 - kappa_i) (g_{t-1} + u eta_t) (spec, "The market");
+    the flow pressure q_t = phi q_{t-1} + xi_t, Var xi = sigma_xi_i^2
+    (`pressure_variances`), whose predictable part flips with a wrong sign;
+    and Student t noise e taking each asset's `noise_shares`, so Var z = 1.
+    Each state is an AR(1) per asset started in its stationary law. The
+    target is then
+
+        fwd_return = return_vol * vol_t * (sqrt(1 - factor_share) sigma_i z
+                                           + b_i . F_{t+1}),
+
+    with market volatility vol_t, per-asset volatility sigma_i, loadings b_i
+    on the market (`Truth.beta`), the industries (one-hot) and size (the
+    standardised log market cap), and factor returns F_{k,t+1} = sign
+    mu_{k,t} + eps_{k,t+1}, mu_k an AR(1) with persistence psi. The drifts'
+    and the noises' variances are equal across factors and together make
+    the factors' cross-sectional variance share `factor_share`. `ret` at t
+    is the same asset's target at the previous timestamp.
+
+    Args:
+        seed: Non-negative integer seed.
+        config: Generator parameters.
+        hidden: Whether to append the hidden periods after the visible ones.
+
+    Returns:
+        The panel, its ground truth and its hidden states.
+    """
+    truth = ground_truth(seed, config)
+    streams = _streams(seed)
+    parts = [_draws(streams[1], config, 0, config.n_visible)]
+    if hidden:
+        parts.append(_draws(streams[2], config, config.n_visible, config.n_hidden))
+    rows = pl.concat([p[0] for p in parts], rechunk=False)
+    periods = pl.concat([p[1] for p in parts], rechunk=False)
+    full, factors = _build(rows, periods, _starts(streams[1], config), config, truth)
+    schema = config.schema
+    keys = (schema.timestamp, schema.asset)
+    panel = Panel(
+        full.select(*keys, *FIXED, schema.ret, schema.target),
+        dataclasses.replace(schema, features=FIXED),
+    )
+    hidden_start = panel.timestamps[config.n_visible] if hidden else None
+    return Economic(
+        seed=seed,
+        panel=panel,
+        truth=truth,
+        hidden_start=hidden_start,
+        innovation=full.select(*keys, INNOVATION),
+        states=full.select(*keys, *STATES),
+        factors=factors,
+    )
+
+
+def _starts(stream: np.random.SeedSequence, config: Config) -> np.ndarray:
+    """Unit normals that start the news gap, the value gap and the flow
+    pressure of each asset in their stationary laws, one row per state.
+
+    Drawn from a child of the visible stream, so the visible periods' draws
+    are those of a market without them.
+    """
+    rng = np.random.default_rng(stream.spawn(1)[0])
+    return rng.standard_normal((3, config.n_assets), dtype=np.float32)
+
+
+def _draws(
+    stream: np.random.SeedSequence, config: Config, offset: int, n_periods: int
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """The random draws of one contiguous run of periods.
+
+    Per row, the shocks of its target: eta, eta^V and xi (unit normals) and
+    e (unit-variance Student t). Per period: each factor's drift shock
+    (normal) and return noise (Student t), and the market volatility shock.
+
+    Args:
+        stream: Stream of the draws.
+        config: Generator parameters.
+        offset: Index of the first period.
+        n_periods: Periods to draw.
+
+    Returns:
+        Per-row draws with the (timestamp, asset) keys, and per-period draws
+        with the timestamp.
+    """
+    rng = np.random.default_rng(stream)
+    n_rows = n_periods * config.n_assets
+    k = n_factors(config)
+    normals = rng.standard_normal((3, n_rows), dtype=np.float32)
+    noise = common.unit_noise(rng, config.tail_df, (1, n_rows))
+    zetas = rng.standard_normal((k, n_periods))
+    eps = common.unit_noise(rng, config.tail_df, (k, n_periods))
+    vol_shocks = rng.standard_normal((1, n_periods))
+    keys = common.keys(
+        config.schema, config.start, config.bar, config.n_assets, offset, n_periods
+    )
+    rows = keys.hstack(common.columns([_ETA_NEWS, _ETA_VALUE, _XI], normals)).hstack(
+        common.columns([_NOISE], noise)
+    )
+    periods = (
+        keys.select(config.schema.timestamp)
+        .unique(maintain_order=True)
+        .hstack(common.columns([_zeta(j) for j in range(k)], zetas))
+        .hstack(common.columns([_eps(j) for j in range(k)], eps))
+        .hstack(common.columns([_VOL_SHOCK], vol_shocks))
+    )
+    return rows, periods
+
+
+def _per_asset(values: Sequence[float], asset: str) -> pl.Expr:
+    """A per-asset constant, matched to rows by the asset's position. Small
+    integers, such as an index, are exact."""
+    return pl.lit(pl.Series(values, dtype=pl.Float64)).gather(
+        pl.col(asset).to_physical()
+    )
+
+
+def _lag(shock: str) -> str:
+    """The scratch column of a shock lagged by one period (`_lagged`)."""
+    return f"_lag{shock}"
+
+
+def _lagged(shock: str, start: np.ndarray, asset: str, n_assets: int) -> pl.Expr:
+    """The shock of the previous period of the same asset, and on the first
+    period the asset's `start`.
+
+    Rows are timestamp-major with every asset in every period, so the
+    previous period's row is exactly `n_assets` rows back.
+    """
+    return (
+        pl.when(pl.col(_FIRST))
+        .then(_per_asset(start.tolist(), asset))
+        .otherwise(pl.col(shock).shift(n_assets))
+    )
+
+
+def _gap(lagged: pl.Expr, kappa: float, u: float, share: float, asset: str) -> pl.Expr:
+    """A gap g_t = (1 - kappa) (g_{t-1} + u eta_t), Var eta = share, from
+    the unit-variance lagged shocks `lagged` (the start on the first period).
+
+    As c times a unit-variance AR(1) x with phi = 1 - kappa driven by them:
+    c sqrt(1 - phi^2) = (1 - kappa) u sqrt(share), and c^2 is the
+    stationary `gap_variance`, which x's start gives.
+    """
+    c = (1 - kappa) * u * math.sqrt(share / (kappa * (2 - kappa)))
+    return c * common.ar1(lagged, 1 - kappa, pl.col(_FIRST)).over(asset)
+
+
+def _asset_terms(truth: Truth, config: Config) -> dict[str, list[float]]:
+    """Per asset, its coefficients in z and the return.
+
+    Returns:
+        By name, one value per asset: `kappa` (news closing rate),
+        `news_shock` (a + kappa_i u) sqrt(news_share), `value_shock`
+        (a_V + kappa_V u_V) sqrt(value_share), `pressure_sd`
+        sigma_xi_i, `noise_sd` sqrt(noise_i), `innovation_sd` the standard
+        deviation of the shocks drawn for z, `size` the standardised log
+        market cap.
+    """
+    levels = config.attention_levels
+    news, value = truth.mechanisms["news"], truth.mechanisms["value"]
+    asset_cells = list(zip(truth.attention, truth.crowded))
+    noise = noise_shares(truth, config)
+    pressure = pressure_variances(truth, config)
+    kappa = [news_kappa(news.rate, c, levels) for c in asset_cells]
+    news_shock = [
+        (1 - news.strength + k * news.strength) * math.sqrt(config.news_share)
+        for k in kappa
+    ]
+    value_shock = (1 - value.strength + value.rate * value.strength) * math.sqrt(
+        config.value_share
+    )
+    mean = sum(truth.log_cap) / len(truth.log_cap)
+    sd = math.sqrt(sum((v - mean) ** 2 for v in truth.log_cap) / len(truth.log_cap))
+    return {
+        "kappa": kappa,
+        "news_shock": news_shock,
+        "value_shock": [value_shock] * len(asset_cells),
+        "pressure_sd": [math.sqrt(pressure[c]) for c in asset_cells],
+        "noise_sd": [math.sqrt(noise[c]) for c in asset_cells],
+        "innovation_sd": [
+            math.sqrt(s**2 + value_shock**2 + pressure[c] + noise[c])
+            for s, c in zip(news_shock, asset_cells)
+        ],
+        "size": [(v - mean) / sd for v in truth.log_cap],
+    }
+
+
+def _factor_states(periods: pl.DataFrame, config: Config, truth: Truth) -> pl.LazyFrame:
+    """Per period: market volatility, each factor's drift mu_k and return
+    F_k = sign mu_k + eps_k (see `generate`).
+
+    The drift of a period uses that period's shock, so the first period's
+    drift is stationary and a factor return at t carries the drift known at
+    t. Each drift has variance strength / (1 - psi^2); each noise takes an
+    equal part of what `factor_share` leaves.
+    """
+    ts = config.schema.timestamp
+    first = pl.col(ts) == pl.col(ts).first()
+    log_vol = common.ar1(pl.col(_VOL_SHOCK), config.vol_persistence, first)
+    vov = config.vol_of_vol
+    m = truth.mechanisms["factor_momentum"]
+    psi = 1 - m.rate
+    loadings = loading_variances(truth.industry, config.n_industries)
+    k = len(loadings)
+    drift_share = ic.factor_ic2((psi,) * k, (m.strength,) * k, loadings, 1.0)
+    eps_sd = math.sqrt((config.factor_share - drift_share) / sum(loadings))
+    mu_sd = math.sqrt(m.strength / (1 - psi**2))
+    return (
+        periods.lazy()
+        .select(
+            ts,
+            (vov * log_vol - vov**2 / 2.0).exp().alias(_VOL),
+            *(
+                (mu_sd * common.ar1(pl.col(_zeta(j)), psi, first)).alias(mu(j))
+                for j in range(k)
+            ),
+            *(pl.col(_eps(j)) for j in range(k)),
+        )
+        .select(
+            ts,
+            _VOL,
+            *(mu(j) for j in range(k)),
+            *(
+                (m.sign * pl.col(mu(j)) + eps_sd * pl.col(_eps(j))).alias(factor(j))
+                for j in range(k)
+            ),
+        )
+    )
+
+
+def _loaded(
+    column: Callable[[int], str], truth: Truth, size: list[float], config: Config
+) -> pl.Expr:
+    """b_i . X_t over the per-period factor columns `column(k)`, ordered as
+    `loading_variances` orders them: the asset's market beta times the
+    market's, its own industry's, and its size times size's."""
+    asset = config.schema.asset
+    n = config.n_industries
+    industry = _per_asset(truth.industry, asset)
+    own = pl.when(industry == 0).then(pl.col(column(1)))
+    for j in range(1, n):
+        own = own.when(industry == j).then(pl.col(column(1 + j)))
+    return pl.sum_horizontal(
+        _per_asset(truth.beta, asset) * pl.col(column(0)),
+        own,
+        _per_asset(size, asset) * pl.col(column(n + 1)),
+    )
+
+
+def _build(
+    rows: pl.DataFrame,
+    periods: pl.DataFrame,
+    starts: np.ndarray,
+    config: Config,
+    truth: Truth,
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """The panel's columns, the innovation and the states, from the draws.
+
+    Args:
+        rows: Per-row draws with the (timestamp, asset) keys, timestamp-major
+            with every asset in every period, from the first visible period.
+        periods: Per-period draws with the timestamp.
+        starts: `_starts`.
+        config: Generator parameters.
+        truth: The market.
+
+    Returns:
+        Per row: the keys, `FIXED`, `ret`, the target, `INNOVATION` and
+        `STATES`; per period: `Economic.factors`.
+    """
+    schema = config.schema
+    ts, asset = schema.timestamp, schema.asset
+    n = config.n_assets
+    news, value, reversal, momentum = (truth.mechanisms[k] for k in MECHANISMS)
+    terms = _asset_terms(truth, config)
+    factors = _factor_states(periods, config, truth).collect()
+
+    # The news gap: one AR(1) per distinct closing rate, picked per asset.
+    rates = sorted(set(terms["kappa"]))
+    group = _per_asset([rates.index(r) for r in terms["kappa"]], asset)
+    g_news = pl.lit(0.0)
+    if news.strength != 0:
+        gaps = [
+            _gap(pl.col(_lag(_ETA_NEWS)), r, news.strength, config.news_share, asset)
+            for r in rates
+        ]
+        chain = pl.when(group == 0).then(gaps[0])
+        for j, gap in enumerate(gaps[1:], start=1):
+            chain = chain.when(group == j).then(gap)
+        g_news = chain
+    g_value = pl.lit(0.0)
+    if value.strength != 0:
+        g_value = _gap(
+            pl.col(_lag(_ETA_VALUE)),
+            value.rate,
+            value.strength,
+            config.value_share,
+            asset,
+        )
+    # sigma_xi_i times the unit-shock pressure q~_t = phi q~_{t-1} + xi~_{t-1}.
+    phi = 1 - reversal.rate
+    pressure_sd = _per_asset(terms["pressure_sd"], asset)
+    q = pl.lit(0.0)
+    if reversal.strength != 0:
+        unit = common.ar1(pl.col(_lag(_XI)), phi, pl.col(_FIRST)).over(asset)
+        q = pressure_sd * unit / math.sqrt(1 - phi**2)
+
+    shocks = pl.sum_horizontal(
+        _per_asset(terms["news_shock"], asset) * pl.col(_ETA_NEWS),
+        _per_asset(terms["value_shock"], asset) * pl.col(_ETA_VALUE),
+        pressure_sd * pl.col(_XI),
+        _per_asset(terms["noise_sd"], asset) * pl.col(_NOISE),
+    )
+    z = pl.sum_horizontal(
+        _per_asset(terms["kappa"], asset) * pl.col(G_NEWS),
+        value.rate * pl.col(G_VALUE),
+        -reversal.sign * reversal.rate * pl.col(Q),
+        pl.col(_SHOCKS),
+    )
+    drift = pl.lit(0.0)
+    if momentum.strength != 0:
+        drift = momentum.sign * _loaded(mu, truth, terms["size"], config)
+    target = (
+        config.return_vol
+        * pl.col(_VOL)
+        * pl.sum_horizontal(
+            math.sqrt(1 - config.factor_share)
+            * _per_asset(truth.idio_vol, asset)
+            * pl.col(Z),
+            _loaded(factor, truth, terms["size"], config),
+        )
+    )
+    industries = industry_names(config)
+    industry = pl.lit(
+        pl.Series([industries[j] for j in truth.industry], dtype=pl.Enum(industries))
+    ).gather(pl.col(asset).to_physical())
+    market_cap = _TYPICAL_CAP * _per_asset(truth.log_cap, asset).exp()
+    full = (
+        rows.lazy()
+        .with_columns((pl.col(ts) == pl.col(ts).first()).alias(_FIRST))
+        .with_columns(
+            _lagged(shock, start, asset, n).alias(_lag(shock))
+            for shock, start in zip((_ETA_NEWS, _ETA_VALUE, _XI), starts)
+        )
+        .with_columns(
+            g_news.cast(pl.Float32).alias(G_NEWS),
+            g_value.cast(pl.Float32).alias(G_VALUE),
+            q.cast(pl.Float32).alias(Q),
+            shocks.alias(_SHOCKS),
+        )
+        .with_columns(z.alias(Z))
+        .join(factors.lazy(), on=ts, maintain_order="left")
+        .with_columns(
+            drift.cast(pl.Float32).alias(DRIFT),
+            target.alias(schema.target),
+        )
+        .with_columns(
+            pl.col(ts).set_sorted(),
+            industry.alias("industry"),
+            market_cap.cast(pl.Float32).alias("market_cap"),
+            pl.col(schema.target).shift(n).alias(schema.ret),
+            (pl.col(_SHOCKS) / _per_asset(terms["innovation_sd"], asset)).alias(
+                INNOVATION
+            ),
+            pl.col(Z).cast(pl.Float32),
+        )
+        .select(ts, asset, *FIXED, schema.ret, schema.target, INNOVATION, *STATES)
+        .collect()
+    )
+    return full, factors
