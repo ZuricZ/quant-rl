@@ -65,7 +65,8 @@ def stylised_facts(
 
     fitted = r.mean().over(timestamp, group) if group else r.mean().over(timestamp)
     factor = (
-        lazy.with_columns(fitted.alias("_fitted"))
+        lazy.drop_nulls(ret)
+        .with_columns(fitted.alias("_fitted"))
         .group_by(timestamp)
         .agg(
             (pl.col("_fitted").pow(2).sum() / r.pow(2).sum()).alias("share"),

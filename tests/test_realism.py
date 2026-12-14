@@ -1,9 +1,10 @@
 """Stylised facts: known answers on panels built to have them."""
 
-import importlib.util
 import datetime as dt
+import importlib.util
 import json
 import sys
+import urllib.error
 from pathlib import Path
 
 import numpy as np
@@ -94,12 +95,17 @@ def test_facts_without_volume_have_no_volume_keys():
 def test_outside_lists_only_violations():
     ranges = {"a": (0.0, 1.0), "b": (-1.0, 1.0), "c": (0.0, 1.0)}
     facts = {"a": 2.0, "b": 0.5, "d": 99.0, "c": float("nan")}
-    assert realism.outside(facts, ranges) == {"a": 2.0, "c": pytest.approx(float("nan"), nan_ok=True)}
+    assert realism.outside(facts, ranges) == {
+        "a": 2.0,
+        "c": pytest.approx(float("nan"), nan_ok=True),
+    }
 
 
 def test_load_ranges_reads_tuples(tmp_path: Path):
     path = tmp_path / "realism.json"
-    path.write_text(json.dumps({"facts": {}, "ranges": {"a": [0.1, 0.2]}, "source": {}}))
+    path.write_text(
+        json.dumps({"facts": {}, "ranges": {"a": [0.1, 0.2]}, "source": {}})
+    )
     assert realism.load_ranges(path) == {"a": (0.1, 0.2)}
 
 
@@ -121,7 +127,9 @@ def test_ranges_are_widened_bootstrap_percentiles():
 
 def test_ranges_ignore_nan_replicates():
     samples = [{"a": float(i)} for i in range(101)] + [{"a": float("nan")}]
-    assert realism_targets.ranges_from_samples(samples)["a"] == pytest.approx((-17.5, 117.5))
+    assert realism_targets.ranges_from_samples(samples)["a"] == pytest.approx(
+        (-17.5, 117.5)
+    )
 
 
 def test_bootstrap_draws_assets_and_a_consecutive_window():
@@ -130,7 +138,11 @@ def test_bootstrap_draws_assets_and_a_consecutive_window():
     shapes = realism_targets.bootstrap(
         frame,
         "asset",
-        lambda sub: (sub["asset"].n_unique(), sub["date"].n_unique(), sub["date"].max() - sub["date"].min()),
+        lambda sub: (
+            sub["asset"].n_unique(),
+            sub["date"].n_unique(),
+            sub["date"].max() - sub["date"].min(),
+        ),
         replicates=5,
         assets=10,
         timestamp="date",
@@ -149,7 +161,9 @@ def test_bootstrap_ranges_cover_the_full_sample_fact():
         return _facts(sub)
 
     ranges = realism_targets.ranges_from_samples(
-        realism_targets.bootstrap(frame, "asset", facts, replicates=30, assets=40, timestamp="date", days=60)
+        realism_targets.bootstrap(
+            frame, "asset", facts, replicates=30, assets=40, timestamp="date", days=60
+        )
     )
     assert realism.outside(_facts(frame), ranges) == {}
 
@@ -157,7 +171,9 @@ def test_bootstrap_ranges_cover_the_full_sample_fact():
 def test_script_refuses_to_run_without_a_user_agent(monkeypatch, tmp_path: Path):
     monkeypatch.delenv("SEC_USER_AGENT", raising=False)
     with pytest.raises(SystemExit, match="SEC_USER_AGENT"):
-        realism_targets.main(["--cache", str(tmp_path / "c"), "--out", str(tmp_path / "o.json")])
+        realism_targets.main(
+            ["--cache", str(tmp_path / "c"), "--out", str(tmp_path / "o.json")]
+        )
     assert not (tmp_path / "c").exists()
 
 
@@ -182,10 +198,18 @@ def _company() -> dict:
                 "NetIncomeLoss": {
                     "units": {
                         "USD": [
-                            entry("2019-01-01", "2019-12-31", 10.0, "10-K", "2020-02-01"),
-                            entry("2019-01-01", "2019-12-31", 11.0, "10-K", "2021-02-01"),
-                            entry("2019-10-01", "2019-12-31", 3.0, "10-K", "2020-02-01"),
-                            entry("2020-01-01", "2020-03-31", 2.0, "10-Q", "2020-05-01"),
+                            entry(
+                                "2019-01-01", "2019-12-31", 10.0, "10-K", "2020-02-01"
+                            ),
+                            entry(
+                                "2019-01-01", "2019-12-31", 11.0, "10-K", "2021-02-01"
+                            ),
+                            entry(
+                                "2019-10-01", "2019-12-31", 3.0, "10-K", "2020-02-01"
+                            ),
+                            entry(
+                                "2020-01-01", "2020-03-31", 2.0, "10-Q", "2020-05-01"
+                            ),
                         ]
                     }
                 }
@@ -195,25 +219,92 @@ def _company() -> dict:
 
 
 def test_annual_values_keeps_full_year_10k_entries_latest_filing():
-    got = realism_targets.annual_values(_company(), "us-gaap", "NetIncomeLoss", "USD", "X")
-    assert got.to_dicts() == [{"ticker": "X", "end": dt.date(2019, 12, 31), "value": 11.0}]
+    got = realism_targets.annual_values(
+        _company(), "us-gaap", "NetIncomeLoss", "USD", "X"
+    )
+    assert got.to_dicts() == [
+        {"ticker": "X", "end": dt.date(2019, 12, 31), "value": 11.0}
+    ]
 
 
 def test_annual_values_of_a_missing_concept_is_empty():
-    assert realism_targets.annual_values(_company(), "dei", "Nope", "shares", "X").is_empty()
+    assert realism_targets.annual_values(
+        _company(), "dei", "Nope", "shares", "X"
+    ).is_empty()
 
 
 def test_valuation_ratios_divide_by_market_value():
     end = dt.date(2019, 12, 31)
-    one = lambda v: pl.DataFrame({"ticker": ["X"], "end": [end], "value": [v]})
-    prices = pl.DataFrame({"ticker": ["X", "X"], "date": [dt.date(2019, 12, 30), dt.date(2020, 1, 2)], "close": [10.0, 99.0]})
+
+    def one(value: float) -> pl.DataFrame:
+        return pl.DataFrame({"ticker": ["X"], "end": [end], "value": [value]})
+
+    prices = pl.DataFrame(
+        {
+            "ticker": ["X", "X"],
+            "date": [dt.date(2019, 12, 30), dt.date(2020, 1, 2)],
+            "close": [10.0, 99.0],
+        }
+    )
     got = realism_targets.valuation_ratios(prices, one(500.0), one(-50.0), one(100.0))
-    assert got.row(0, named=True) == {"ticker": "X", "end": end, "book_to_price": 0.5, "earnings_yield": -0.05}
+    assert got.row(0, named=True) == {
+        "ticker": "X",
+        "end": end,
+        "book_to_price": 0.5,
+        "earnings_yield": -0.05,
+    }
 
 
 def test_fundamental_facts_skew_and_share_positive():
-    frame = pl.DataFrame({"book_to_price": [1.0, 2.0, 3.0, 10.0], "earnings_yield": [-1.0, 1.0, 2.0, None]})
+    frame = pl.DataFrame(
+        {
+            "book_to_price": [1.0, 2.0, 3.0, 10.0],
+            "earnings_yield": [-1.0, 1.0, 2.0, None],
+        }
+    )
     facts = realism_targets.fundamental_facts(frame)
     assert facts["book_to_price_skew"] > 0
     assert facts["book_to_price_positive"] == 1.0
     assert facts["earnings_yield_positive"] == pytest.approx(2 / 3)
+
+
+def test_factor_share_ignores_null_returns():
+    rng = np.random.default_rng(8)
+    frame = _panel(rng.standard_normal((50, 20)))
+    nulled = frame.with_columns(
+        pl.when(pl.col("asset") == 0).then(None).otherwise(pl.col("ret")).alias("ret")
+    )
+    assert _facts(nulled)["factor_share"] == pytest.approx(
+        _facts(frame.filter(pl.col("asset") != 0))["factor_share"]
+    )
+
+
+def _http_error(code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://data.sec.gov", code, "error", None, None)
+
+
+def _constituents() -> pl.DataFrame:
+    return pl.DataFrame({"ticker": ["X"], "cik": [1]})
+
+
+def test_missing_company_facts_are_skipped_only_on_404(monkeypatch, tmp_path: Path):
+    def fetch(url, agent, cache):
+        raise _http_error(404)
+
+    monkeypatch.setattr(realism_targets, "_fetch", fetch)
+    with pytest.raises(RuntimeError, match="EDGAR"):
+        realism_targets.download_fundamentals(
+            _constituents(), pl.DataFrame(), "agent", tmp_path
+        )
+
+
+@pytest.mark.parametrize("code", [403, 429])
+def test_other_http_errors_are_raised(monkeypatch, tmp_path: Path, code: int):
+    def fetch(url, agent, cache):
+        raise _http_error(code)
+
+    monkeypatch.setattr(realism_targets, "_fetch", fetch)
+    with pytest.raises(urllib.error.HTTPError):
+        realism_targets.download_fundamentals(
+            _constituents(), pl.DataFrame(), "agent", tmp_path
+        )

@@ -49,6 +49,7 @@ CONSTITUENTS_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
 EDGAR_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 EDGAR_PAUSE = 0.15  # seconds between requests; the SEC allows ten a second
 USER_AGENT_VARIABLE = "SEC_USER_AGENT"
+GENERIC_AGENT = "quant-rl-realism-script"
 
 
 def widen(low: float, high: float, fraction: float = WIDEN) -> tuple[float, float]:
@@ -114,9 +115,7 @@ def bootstrap[T](
     """
     rng = np.random.default_rng(seed)
     names = frame.get_column(asset).unique().sort()
-    stamps = (
-        frame.get_column(timestamp).unique().sort().to_list() if timestamp else []
-    )
+    stamps = frame.get_column(timestamp).unique().sort().to_list() if timestamp else []
     out = []
     for _ in range(replicates):
         chosen = names.sample(min(assets, len(names)), seed=int(rng.integers(2**31)))
@@ -217,16 +216,27 @@ def annual_values(
         year-long period (or an instant), the latest filing per period end.
     """
     entries = (
-        company.get("facts", {}).get(taxonomy, {}).get(concept, {}).get("units", {}).get(unit, [])
+        company.get("facts", {})
+        .get(taxonomy, {})
+        .get(concept, {})
+        .get("units", {})
+        .get(unit, [])
     )
-    schema = {"start": pl.Utf8, "end": pl.Utf8, "val": pl.Float64, "form": pl.Utf8, "filed": pl.Utf8}
+    schema = {
+        "start": pl.Utf8,
+        "end": pl.Utf8,
+        "val": pl.Float64,
+        "form": pl.Utf8,
+        "filed": pl.Utf8,
+    }
     frame = pl.DataFrame(entries, schema=schema)
     return (
         frame.lazy()
         .filter(pl.col("form") == "10-K")
         .with_columns(pl.col("start", "end", "filed").str.to_date())
         .filter(
-            pl.col("start").is_null() | ((pl.col("end") - pl.col("start")).dt.total_days() > 300)
+            pl.col("start").is_null()
+            | ((pl.col("end") - pl.col("start")).dt.total_days() > 300)
         )
         .sort("filed")
         .group_by("end")
@@ -260,10 +270,25 @@ def valuation_ratios(
     return (
         equity.lazy()
         .rename({"value": "equity"})
-        .join(income.lazy().rename({"value": "income"}), on=["ticker", "end"], how="left")
+        .join(
+            income.lazy().rename({"value": "income"}), on=["ticker", "end"], how="left"
+        )
         .sort("end")
-        .join_asof(shares.lazy().rename({"value": "shares"}).sort("end"), on="end", by="ticker", strategy="nearest", check_sortedness=False)
-        .join_asof(price, left_on="end", right_on="date", by="ticker", strategy="backward", check_sortedness=False)
+        .join_asof(
+            shares.lazy().rename({"value": "shares"}).sort("end"),
+            on="end",
+            by="ticker",
+            strategy="nearest",
+            check_sortedness=False,
+        )
+        .join_asof(
+            price,
+            left_on="end",
+            right_on="date",
+            by="ticker",
+            strategy="backward",
+            check_sortedness=False,
+        )
         .with_columns((pl.col("close") * pl.col("shares")).alias("market_value"))
         .filter(pl.col("market_value") > 0)
         .select(
@@ -278,7 +303,9 @@ def valuation_ratios(
 
 def _fetch(url: str, agent: str, cache: Path) -> bytes:
     """Reads a URL through the cache directory."""
-    path = cache / (url.replace("/", "_").replace(":", "_").replace("?", "_") + ".cache")
+    path = cache / (
+        url.replace("/", "_").replace(":", "_").replace("?", "_") + ".cache"
+    )
     if not path.exists():
         request = urllib.request.Request(url, headers={"User-Agent": agent})
         with urllib.request.urlopen(request, timeout=60) as response:
@@ -318,7 +345,9 @@ def download_prices(tickers: Sequence[str], cache: Path) -> pl.DataFrame:
     return pl.concat(frames).select("ticker", "date", "close", "volume")
 
 
-def download_fundamentals(constituents: pl.DataFrame, prices: pl.DataFrame, agent: str, cache: Path) -> pl.DataFrame:
+def download_fundamentals(
+    constituents: pl.DataFrame, prices: pl.DataFrame, agent: str, cache: Path
+) -> pl.DataFrame:
     """Downloads EDGAR company facts and derives the valuation ratios.
 
     Args:
@@ -334,23 +363,40 @@ def download_fundamentals(constituents: pl.DataFrame, prices: pl.DataFrame, agen
     for ticker, cik in constituents.select("ticker", "cik").iter_rows():
         try:
             company = json.loads(_fetch(EDGAR_URL.format(cik=cik), agent, cache))
-        except urllib.error.HTTPError:
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise  # A 403 or 429 must not silently drop companies.
             continue  # No XBRL facts for this company.
         parts.append(
             valuation_ratios(
                 prices.filter(pl.col("ticker") == ticker),
                 annual_values(company, "us-gaap", "StockholdersEquity", "USD", ticker),
                 annual_values(company, "us-gaap", "NetIncomeLoss", "USD", ticker),
-                annual_values(company, "dei", "EntityCommonStockSharesOutstanding", "shares", ticker),
+                annual_values(
+                    company,
+                    "dei",
+                    "EntityCommonStockSharesOutstanding",
+                    "shares",
+                    ticker,
+                ),
             )
         )
+    if not parts:
+        raise RuntimeError("No constituent returned EDGAR company facts.")
     return pl.concat(parts)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--cache", type=Path, required=True, help="Download cache directory (not committed).")
-    parser.add_argument("--out", type=Path, required=True, help="The JSON file to write.")
+    parser.add_argument(
+        "--cache",
+        type=Path,
+        required=True,
+        help="Download cache directory (not committed).",
+    )
+    parser.add_argument(
+        "--out", type=Path, required=True, help="The JSON file to write."
+    )
     args = parser.parse_args(argv)
     agent = os.environ.get(USER_AGENT_VARIABLE)
     if not agent:
@@ -360,7 +406,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
     args.cache.mkdir(parents=True, exist_ok=True)
 
-    constituents = parse_constituents(_fetch(CONSTITUENTS_URL, agent, args.cache).decode())
+    constituents = parse_constituents(
+        _fetch(CONSTITUENTS_URL, GENERIC_AGENT, args.cache).decode()
+    )
     prices = download_prices(constituents["ticker"].to_list(), args.cache)
     market = (
         prices.lazy()
@@ -374,7 +422,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     fundamentals = download_fundamentals(constituents, prices, agent, args.cache)
 
     def market_facts(sample: pl.DataFrame) -> realism.Facts:
-        return realism.stylised_facts(sample, "date", "ticker", "ret", "volume", "sector")
+        return realism.stylised_facts(
+            sample, "date", "ticker", "ret", "volume", "sector"
+        )
 
     facts = market_facts(market) | fundamental_facts(fundamentals)
     samples = [
