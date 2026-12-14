@@ -31,7 +31,6 @@ transformation is a polars expression.
 import dataclasses
 import datetime as dt
 import functools
-import hashlib
 import itertools
 import math
 from collections.abc import Callable
@@ -41,6 +40,8 @@ import numpy as np
 import polars as pl
 
 from quantenv.panel import INNOVATION, EvalData, Panel, Schema
+from quantenv.sources import common
+from quantenv.sources.common import Life, spearman_to_pearson
 
 # Scratch columns of the generator, dropped before the panel is returned.
 _IDIO = "_idio"
@@ -277,8 +278,6 @@ STYLES = ("any", "momentum", "reversal", "low_turnover", "combination")
 # Transforms a real feature's signal term can take (see `Transform`).
 TRANSFORM_KINDS = ("level", "change", "deviation", "conditional", "extremes")
 
-# How a real feature's weight evolves over time (see `Life`).
-LIFE_KINDS = ("steady", "decay", "death", "birth")
 
 # Today's market before the realistic signal: every feature's signal is its
 # raw column at a constant weight. Bit for bit the market of every run before
@@ -410,43 +409,6 @@ class Transform:
 
 
 @dataclasses.dataclass(frozen=True)
-class Life:
-    """How a real feature's weight changes over time, apart from its drift.
-
-    Periods count from the first visible period.
-
-    Attributes:
-        kind: One of `LIFE_KINDS`: "steady", "decay" (the weight times
-            exp(-t / tau)), "death" (0 from period `at`) or "birth" (0
-            before period `at`).
-        tau: The decay's time constant in periods; else 0.
-        at: The period of a death or birth; else 0.
-    """
-
-    kind: str
-    tau: float = 0.0
-    at: int = 0
-
-    def multiplier(self, period: int) -> float:
-        """The weight's multiplier at `period` apart from drift: d(t) l(t) of
-        `weight_path`.
-
-        Args:
-            period: The period, counted from the first visible one.
-
-        Returns:
-            The decay at `period`, 0 once dead or before birth, else 1.
-        """
-        if self.kind == "decay":
-            return math.exp(-period / self.tau)
-        if self.kind == "death":
-            return float(period < self.at)
-        if self.kind == "birth":
-            return float(period >= self.at)
-        return 1.0
-
-
-@dataclasses.dataclass(frozen=True)
 class GroundTruth:
     """The role of every feature for one seed. Only the simulator has this.
 
@@ -557,25 +519,13 @@ def dataset_seed(index: int, secret: str, split: str) -> int:
     Returns:
         A 128-bit seed.
     """
-    return _hash_int(16, secret, split, index)
-
-
-def _hash_int(n_bytes: int, *parts: object) -> int:
-    """An integer of `n_bytes` bytes hashed from `parts`, NUL-separated."""
-    text = "\0".join(str(p) for p in parts)
-    return int.from_bytes(hashlib.sha256(text.encode()).digest()[:n_bytes], "big")
-
-
-def spearman_to_pearson(rho_s: float) -> float:
-    """Pearson correlation of a bivariate normal with a given Spearman one."""
-    return 2.0 * math.sin(math.pi * rho_s / 6.0)
+    return common.hash_int(16, secret, split, index)
 
 
 # What `task_config` draws from. Bars stay daily: see spec, Decision 26.
 _ASSETS = (100, 150, 200, 250)
 _VISIBLE = (1_500, 2_000, 2_500, 3_000)
 _FEATURES = (12, 24)  # Inclusive range.
-_COST_BP = (1.0, 3.0)  # Range; tasks asking for low turnover pay more.
 _LOW_TURNOVER_COST_BP = (3.0, 5.0)
 _MOMENTUM_HORIZONS = (20, 60, 120)
 _REVERSAL_HORIZONS = (1, 3, 5)
@@ -604,17 +554,9 @@ def _feature_names(rng: np.random.Generator, n: int) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _start(rng: np.random.Generator) -> dt.datetime:
-    """A start date in `_START_YEARS`, moved on to a Monday (daily bars start
-    on a business day)."""
-    year = int(rng.integers(_START_YEARS[0], _START_YEARS[1] + 1))
-    day = dt.datetime(year, 1, 1) + dt.timedelta(days=int(rng.integers(0, 330)))
-    return day + dt.timedelta(days=(7 - day.weekday()) % 7)
-
-
 def _draw_style(variation_seed: int) -> str:
     """The style a variation seed asks for, uniform over `STYLES`."""
-    return STYLES[_hash_int(4, "style", variation_seed) % len(STYLES)]
+    return STYLES[common.hash_int(4, "style", variation_seed) % len(STYLES)]
 
 
 def task_config(variation_seed: int | None, base: Config = DEFAULT_CONFIG) -> Config:
@@ -636,16 +578,18 @@ def task_config(variation_seed: int | None, base: Config = DEFAULT_CONFIG) -> Co
     if variation_seed is None:
         return base
     style = _draw_style(variation_seed)
-    rng = np.random.default_rng(_hash_int(16, "variation", variation_seed))
+    rng = np.random.default_rng(common.hash_int(16, "variation", variation_seed))
     n_features = int(rng.integers(_FEATURES[0], _FEATURES[1] + 1))
-    cost_range = _LOW_TURNOVER_COST_BP if style == "low_turnover" else _COST_BP
+    cost_range = (
+        _LOW_TURNOVER_COST_BP if style == "low_turnover" else common.COST_BP
+    )
     config = dataclasses.replace(
         base,
-        n_assets=int(rng.choice(_ASSETS)),
-        n_visible=int(rng.choice(_VISIBLE)),
+        n_assets=int(rng.choice(common.ASSETS)),
+        n_visible=int(rng.choice(common.VISIBLE)),
         n_features=n_features,
         names=_feature_names(rng, n_features),
-        start=_start(rng),
+        start=common.start(rng),
         style=style,
         # In whole tenths of a basis point, so the prompt can state it.
         cost=round(float(rng.uniform(*cost_range)), 1) * 1e-4,
@@ -680,9 +624,9 @@ def variation_seed(index: int, split: str, seed: int) -> int:
         A non-negative integer seed for `task_config`.
     """
     if split != "eval":
-        return _hash_int(16, "train", seed)
+        return common.hash_int(16, "train", seed)
     style = STYLES[index % len(STYLES)]
-    candidates = (_hash_int(16, "eval", index, a) for a in itertools.count())
+    candidates = (common.hash_int(16, "eval", index, a) for a in itertools.count())
     return next(c for c in candidates if _draw_style(c) == style)
 
 
@@ -732,7 +676,15 @@ def _world(seed: int, config: Config) -> _World:
         transforms[name], phi = _draw_transform(config, sorted(noise), u[:3])
         if phi is not None:
             own_phis[name] = phi
-        lives[name] = _draw_life(config, u[3:])
+        lives[name] = common.draw_life(
+            config.n_visible,
+            config.decay_prob,
+            config.death_prob,
+            config.birth_prob,
+            config.decay_loss,
+            config.event_range,
+            u[3:],
+        )
 
     directions = {}
     for name, share, row in zip(names, shares, raw):
@@ -838,14 +790,7 @@ def _has_paths(config: Config, lives: dict[str, Life]) -> bool:
 
 
 def weight_path(name: str, life: Life, config: Config) -> pl.Expr:
-    """A real feature's weight multiplier m(t) per period.
-
-    m(t) = a(t) d(t) l(t), with t the period's index from the first visible
-    period: the drift a(t) = 1 + drift_sd * u(t), u a unit-variance AR(1)
-    over periods with coefficient `drift_persistence`; the decay d(t) =
-    exp(-t / tau); and the life l(t), 0 from a death's period or before a
-    birth's, else 1. Evaluated on the per-period frame, which holds the
-    timestamp, the drift shocks and the period index.
+    """A real feature's weight multiplier m(t) per period (`common.weight_path`).
 
     Args:
         name: The feature.
@@ -855,20 +800,14 @@ def weight_path(name: str, life: Life, config: Config) -> pl.Expr:
     Returns:
         The multiplier as a polars expression.
     """
-    t = pl.col(_PERIOD)
-    out = pl.lit(1.0)
-    if config.drift_sd > 0:
-        ts = config.schema.timestamp
-        first = pl.col(ts) == pl.col(ts).first()
-        u = _ar1(pl.col(_drift(name)), config.drift_persistence, first)
-        out = 1.0 + config.drift_sd * u
-    if life.kind == "decay":
-        out = out * (-t.cast(pl.Float64) / life.tau).exp()
-    elif life.kind == "death":
-        out = out * (t < life.at).cast(pl.Float64)
-    elif life.kind == "birth":
-        out = out * (t >= life.at).cast(pl.Float64)
-    return out
+    return common.weight_path(
+        life,
+        pl.col(_drift(name)),
+        pl.col(_PERIOD),
+        config.schema.timestamp,
+        config.drift_sd,
+        config.drift_persistence,
+    )
 
 
 def _pick[T](options: tuple[T, ...] | list[T], u: float) -> T:
@@ -914,31 +853,6 @@ def _draw_transform(
     if kind == "extremes":
         return Transform(kind, sign=1.0 if u[1] < 0.5 else -1.0), None
     return Transform(kind), None
-
-
-def _draw_life(config: Config, u: list[float]) -> Life:
-    """A real feature's weight path apart from drift, from two uniform draws.
-
-    Args:
-        config: Generator parameters.
-        u: Uniform draws: the kind, then its time.
-
-    Returns:
-        The life, its decay time or event period scaled to the visible period.
-    """
-    n = config.n_visible
-    if u[0] < config.decay_prob:
-        lo, hi = config.decay_loss
-        loss = lo + u[1] * (hi - lo)
-        return Life("decay", tau=-n / math.log(1.0 - loss))
-    lo, hi = config.event_range
-    at = math.ceil(n * (lo + u[1] * (hi - lo)))
-    at = min(at, math.floor(n * hi))
-    if u[0] < config.decay_prob + config.death_prob:
-        return Life("death", at=at)
-    if u[0] < config.decay_prob + config.death_prob + config.birth_prob:
-        return Life("birth", at=at)
-    return Life("steady")
 
 
 # Mean and variance of |x| for a standard normal x.
@@ -1251,50 +1165,10 @@ def redraw(seed: int, config: Config, cut: Any, redraw_seed: int) -> Panel:
         _LEAK_NOISE,
         *_factor_names(config.n_return_factors, "_F"),
     }
-    rows = _splice(rows, fresh_rows, (ts, asset), cut, target_shocks)
-    periods = _splice(periods, fresh_periods, (ts,), cut, target_shocks)
+    rows = common.splice(rows, fresh_rows, (ts, asset), cut, target_shocks)
+    periods = common.splice(periods, fresh_periods, (ts,), cut, target_shocks)
     return Panel(
         _build(rows, periods, config, world).drop(INNOVATION, SIGNAL), schema
-    )
-
-
-def _splice(
-    kept: pl.DataFrame,
-    fresh: pl.DataFrame,
-    keys: tuple[str, ...],
-    cut: Any,
-    at_cut: set[str],
-) -> pl.DataFrame:
-    """Draws from `kept` up to `cut` and from `fresh` after it.
-
-    Args:
-        kept: Draws with key columns `keys`, the timestamp first.
-        fresh: Draws with the same columns, keys and row order.
-        keys: Key columns, taken from `kept`.
-        cut: Last timestamp whose draws are kept.
-        at_cut: Columns whose draws at `cut` are fresh too.
-
-    Returns:
-        The spliced draws, with the columns and rows of `kept`.
-    """
-    ts = pl.col(keys[0])
-    drawn = [name for name in kept.columns if name not in keys]
-    suffix = "_fresh"
-    new = fresh.select(pl.col(drawn).name.suffix(suffix))
-    return (
-        pl.concat([kept, new], how="horizontal")
-        .lazy()
-        .select(
-            *keys,
-            *(
-                pl.when(ts >= cut if name in at_cut else ts > cut)
-                .then(pl.col(name + suffix))
-                .otherwise(pl.col(name))
-                .alias(name)
-                for name in drawn
-            ),
-        )
-        .collect()
     )
 
 
@@ -1407,61 +1281,41 @@ def _draws(
         _LEAK_NOISE,
     ]
     normals = rng.standard_normal((len(normal_names), n_rows), dtype=np.float32)
-    idio = _unit_noise(rng, config.tail_df, (1, n_rows))
+    idio = common.unit_noise(rng, config.tail_df, (1, n_rows))
     factor_names = _factor_names(config.n_return_factors, "_F")
-    factors = _unit_noise(rng, config.tail_df, (len(factor_names), n_periods))
+    factors = common.unit_noise(rng, config.tail_df, (len(factor_names), n_periods))
     vol_shocks = rng.standard_normal((1, n_periods))
     switches = rng.random((1, n_periods))
 
-    keys = _keys(config, offset, n_periods)
-    rows = keys.hstack(_columns(normal_names, normals)).hstack(_columns([_IDIO], idio))
+    keys = common.keys(
+        config.schema,
+        config.start,
+        config.bar,
+        config.n_assets,
+        offset,
+        n_periods,
+    )
+    rows = keys.hstack(common.columns(normal_names, normals)).hstack(
+        common.columns([_IDIO], idio)
+    )
     periods = (
         keys.select(config.schema.timestamp)
         .unique(maintain_order=True)
-        .hstack(_columns(factor_names, factors))
-        .hstack(_columns([_VOL_SHOCK], vol_shocks))
-        .hstack(_columns([_SWITCH], switches))
+        .hstack(common.columns(factor_names, factors))
+        .hstack(common.columns([_VOL_SHOCK], vol_shocks))
+        .hstack(common.columns([_SWITCH], switches))
     )
     if config.drift_sd > 0:
         names = config.feature_names
         drift = np.random.default_rng(drift_stream).standard_normal(
             (len(names), n_periods)
         )
-        periods = periods.hstack(_columns([_drift(n) for n in names], drift))
+        periods = periods.hstack(common.columns([_drift(n) for n in names], drift))
     return rows, periods
-
-
-def _columns(names: list[str], draws: np.ndarray) -> list[pl.Series]:
-    """One Series per row of `draws`, named by `names`."""
-    return [pl.Series(name, row) for name, row in zip(names, draws)]
-
-
-def _unit_noise(
-    rng: np.random.Generator, df: float | None, shape: tuple[int, int]
-) -> np.ndarray:
-    """Unit-variance noise: Student t with `df` degrees of freedom, or normal."""
-    if df is None:
-        return rng.standard_normal(shape)
-    return rng.standard_t(df, shape) / math.sqrt(df / (df - 2.0))
 
 
 def _factor_names(n: int, prefix: str) -> list[str]:
     return [f"{prefix}{k}" for k in range(n)]
-
-
-def _ar1(value: pl.Expr, phi: float, first: pl.Expr) -> pl.Expr:
-    """A unit-variance AR(1) process driven by unit-variance shocks `value`.
-
-    x_t = phi x_{t-1} + sqrt(1 - phi^2) e_t, started from its stationary
-    distribution. Written as an exponentially weighted mean, which polars
-    computes in one pass; group with `.over` for one process per asset.
-    """
-    if phi == 0.0:
-        return value
-    alpha = 1.0 - phi
-    stationary = math.sqrt(1.0 - phi**2)
-    shocks = pl.when(first).then(value * (alpha / stationary)).otherwise(value)
-    return shocks.ewm_mean(alpha=alpha, adjust=False) * (stationary / alpha)
 
 
 def _period_states(
@@ -1474,7 +1328,7 @@ def _period_states(
     """
     ts = config.schema.timestamp
     first = pl.col(ts) == pl.col(ts).first()
-    log_vol = _ar1(pl.col(_VOL_SHOCK), config.vol_persistence, first)
+    log_vol = common.ar1(pl.col(_VOL_SHOCK), config.vol_persistence, first)
     vov = config.vol_of_vol
     regime = (
         (pl.col(_SWITCH) < config.regime_switch_prob).cum_sum() + world.first_regime
@@ -1524,13 +1378,15 @@ def _features(config: Config, world: _World, asset: str) -> list[pl.Expr]:
     plus its own persistent component, with unit variance."""
     first = pl.col(_FIRST)
     factors = [
-        _ar1(pl.col(name), world.factor_persistence, first).over(asset)
+        common.ar1(pl.col(name), world.factor_persistence, first).over(asset)
         for name in _factor_names(config.n_feature_factors, "_g")
     ]
     out = []
     for name in config.feature_names:
         direction = world.directions[name]
-        own = _ar1(pl.col(f"_e{name}"), world.persistence[name], first).over(asset)
+        own = common.ar1(pl.col(f"_e{name}"), world.persistence[name], first).over(
+            asset
+        )
         share = sum(v * v for v in direction)
         out.append(
             pl.sum_horizontal(
@@ -1620,23 +1476,6 @@ def _leak(config: Config, world: _World, ts: str) -> list[pl.Expr]:
     return [(r * (standard + noise)).alias(world.truth.leaky)]
 
 
-def _keys(config: Config, offset: int, n_periods: int) -> pl.DataFrame:
-    """The (timestamp, asset) columns, timestamp-major and sorted."""
-    schema = config.schema
-    period = pl.int_range(offset, offset + n_periods)
-    if config.bar is None:
-        stamp = pl.lit(config.start.date()).dt.add_business_days(period)
-    else:
-        stamp = pl.lit(config.start) + period * pl.lit(config.bar)
-    asset_names = [f"A{i:03d}" for i in range(config.n_assets)]
-    assets = pl.DataFrame(
-        {schema.asset: pl.Series(asset_names, dtype=pl.Enum(asset_names))}
-    )
-    return pl.select(stamp.alias(schema.timestamp)).join(
-        assets, how="cross", maintain_order="left_right"
-    )
-
-
 def _streams(seed: int) -> list[np.random.SeedSequence]:
     """Independent streams for metadata, visible periods, hidden periods and
     weight drift. Spawning more children keeps the first ones unchanged."""
@@ -1679,7 +1518,7 @@ def hidden_data(seed: int, config: Config = DEFAULT_CONFIG) -> EvalData:
     syn = generate(seed, config, hidden=True)
     suspects = () if syn.truth.leaky is None else (syn.truth.leaky,)
     # As secret as the dataset seed it is derived from.
-    check_seed = _hash_int(8, "checks", seed)
+    check_seed = common.hash_int(8, "checks", seed)
     return EvalData(
         syn.panel,
         syn.hidden_start,

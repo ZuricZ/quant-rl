@@ -13,7 +13,7 @@ import pathlib
 
 import pytest
 
-from quantenv.sources import synthetic
+from quantenv.sources import common, synthetic
 
 # The smallest market the default walk-forward and checks run on: a
 # 1,000-timestamp training window, then two 250-timestamp blocks.
@@ -45,8 +45,8 @@ def small_market():
     }
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(synthetic, "MARKETS", markets)
-        patch.setattr(synthetic, "_ASSETS", (SMALL_MARKET.n_assets,))
-        patch.setattr(synthetic, "_VISIBLE", (SMALL_MARKET.n_visible,))
+        patch.setattr(common, "ASSETS", (SMALL_MARKET.n_assets,))
+        patch.setattr(common, "VISIBLE", (SMALL_MARKET.n_visible,))
         patch.setattr(
             synthetic,
             "task_config",
