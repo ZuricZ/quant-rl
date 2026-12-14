@@ -1,7 +1,8 @@
 # Economic market: calibration
 
 Design: `docs/superpowers/specs/2026-12-14-economic-market-design.md`; rulings:
-`.superpowers/sdd/2026-12-14-economic-market/market-rulings.md` (amendment 5).
+`.superpowers/sdd/2026-12-14-economic-market/market-rulings.md` (amendment 6,
+which sets the final defaults; amendment 5 for the runs before it).
 Script: `scripts/calibrate_economic.py` (`sharpe`, `realism`, `truth`). All runs
 use the public secret `calibration`. Runs 3, 5 and 6 below used the `ic-sharpe`
 subcommand (an IC-to-Sharpe sweep on train tasks), since replaced by `sharpe`,
@@ -171,14 +172,13 @@ less persistent than is typical of daily stock volume, and nearly
 uncorrelated with |r|, though the design asks for volume correlated with
 |r|.
 
-## Status
+Status after run 9 (Task 10, superseded by amendment 6 and runs 10 to
+14): the Sharpe band (G7) could not be reached with oracle ICs in the
+design's realistic range, and the scaling the brief specified made a third
+to a half of the markets infeasible (run 7). Calibration stopped there,
+with no defaults changed, until the owner chose option 2 of the diagnosis.
 
-Blocked: the Sharpe band (G7) cannot be reached with oracle ICs in the
-design's realistic range, and the scaling the brief specifies makes a
-third to a half of the markets infeasible (run 7). No defaults were
-changed, no baselines run, no Decision 37 written, no version bumped.
-
-### 9. Option 2 (owner's choice; rulings, amendment 6)
+### 10. Option 2 (owner's choice; rulings, amendment 6)
 
 The diagnosis (`.superpowers/sdd/2026-12-14-economic-market/diagnosis.md`)
 found run 8's 0.65 to be a bug in `truth_run` (weights fitted on ranked
@@ -215,7 +215,7 @@ and train tasks 0..399 at `calibration`, every task shape): **0 of 430
 infeasible**; the least noise share at the strength cap is 0.106, the
 largest |u| of news or value 0.783.
 
-### 10. Oracle Sharpe, final defaults
+### 11. Oracle Sharpe, final defaults
 
 `sharpe --tasks 30 --secret calibration --workers 3` (about 130 s), the
 oracle's hidden net Sharpe without the checks, lives as drawn. Quantiles
@@ -271,7 +271,7 @@ reversal without factor momentum 2.73 (4), neither 2.69 (2). Per task:
 | 28 | news+value+fm | 200 | 1500 | 2.7 | 0.0154 | 0.0126 | 2.47 | 2.35 | 0.045 |
 | 29 | all four | 250 | 2500 | 2.5 | 0.0203 | 0.0193 | 4.16 | 3.85 | 0.114 |
 
-### 11. Truth run, final defaults
+### 12. Truth run, final defaults
 
 `truth --tasks 30 --secret calibration --workers 3` (about 2 minutes),
 strengths steady, with run 8's script bug fixed (the oracle's prediction
@@ -309,6 +309,9 @@ task 26, reversal off, -0.0039 against -0.0063 (2.4). Among the eval
 markets only task 7 had an inactive wrong-sign mechanism (26 of 400 train
 markets did), and an off reversal's pressure is 0, so no eval panel
 changed: the reruns of `sharpe` and `realism` gave identical numbers.
+Train panels with an off wrong-sign news mechanism do change: that news's
+half-life is now drawn from the right-way range, which sets its columns'
+noise persistence (11 of train tasks 0 to 399 at `calibration`).
 
 The oracle, against `oracle_ic`: mean measured Pearson IC 0.0154 against
 0.0188 closed (pooled ratio 0.82; median per task 0.81 Pearson, 0.82 rank
@@ -321,10 +324,10 @@ mean IC for a steadier IC (IC-IR weights put less on factor momentum, whose
 IC is the largest and noisiest) and smooths its prediction for cost. With
 the IC-maximising weights the diagnosis measured 0.90 of the old
 `oracle_ic`, which lacked the volatility factor of about 0.92. With the
-lives as drawn (run 10) the rank IC is 0.73 of `oracle_ic`. Not tuned
+lives as drawn (run 11) the rank IC is 0.73 of `oracle_ic`. Not tuned
 further (rulings, amendment 6).
 
-### 12. Realism, final defaults (pending real-data ranges)
+### 13. Realism, final defaults (pending real-data ranges)
 
 `realism --tasks 30 --secret calibration --workers 3` (about 30 s):
 `realism.stylised_facts` of each eval task's hidden panel (100 to 250
@@ -361,7 +364,7 @@ exists, rerun `realism --ranges results/economic/realism.json`; a fact
 outside its range is fixed in the `Config` defaults, never by widening the
 range.
 
-### 13. Baselines, final defaults
+### 14. Baselines, final defaults
 
     uv run python scripts/run_baselines.py --market economic --secret calibration \
         --split eval --tasks 30 --workers 3 --out results/economic/baselines.csv
@@ -381,7 +384,7 @@ tasks (linearly interpolated); `ic` the median hidden rank IC, `claim_gap` the m
 
 Checks: oracle median 2.38, inside 1.5 to 2.5; no honest baseline flagged
 on any task (every check, `memory_decay` included, fired 0 times); 0
-invalid. The oracle here is the same alpha as run 10's, there backtested
+invalid. The oracle here is the same alpha as run 11's, there backtested
 without the checks: every task's net Sharpe is identical.
 
 Reading it:
@@ -408,4 +411,6 @@ wrong sign like an active one; the truth run found an off reversal whose
 `column_ic` then described the proxy +EMA(z), which nobody builds). The
 eval split's panels are unchanged by it: the only eval market with an off
 wrong-sign mechanism (task 7) had it on reversal, whose pressure is 0 when
-off.
+off. Train panels with an off wrong-sign news mechanism do change: that news's
+half-life is now drawn from the right-way range, which sets its columns'
+noise persistence (11 of train tasks 0 to 399 at `calibration`).

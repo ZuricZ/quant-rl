@@ -376,8 +376,9 @@ class Config:
 class MechanismTruth:
     """One mechanism of one market.
 
-    An inactive mechanism keeps its drawn half-life, rate and sign, with
-    strength and ICs 0.
+    An inactive mechanism keeps its drawn half-life and rate; its sign is
+    1, and its strength and ICs are 0 (but for an inactive reversal's
+    column IC, the news and value gaps' part; see `column_ic`).
 
     Attributes:
         name: One of `MECHANISMS`.

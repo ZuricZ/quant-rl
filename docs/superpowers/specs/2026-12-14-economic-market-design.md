@@ -434,8 +434,10 @@ and no table is needed:
   makes about 90% of $C$: momentum from news cancels reversal at lags of a
   few days. No proxy built from past returns alone separates them, so this
   is a fact of the market, not a bug. With news half-lives of 10 to 40
-  days, reversal lost more than half of its own IC in 47% of news and
-  reversal markets; at 40 to 120, in 16%.
+  days, news shocks 0.3 of $z$'s variance and reversal half-lives of 1 to
+  3 days, reversal lost more than half of its own IC in 47% of news and
+  reversal markets; with slower news (40 to 120 days), a smaller news
+  share (0.2) and faster-decaying reversal (2 to 5 days) together, in 16%.
 - **Combined-IC solving.** Reversal's drawn column IC is this combined
   value: squaring it gives a quadratic in $y$,
   $c^2 y^2 - (2 c s B + D^2 e k) y + B^2 - D^2 e (1 + 2\varphi X) = 0$, with
@@ -472,7 +474,8 @@ assets. It treats the proxies as independent, which they are not quite
 (reversal's proxy shares the gaps with the news and value columns), and
 does not model the oracle's weighting, smoothing or ranking: it is a
 linear ceiling. With steady strengths the oracle realises 0.82 of it
-(median over the eval tasks), since its weights and smoothing give up
+(pooled Pearson IC over the eval tasks; the per-task median is 0.81),
+since its weights and smoothing give up
 some mean IC for a steadier one; with the lives, 0.73 (Decision 37).
 
 ### Setting parameters: invert the formula
@@ -602,7 +605,7 @@ As built: `scripts/realism_targets.py` (S&P 500 constituents, 2005 to 2024;
 statistics of `quantenv/realism.py`. The download needs the owner's
 `SEC_USER_AGENT` and has not been run, so the ranges are pending; the
 calibration log tables the simulated facts beside literature-typical
-values (`results/economic/calibration.md`, run 12).
+values (`results/economic/calibration.md`, run 13).
 
 ### What is checked
 
