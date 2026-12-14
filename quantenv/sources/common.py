@@ -27,7 +27,15 @@ LIFE_KINDS = ("steady", "decay", "death", "birth")
 
 
 def hash_int(n_bytes: int, *parts: object) -> int:
-    """An integer of `n_bytes` bytes hashed from `parts`, NUL-separated."""
+    """An integer hashed from `parts`, NUL-separated.
+
+    Args:
+        n_bytes: Number of bytes of the SHA-256 digest to use.
+        *parts: Values to hash, each by its `str`.
+
+    Returns:
+        The leading `n_bytes` bytes of the digest, as a big-endian integer.
+    """
     text = "\0".join(str(p) for p in parts)
     return int.from_bytes(hashlib.sha256(text.encode()).digest()[:n_bytes], "big")
 

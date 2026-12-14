@@ -523,13 +523,10 @@ def dataset_seed(index: int, secret: str, split: str) -> int:
 
 
 # What `task_config` draws from. Bars stay daily: see spec, Decision 26.
-_ASSETS = (100, 150, 200, 250)
-_VISIBLE = (1_500, 2_000, 2_500, 3_000)
 _FEATURES = (12, 24)  # Inclusive range.
 _LOW_TURNOVER_COST_BP = (3.0, 5.0)
 _MOMENTUM_HORIZONS = (20, 60, 120)
 _REVERSAL_HORIZONS = (1, 3, 5)
-_START_YEARS = (1995, 2015)  # Inclusive range.
 _LETTERS = np.array(list("abcdefghijklmnopqrstuvwxyz"))
 
 
