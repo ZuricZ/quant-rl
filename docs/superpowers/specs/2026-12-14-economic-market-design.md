@@ -140,11 +140,12 @@ Fair value is a random walk driven by idiosyncratic news; the price of it
 absorbs a share $a$ of each piece of news at once and the remaining share
 $u = 1 - a$ at rate $\kappa$ per period:
 
-$$v_{i,t} = v_{i,t-1} + \eta_{i,t}, \qquad \eta_{i,t} \sim \mathcal N(0, \sigma_\eta^2),$$
+$$V^\ast_{i,t} = V^\ast_{i,t-1} + \eta_{i,t}, \qquad \eta_{i,t} \sim \mathcal N(0, \sigma_\eta^2),$$
 
-$$m_{i,t} = m_{i,t-1} + a\,\eta_{i,t} + \kappa_i\,\big(v_{i,t} - m_{i,t-1} - a\,\eta_{i,t}\big).$$
+$$m_{i,t} = m_{i,t-1} + a\,\eta_{i,t} + \kappa_i\,\big(V^\ast_{i,t} - m_{i,t-1} - a\,\eta_{i,t}\big).$$
 
-With the gap $g_{i,t} = v_{i,t} - m_{i,t}$ and $v_{i,t} - m_{i,t-1} = g_{i,t-1} + \eta_{i,t}$:
+($V^\ast$, not $v$: $v_t$ stays the market volatility of today's layer 3.)
+With the gap $g_{i,t} = V^\ast_{i,t} - m_{i,t}$ and $V^\ast_{i,t} - m_{i,t-1} = g_{i,t-1} + \eta_{i,t}$:
 
 $$g_{i,t} = (1-\kappa_i)\,\big(g_{i,t-1} + u\,\eta_{i,t}\big), \qquad
 \Delta m_{i,t+1} = \kappa_i\, g_{i,t} + (a + \kappa_i u)\,\eta_{i,t+1}.$$
@@ -188,14 +189,18 @@ trade-off the agent has to decide on.
 
 ### Mechanism 5: attention (conditioning)
 
-A slow, persistent per-asset state $A_{i,t}$ (log-normal across assets). It
-sets $\kappa_i$ (mechanism 1) and $\sigma_{\xi,i}$ (mechanism 3), so news
+A per-asset level $A_i$, one of a few discrete levels, fixed over the
+panel (my call: a level that switched over time would make every gap's
+variance depend on the switching path, and the closed forms would need a
+joint recursion; `volume` and `news_count` still move over time around the
+level). It sets $\kappa_i$ (mechanism 1) and $\sigma_{\xi,i}$ (mechanism 3), so news
 drift is stronger in low-attention stocks and reversal stronger in
 high-attention ones. It carries no return of its own.
 
 ### Mechanism 6: crowding
 
-A slow, persistent per-asset state $C_{i,t}$. When it is extreme, flows are
+A per-asset level $C_i$, discrete and fixed like attention (my call, same
+reason). When it is extreme, flows are
 larger (mechanism 3) and momentum in that asset is weaker. Its exact form is
 left to the builder (below), under one requirement: its contribution to the
 IC has a closed form, like the others.
@@ -208,7 +213,10 @@ scaled by the existing per-asset volatility $\sigma_i$ and market volatility
 $v_t$ (spec, "How the market is built", layer 3). $e$ is Student $t_4$, as
 today's noise. The target's idiosyncratic shock for the innovation check
 (`EvalData.innovation`) is the sum of the idiosyncratic terms drawn at
-$t+1$: $(a + \kappa u)\eta$, the value analogue, $\xi$ and $e$.
+$t+1$: $(a + \kappa u)\eta$, the value analogue, $\xi$ and $e$, divided by
+its own per-asset standard deviation (my call). Attention makes that
+variance differ across assets; scaled, the shocks are identically
+distributed again, which the innovation check's null assumes (Decision 33).
 
 ### Columns: how the drivers are observed
 
@@ -260,9 +268,15 @@ Where it bends:
   expectation.
 - **Heterogeneous assets** (attention-dependent $\kappa_i$): moments are
   averaged over assets,
-  $\rho = \mathbb E_i[\kappa_i \operatorname{Var} g_i] / \sqrt{\mathbb E_i[\operatorname{Var} g_i]\,\mathbb E_i[\operatorname{Var} r_i]}$,
-  closed form when attention takes a few levels (my call: attention in a
-  few discrete levels, so every moment is a finite sum).
+  for the true predictable part $\kappa_i g_i$ the IC is
+  $\rho = \sqrt{\mathbb E_i[\kappa_i^2 \operatorname{Var} g_i] / \mathbb E_i[\operatorname{Var} r_i]}$
+  (not the IC of $g_i$ itself, which is lower when $\kappa$ varies); a
+  finite sum, since attention takes a few levels.
+- **Per-asset volatility** $\sigma_i$: every closed form is stated for
+  returns divided by $\sigma_i$ (the standardised return $z$, as in today's
+  layer 2). The oracle's predictor is scaled by $\sigma_i$ to match;
+  unscaled, the IC shrinks by $\mathbb E[\sigma]/\sqrt{\mathbb E[\sigma^2]}$,
+  about 0.92 at today's spread.
 - **Time-varying strengths** (weight paths): $\operatorname{Var} g$ follows
   its own exact recursion, $\operatorname{Var} g_t = (1-\kappa)^2\big(\operatorname{Var} g_{t-1} + u_t^2 \sigma_\eta^2\big)$,
   so the IC is closed form per period.
@@ -283,11 +297,21 @@ Decay over horizon $h$: $\rho^\star_N (1-\kappa)^h$, half-life $\ln 2/\kappa$.
 ### Value, reversal, factor momentum
 
 - Value: the news formula with $(\kappa_V, u_V, s_V)$.
-- Reversal: the IC of $-\Delta q_t$-proxies against $r_{t+1}$ from
-  $\operatorname{Cov}(\Delta q_{t+1}, \Delta q_t) = -(1-\varphi)^2 \operatorname{Var} q$, $\operatorname{Var} q = \sigma_\xi^2/(1-\varphi^2)$.
-- Factor momentum: mean predictable covariance
-  $\mathbb E[\mu^\top \Sigma_b \mu] = \tfrac{\sigma_\zeta^2}{1-\psi^2} \operatorname{tr} \Sigma_b$
-  over the cross-sectional return variance.
+- Reversal: the predictable part is $-(1-\varphi)\,q_t$, so
+  $(\rho^\star_q)^2 = \dfrac{(1-\varphi)\,\sigma_\xi^2}{(1+\varphi)\operatorname{Var} r}$,
+  with $\operatorname{Var} q = \sigma_\xi^2/(1-\varphi^2)$. A proxy built
+  from past returns ($-\Delta q_t$ is only part of $r_t$) reaches less.
+  $\sigma_\xi$ also sits in $\operatorname{Var} r$ (through
+  $\operatorname{Var} \Delta q = 2\sigma_\xi^2/(1+\varphi)$), so its
+  inversion solves a small equation, not a direct quotient.
+- Factor momentum: the squared IC, per period, is
+  $\mu_t^\top \Sigma_b \mu_t$ over the cross-sectional return variance,
+  in expectation $\operatorname{tr}(\Sigma_\mu \Sigma_b)$ over it, with
+  $\Sigma_\mu$ the stationary covariance of $\mu$ (each factor its own
+  $\psi_k$, $\sigma_{\zeta,k}$). The mean per-period IC is not the square
+  root of that ratio (Jensen: the IC is a square root of a time-varying
+  quantity), so its target is set from a one-dimensional table computed by
+  simulation of $\mu$ alone, cheap and exact enough.
 
 ### Several mechanisms and proxies
 
@@ -309,13 +333,29 @@ The other mechanisms solve the same way for $u_V$, $\sigma_\xi$ or
 $\sigma_\zeta$. All other variances (news share, noise, factor noise) are
 then set so returns have their realistic total variance and factor share.
 
+**Feasibility.** $s_\eta$ is relative to $\operatorname{Var} r$, which
+itself depends on $u$ through $a = 1 - u$, so the shares must fit: in
+standardised units,
+$(a + \kappa u)^2 s_\eta + \sum_k (\rho^\star_k)^2 + \dots \le 1$, with the
+noise taking what is left. A draw that leaves no room for noise raises an
+error naming the parameter, as the realistic market's `_noise_room` does;
+ranges are set so it never happens in normal draws (a test covers it).
+
 ## Briefs
 
 ### The bank (offline, once)
 
-- **What a brief is about:** one mechanism, in one direction, optionally
-  with a condition (news drift in low-attention names) and the columns it
-  mentions. This is the only structure behind a text; code uses it to set
+- **What a brief is about:** one return mechanism (news drift, value,
+  reversal, factor momentum), in one direction, optionally with a
+  condition (news drift in low-attention names) and the columns it
+  mentions. Attention and crowding carry no return of their own, so they
+  appear only as conditions, never as a brief's mechanism (my call).
+- **What its truth covers** (my call): the mechanism and its direction. A
+  right idea's condition and, for concrete briefs, its columns are true in
+  the market. A partly right idea is either a weak mechanism or a right
+  mechanism with a wrong condition (the condition is off in this market).
+  Windows in concrete briefs are within a factor of two of the mechanism's
+  half-life. This is the only structure behind a text; code uses it to set
   the market and to measure the idea afterwards.
 - **Levels:** vague (a theme: "the street is slow to digest fundamental
   news"), middle (the mechanism and the kind of evidence: "revisions and
@@ -346,8 +386,9 @@ then set so returns have their realistic total variance and factor share.
    right 60%, partly right 20%, wrong 20% (my call). Eval tasks take fixed
    draws covering every (truth, level) cell.
 2. **Set every mechanism's strength.**
-   - The brief's mechanism: right, a solid IC (a share of at least
-     $\alpha = 0.5$ of the oracle's squared IC); partly right, a small one
+   - The brief's mechanism: right, a solid IC (a column IC whose
+     square is at least $\alpha = 0.5$ of the oracle's, so at least about
+     0.71 of its IC); partly right, a small one
      (0.1 to 0.3 of it); wrong, zero or the opposite sign (equal odds).
    - The other mechanisms: drawn on or off and in strength so the oracle's
      total IC lands where the oracle's hidden net Sharpe is 1.5 to 2.5
@@ -397,16 +438,35 @@ On every simulated market in the calibration run, against those ranges:
 
 ### Truth
 
-On the hidden data, for each task in the calibration run, the idea oracle's
-measured IC matches the IC set in step 2 within 3 standard errors, and the
-verdict (right, partly, wrong) read from the measured ICs matches the one
-drawn.
+Per task, the hidden panel cannot separate the verdicts: with an oracle IC
+near 0.02 and a standard error near $1/\sqrt{NT} \approx 0.001$, right and
+partly right sit a few standard errors apart. So truth is checked pooled
+(my call): over the calibration run's tasks, the idea oracle's measured IC
+regressed on the IC set in step 2 has slope 1 and intercept 0 within their
+standard errors, per mechanism; and per verdict, the mean measured share of
+the oracle's IC falls in the verdict's band.
+
+## Two kinds of IC
+
+Two oracles, kept apart (my call):
+
+- **State IC:** what the hidden states ($g$, $q$, $\mu$) predict. Exact
+  closed forms; used to set parameters.
+- **Column IC:** what the visible columns can reach, the state IC
+  attenuated by each proxy's reliability ($\sqrt{R_p}$, combined over a
+  mechanism's columns). Also closed form. **Every target is a column IC:**
+  the verdict shares ($\alpha$), the idea's truth, the oracle's level.
+
+The agent only ever sees columns, so a mechanism whose columns are too
+noisy is, for the task, as good as off; targeting column ICs keeps the
+verdict honest about that.
 
 ## Baselines
 
-- **Oracle:** the true mechanisms with their true parameters, as of the end
-  of the visible period (written by the simulator as code, like
-  `Transform.code` today).
+- **Oracle:** the best use of the visible columns given the true mechanisms
+  and parameters, as of the end of the visible period (written by the
+  simulator as code, like `Transform.code` today). Its column IC is the
+  target above.
 - **Idea oracle:** only the brief's mechanism, true terms. Measures what the
   idea is worth in this market.
 - **Literal follower:** the brief's first-mentioned column, raw, IC-weighted
@@ -414,7 +474,11 @@ drawn.
 - **`ridge_template`, `transform_template`:** today's research baselines, for
   continuity.
 
-Calibration targets (eval split): oracle median 1.5 to 2.5 (G7); literal
+Calibration targets (eval split): oracle median 1.5 to 2.5 (G7), a net
+Sharpe target. Step 2 sets ICs; net Sharpe also depends on turnover, which
+differs by mechanism (reversal turns over in days, value in years). So the
+oracle's IC target per task comes from an IC-to-net-Sharpe table fitted
+per mechanism mix by the calibration script (my call); literal
 follower at most a third of the oracle's median; on right ideas, idea oracle
 at least half the oracle's Sharpe.
 
@@ -472,3 +536,12 @@ texts only.
 - Eval split of 60, partly-right ideas in training only.
 - The new market as a third named market, `economic`; `realistic` and
   `classic` unchanged.
+- Attention and crowding as fixed per-asset levels, not time-varying.
+- The innovation shock divided by its per-asset standard deviation.
+- Every target a column IC (what the visible columns can reach), not a
+  hidden-state IC.
+- Truth checked pooled over the calibration run, not per task.
+- The oracle's IC target per task from an IC-to-net-Sharpe table per
+  mechanism mix.
+- A brief's truth covers mechanism and direction; attention and crowding
+  only as conditions; partly right includes a wrong condition.
