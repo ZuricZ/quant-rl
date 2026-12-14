@@ -463,9 +463,17 @@ def test_report_dates_do_not_depend_on_the_returns_draws():
     assert not a_hidden.get_column("fwd_return").equals(
         b_hidden.get_column("fwd_return")
     )
+    # The visible build, drawn without any hidden periods, reports on the
+    # dates of the hidden build's visible prefix.
+    v = economic.generate(1, config).panel.frame
     for name in ("earnings_surprise", "guidance_change"):
         assert a_hidden.get_column(name).is_null().any()
         assert a.get_column(name).is_null().equals(b.get_column(name).is_null())
+        assert (
+            v.get_column(name)
+            .is_null()
+            .equals(a.head(v.height).get_column(name).is_null())
+        )
 
 
 def _zscore(x: pl.Expr) -> pl.Expr:

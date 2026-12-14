@@ -211,6 +211,12 @@ class Config:
             mechanism's path m(t) reaches: the path is clipped to [0,
             strength_cap]. `ground_truth` checks room for noise at it, so
             every period of every panel has room, whatever the drift draws.
+
+    `drift_sd` (0.1, so the cap of 1.25 sits 2.5 standard deviations out)
+    and `value_half_life` (at most 500, where value's under-reaction stays
+    small enough) are set for feasibility at the strength cap: with them,
+    0 of the 200 default markets (seeds 0 to 49 at each task shape) leave
+    no room for noise; with drift_sd 0.3 and half-lives to 750, many did.
         decay_loss: Range of the share of its strength a decaying mechanism
             loses over the visible period.
         event_range: Range of a death or birth's period, as shares of the
@@ -1396,7 +1402,8 @@ def generate(seed: int, config: Config, hidden: bool = False) -> Economic:
     variance on each period (`_parts`), so Var z = 1 on every period; the
     factors' noise likewise of `factor_share`. Columns keep the noise of the
     base strength: a fading mechanism's columns keep their noise and lose
-    their signal.
+    their signal. Volume and news_count are built from the unit shocks and
+    do not follow the life paths.
 
     Args:
         seed: Non-negative integer seed.
@@ -1624,6 +1631,18 @@ def _period_states(periods: pl.DataFrame, config: Config, truth: Truth) -> pl.La
     return at t carries the drift known at t. Each drift has variance
     strength / (1 - psi^2) times `_held`; each factor noise takes an equal
     part of what `factor_share` leaves.
+
+    Args:
+        periods: Per-period draws with the timestamp, from the first visible
+            period.
+        config: Generator parameters.
+        truth: The market.
+
+    Returns:
+        Per period: the timestamp, `_PERIOD`, the market volatility, the
+        moving mechanisms' paths and lagged paths, each factor's drift and
+        return, and, if any mechanism moves, each cell's noise share and
+        shocks' standard deviation.
     """
     ts = config.schema.timestamp
     first = pl.col(ts) == pl.col(ts).first()
@@ -1642,10 +1661,10 @@ def _period_states(periods: pl.DataFrame, config: Config, truth: Truth) -> pl.La
         scale = pl.col(path("factor_momentum"))
         zetas = [zeta * scale for zeta in zetas]
         drift_held = drift_share * _held(scale, psi)
-    # Times the reciprocal, not divided by the number: polars divided a
-    # period column by a number differently, in the last bit, in a visible
-    # and a hidden build, which broke the exact prefix. Products, sums and
-    # square roots are correctly rounded whatever the chunks.
+    # Times the reciprocal, not divided by the number: with the division,
+    # the visible and hidden builds differed in the last bit at period 75
+    # of `test_paths_keep_the_prefix_property`, breaking the exact prefix
+    # (observed with polars 2.1; cause not isolated).
     eps_sd = ((pl.lit(config.factor_share) - drift_held) * (1 / sum(loadings))).sqrt()
 
     def held(name: str, phi: float) -> Share:
@@ -1707,12 +1726,34 @@ def _period_states(periods: pl.DataFrame, config: Config, truth: Truth) -> pl.La
     )
 
 
-def _by_cell(column: Callable[[int], str], cell: pl.Expr, n_cells: int) -> pl.Expr:
-    """Per row, the per-period column `column(j)` of its asset's cell j."""
-    out = pl.when(cell == 0).then(pl.col(column(0)))
-    for j in range(1, n_cells):
-        out = out.when(cell == j).then(pl.col(column(j)))
+def _pick(options: Sequence[pl.Expr], index: pl.Expr) -> pl.Expr:
+    """Per row, the option its index picks, as a `pl.when` chain.
+
+    Args:
+        options: The expressions to pick from, in index order.
+        index: Per row, an index into `options`.
+
+    Returns:
+        The picked expression; null where the index is out of range.
+    """
+    out = pl.when(index == 0).then(options[0])
+    for j, option in enumerate(options[1:], start=1):
+        out = out.when(index == j).then(option)
     return out
+
+
+def _by_cell(column: Callable[[int], str], cell: pl.Expr, n_cells: int) -> pl.Expr:
+    """Per row, the per-period column of its asset's cell.
+
+    Args:
+        column: The column's name for each cell index.
+        cell: Per row, its asset's cell index, in `cells` order.
+        n_cells: Number of cells.
+
+    Returns:
+        `column(j)` of the row's cell j.
+    """
+    return _pick([pl.col(column(j)) for j in range(n_cells)], cell)
 
 
 def _loaded(
@@ -1724,9 +1765,7 @@ def _loaded(
     asset = config.schema.asset
     n = config.n_industries
     industry = _per_asset(truth.industry, asset)
-    own = pl.when(industry == 0).then(pl.col(column(1)))
-    for j in range(1, n):
-        own = own.when(industry == j).then(pl.col(column(1 + j)))
+    own = _pick([pl.col(column(1 + j)) for j in range(n)], industry)
     return pl.sum_horizontal(
         _per_asset(truth.beta, asset) * pl.col(column(0)),
         own,
@@ -1971,10 +2010,7 @@ def _build(
             _gap(driven(_ETA_NEWS, "news"), r, news.strength, config.news_share, asset)
             for r in rates
         ]
-        chain = pl.when(group == 0).then(gaps[0])
-        for j, gap in enumerate(gaps[1:], start=1):
-            chain = chain.when(group == j).then(gap)
-        g_news = chain
+        g_news = _pick(gaps, group)
     g_value = pl.lit(0.0)
     if value.strength != 0:
         g_value = _gap(
@@ -1990,7 +2026,8 @@ def _build(
     q = pl.lit(0.0)
     if reversal.strength != 0:
         unit = common.ar1(driven(_XI, "reversal"), phi, pl.col(_FIRST)).over(asset)
-        q = pressure_sd * unit / math.sqrt(1 - phi**2)
+        # Times the reciprocal, as `_period_states` does.
+        q = pressure_sd * unit * (1 / math.sqrt(1 - phi**2))
 
     # The shocks' coefficients: a_t + kappa u_t = 1 - (1 - kappa) u m_t.
     kappa = _per_asset(terms["kappa"], asset)
