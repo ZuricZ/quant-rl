@@ -106,36 +106,6 @@ def pressure_ic2(phi: float, shock_var: float, return_var: float) -> float:
     return (1 - phi) * shock_var / ((1 + phi) * return_var)
 
 
-def solve_pressure(ic: float, phi: float, other_var: float) -> float:
-    """Inverts `pressure_ic2` for the pressure's shock variance.
-
-    The pressure also sits in the return variance,
-    return_var = other_var + 2 x / (1 + phi), so with x the shock variance
-    the equation is linear: x = ic^2 (1 + phi) other_var / ((1 - phi) - 2 ic^2).
-    Only ic^2 matters; the caller handles the sign.
-
-    Args:
-        ic: Target IC.
-        phi: Persistence of the pressure, in [0, 1).
-        other_var: Return variance from everything but the pressure.
-
-    Returns:
-        The shock variance whose squared IC is ic^2.
-
-    Raises:
-        ValueError: If other_var is not positive, or the IC is too high for
-            any positive shock variance (the denominator is not positive).
-    """
-    _check_phi(phi)
-    _require(other_var > 0, f"other_var must be > 0, got {other_var}")
-    denominator = (1 - phi) - 2 * ic**2
-    _require(
-        denominator > 0,
-        f"ic {ic} is unreachable at phi {phi}: denominator {denominator:.4g} is not positive",
-    )
-    return ic**2 * (1 + phi) * other_var / denominator
-
-
 def mixture_ic2(
     kappas: tuple[float, ...],
     weights: tuple[float, ...],
@@ -166,40 +136,6 @@ def mixture_ic2(
         f"weights must be non-negative and sum to 1, got sum {sum(weights)}",
     )
     return sum(w * gap_ic2(k, u, shock_share) for k, w in zip(kappas, weights))
-
-
-def horizon_decay(kappa: float, h: int) -> float:
-    """Factor by which the IC shrinks when the target is h periods later.
-
-    Args:
-        kappa: Closing rate per period, in (0, 1).
-        h: Horizon in periods, at least 0.
-
-    Returns:
-        (1 - kappa)^h.
-
-    Raises:
-        ValueError: If kappa is outside (0, 1) or h is negative.
-    """
-    _check_kappa(kappa)
-    _require(h >= 0, f"h must be >= 0, got {h}")
-    return (1 - kappa) ** h
-
-
-def pearson_to_spearman(rho: float) -> float:
-    """Maps a Pearson IC to the rank IC for Gaussian variables.
-
-    Args:
-        rho: Pearson correlation.
-
-    Returns:
-        6 / pi * asin(rho / 2).
-
-    Raises:
-        ValueError: If rho is outside [-1, 1].
-    """
-    _require(-1 <= rho <= 1, f"rho must be in [-1, 1], got {rho}")
-    return 6 / math.pi * math.asin(rho / 2)
 
 
 def proxy_ic(state_ic: float, reliabilities: tuple[float, ...]) -> float:

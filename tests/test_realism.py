@@ -279,6 +279,18 @@ def test_factor_share_ignores_null_returns():
     )
 
 
+def test_factor_share_skips_a_timestamp_whose_returns_are_all_zero():
+    # A market holiday in vendor data: every return 0, nothing to explain.
+    rng = np.random.default_rng(9)
+    returns = rng.standard_normal((50, 20))
+    frame = _panel(returns)
+    holiday = returns.copy()
+    holiday[10] = 0.0
+    want = _facts(frame.filter(pl.col("date") != pl.lit(10).cast(pl.Date)))
+    got = _facts(_panel(holiday))["factor_share"]
+    assert got == pytest.approx(want["factor_share"])
+
+
 def _http_error(code: int) -> urllib.error.HTTPError:
     return urllib.error.HTTPError("https://data.sec.gov", code, "error", None, None)
 

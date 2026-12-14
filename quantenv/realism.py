@@ -47,7 +47,8 @@ def stylised_facts(
         `acf_ret_1`; `acf_abs_ret_1`, `acf_abs_ret_5`, `acf_abs_ret_20`;
         `factor_share`, the mean over timestamps of the share of the
         cross-sectional sum of squared returns explained by the
-        cross-sectional mean, or by the group means if `group` is given;
+        cross-sectional mean, or by the group means if `group` is given,
+        over the timestamps whose returns are not all 0;
         and, if `volume` is given, `volume_log_sd`, `acf_log_volume_1` and
         `corr_log_volume_abs_ret` (positive volumes only).
     """
@@ -71,7 +72,9 @@ def stylised_facts(
         .agg(
             (pl.col("_fitted").pow(2).sum() / r.pow(2).sum()).alias("share"),
         )
-        .select(pl.col("share").mean().alias("factor_share"))
+        # A timestamp whose returns are all 0 (a holiday in vendor data)
+        # has nothing to explain: its 0 / 0 share is left out.
+        .select(pl.col("share").fill_nan(None).mean().alias("factor_share"))
     )
 
     frames = [pooled, medians, factor]

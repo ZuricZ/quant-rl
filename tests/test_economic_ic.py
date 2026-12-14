@@ -34,23 +34,6 @@ def test_solve_underreaction_of_zero_is_zero():
     assert ic.solve_underreaction(0.0, 0.1, 0.4) == 0.0
 
 
-@pytest.mark.parametrize("target", [0.005, -0.02, 0.05])
-def test_solve_pressure_round_trips(target):
-    phi, other = 0.6, 0.7
-    x = ic.solve_pressure(target, phi, other)
-    assert x > 0
-    return_var = other + 2 * x / (1 + phi)
-    assert ic.pressure_ic2(phi, x, return_var) == pytest.approx(target**2)
-
-
-def test_solve_pressure_refuses_an_impossible_ic():
-    # ic^2 >= (1 - phi) / 2 leaves no positive solution.
-    with pytest.raises(ValueError, match="denominator"):
-        ic.solve_pressure(0.5, 0.6, 0.7)
-    with pytest.raises(ValueError, match="other_var"):
-        ic.solve_pressure(0.01, 0.6, 0.0)
-
-
 def test_mixture_with_one_level_equals_gap_ic2():
     assert ic.mixture_ic2((0.05,), (1.0,), 0.2, 0.3) == pytest.approx(ic.gap_ic2(0.05, 0.2, 0.3))
 
@@ -61,16 +44,6 @@ def test_mixture_averages_over_levels_and_checks_weights():
     assert got == pytest.approx(want)
     with pytest.raises(ValueError, match="weights"):
         ic.mixture_ic2((0.02, 0.1), (0.5, 0.6), 0.2, 0.3)
-
-
-def test_horizon_decay():
-    assert ic.horizon_decay(0.1, 3) == pytest.approx(0.9**3)
-    assert ic.horizon_decay(0.1, 0) == 1.0
-
-
-def test_pearson_to_spearman():
-    assert ic.pearson_to_spearman(0.0) == 0.0
-    assert ic.pearson_to_spearman(0.1) == pytest.approx(0.0955, abs=1e-4)
 
 
 def test_proxy_ic_of_a_perfect_proxy_is_the_state_ic():
@@ -103,7 +76,6 @@ def test_check_room_raises_naming_the_parameter():
         lambda: ic.gap_ic2(0.1, 0.1, 1.5),
         lambda: ic.pressure_ic2(1.0, 0.1, 1.0),
         lambda: ic.proxy_ic(0.1, (1.0,)),
-        lambda: ic.horizon_decay(0.1, -1),
     ],
 )
 def test_domain_errors(call):

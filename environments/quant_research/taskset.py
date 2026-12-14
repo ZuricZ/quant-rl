@@ -33,6 +33,7 @@ from quant_research.servers.research import (
     ResearchData,
     ResearchState,
     ResearchToolset,
+    describe_columns,
     describe_panel,
 )
 from quantenv import analysis, baselines, checks, judge, reward, scoring, walkforward
@@ -67,7 +68,7 @@ asset. `ret` is the return from the previous timestamp to this one. The \
 target, `fwd_return`, is the return from this timestamp to the next; only \
 `fit` gets it, for training rows whose target is already realised.
 
-"""
+{columns}"""
 
 # What a task asks for, by `synthetic.Config.style`; a style missing here
 # ("any", "combination") asks for nothing. Each request points at signal the
@@ -344,6 +345,7 @@ def prompt(
     analyses: int,
     config: synthetic.Config | economic.Config = synthetic.DEFAULT_CONFIG,
     optional_tools: tuple[str, ...] = (),
+    columns: str = "",
 ) -> str:
     """The task prompt.
 
@@ -355,12 +357,15 @@ def prompt(
         config: The task's generator parameters.
         optional_tools: The optional tools the toolset offers, by name; see
             `OPTIONAL_TOOL_LINES`.
+        columns: Output of `describe_columns` on the visible data; "" on
+            markets other than the economic one.
 
     Returns:
         The prompt text.
     """
     return PROMPT.format(
         description=description,
+        columns=columns,
         budget=budget,
         max_turns=max_turns,
         analyses=analyses,
@@ -763,6 +768,7 @@ class QuantResearchTaskset(vf.Taskset[QuantResearchTask, QuantResearchConfig]):
                         task_config.tools.analyses,
                         market,
                         task_config.tools.optional_tools,
+                        describe_columns(visible.panel, market),
                     ),
                     image=task_config.image,
                     resources=RESOURCES,

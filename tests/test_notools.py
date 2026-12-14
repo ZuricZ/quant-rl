@@ -287,3 +287,15 @@ def test_no_tools_tasks_use_their_market(market):
     task = next(iter(NoToolsTaskset(config)))
     assert task.data.market == market
     assert task.market == synthetic.task_config(task.variation, synthetic.MARKETS[market])
+
+
+@pytest.mark.parametrize("market", ["classic", "realistic", "economic"])
+def test_only_the_economic_prompt_says_what_columns_mean(market):
+    config = NoToolsConfig(secret=SECRET, task=NoToolsTaskConfig(market=market))
+    task = next(iter(NoToolsTaskset(config)))
+    prompt = task.data.prompt
+    assert ("The features:" in prompt) == (market == "economic")
+    if market == "economic":
+        features = synthetic.visible_data(task.seed, task.market).panel.schema.features
+        for name in features:
+            assert f"- `{name}`: {economic.CATALOGUE[name].description}" in prompt

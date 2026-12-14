@@ -414,3 +414,15 @@ wrong-sign mechanism (task 7) had it on reversal, whose pressure is 0 when
 off. Train panels with an off wrong-sign news mechanism do change: that news's
 half-life is now drawn from the right-way range, which sets its columns'
 noise persistence (11 of train tasks 0 to 399 at `calibration`).
+
+A second fix, after the final review: factor momentum is never
+wrong-signed (`WRONG_SIGN` is news and reversal). Its wrong form flipped the
+drift, but the drift is a zero-mean symmetric AR(1), so a flipped drift has
+the same law and the trailing factor returns still predict positively (the
+review measured +0.015 on two markets recorded as sign -1). Its wrong form
+is now "off", like value's. No eval market at `calibration` had an active
+wrong-sign factor momentum, and the sign's uniform is still drawn, so every
+eval truth and hidden panel hashes as before and the runs above stand
+unchanged. The 31 of train tasks 0 to 399 with an active factor momentum
+that drew sign -1 now have sign +1, and their factor returns' drift sign
+flips.

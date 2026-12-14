@@ -777,6 +777,25 @@ def test_grader_and_tools_use_the_tasks_market(market, monkeypatch, tmp_path):
     assert load.args == (task.seed, expected)
 
 
+@pytest.mark.parametrize("market", ["classic", "realistic", "economic"])
+def test_only_the_economic_prompt_and_describe_say_what_columns_mean(market):
+    # An agent cannot know otherwise that an event column is null between
+    # reports. The other markets' features are anonymous: their prompts stay
+    # byte for byte as before.
+    task = next(iter(QuantResearchTaskset(_config(market=market))))
+    tools = _toolset()
+    tools.state.variation = f"{task.variation:032x}"
+    tools.state.market = market
+    described = asyncio.run(tools.describe())
+    features = synthetic.visible_data(task.seed, task.market).panel.schema.features
+    for text in (task.data.prompt, described):
+        assert ("The features:" in text) == (market == "economic")
+        if market == "economic":
+            for name in features:
+                line = f"- `{name}`: {economic.CATALOGUE[name].description}"
+                assert line in text
+
+
 @pytest.mark.slow
 def test_economic_task_runs_through_the_taskset():
     # The small market of conftest.py: the smallest the default walk-forward

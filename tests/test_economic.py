@@ -295,9 +295,9 @@ def test_task_markets_are_feasible(split, index):
         assert abs(truth.mechanisms[name].strength) <= 1, name
 
 
-def test_value_is_never_wrong_signed():
-    # A wrong idea about value is that it is on when it is off; news,
-    # reversal and factor momentum can also work the wrong way round, news
+def test_value_and_factor_momentum_are_never_wrong_signed():
+    # A wrong idea about value or factor momentum is that it is on when it
+    # is off; news and reversal can also work the wrong way round, news
     # then over weeks.
     config = dataclasses.replace(CONFIG, wrong_sign_prob=0.5)
     wrong = collections.Counter()
@@ -305,13 +305,12 @@ def test_value_is_never_wrong_signed():
         truth = economic.ground_truth(seed, config)
         for m in truth.mechanisms.values():
             wrong[m.name] += m.sign < 0
-        assert truth.mechanisms["value"].sign == 1.0
         news = truth.mechanisms["news"]
         lo, hi = (
             config.news_half_life if news.sign > 0 else config.wrong_news_half_life
         )
         assert lo <= news.half_life <= hi
-    assert wrong["value"] == 0
+    assert wrong["value"] == wrong["factor_momentum"] == 0, wrong
     assert all(wrong[k] > 20 for k in economic.WRONG_SIGN), wrong
 
 
@@ -757,6 +756,12 @@ def _mean_ics(frame: pl.DataFrame, predictor: str, target: str) -> pl.DataFrame:
     )
 
 
+def _pearson_to_spearman(rho: float) -> float:
+    """The rank correlation of two Gaussian variables of Pearson
+    correlation `rho`, 6 / pi * asin(rho / 2)."""
+    return 6 / math.pi * math.asin(rho / 2)
+
+
 # The rank IC of a Gaussian predictor against z, over the Pearson IC's
 # Gaussian map, for small ICs: 2 sqrt(pi) E[f(z)], f the density of z. It
 # is 1 for normal z and 1.2113 for z all unit-variance Student t4 noise, the
@@ -787,6 +792,47 @@ def test_reversal_proxy_reaches_its_column_ic_with_the_gaps(seed):
     assert abs(measured - m.own_ic) > 3 * se, (measured, m.own_ic, se)
 
 
+def _signed_market(name: str, sign: float) -> tuple[int, economic.Config]:
+    """The first seed whose market, every mechanism on and half of them
+    wrong-signed, has mechanism `name` with `sign`, at a size where a column
+    IC of 0.01 is several standard errors from 0."""
+    config = dataclasses.replace(
+        ALL_ON, wrong_sign_prob=0.5, n_assets=500, n_visible=2_000
+    )
+    seed = next(
+        seed
+        for seed in range(100)
+        if economic.ground_truth(seed, config).mechanisms[name].sign == sign
+    )
+    return seed, config
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+@pytest.mark.parametrize("name", economic.WRONG_SIGN)
+def test_a_proxy_predicts_in_the_direction_of_its_mechanisms_sign(name, sign):
+    # The proxy as the oracle and an agent build it, not turned by the
+    # sign: a wrong-sign mechanism's must predict the wrong way round, or
+    # its recorded direction is not one any data can show.
+    seed, config = _signed_market(name, sign)
+    syn = economic.generate(seed, config)
+    m = syn.truth.mechanisms[name]
+    assert m.on and m.sign == sign
+    s = syn.panel.schema
+    proxy = economic.oracle_column(name)
+    code = economic.proxy_code(syn.truth, s, [name])
+    proxies = compile_alpha(code)().features(syn.panel.observable)
+    # Against z, but factor momentum's against the total return, as the
+    # calibration's truth run measures them.
+    against = s.target if name == "factor_momentum" else economic.Z
+    frame = proxies.select(s.timestamp, proxy).with_columns(
+        syn.states.get_column(economic.Z), syn.panel.frame.get_column(s.target)
+    )
+    later = pl.col(s.timestamp) >= syn.panel.timestamps[config.report_every]
+    ics = _mean_ics(frame.filter(later).drop_nulls(against), proxy, against)
+    measured, se = ics.select("pearson", "se_pearson").row(0)
+    assert measured * sign > 3 * se, (name, sign, measured, se, m.column_ic)
+
+
 @pytest.mark.slow
 def test_proxy_rank_ic_matches_its_column_ic():
     config = dataclasses.replace(COLUMNS, n_assets=2_000, n_visible=3_000)
@@ -804,7 +850,7 @@ def test_proxy_rank_ic_matches_its_column_ic():
         want = m.sign * m.column_ic
         assert abs(pearson - want) < 3 * se_pearson, (name, pearson, want)
         # The rank IC: the Gaussian map, lifted by z's Student t noise.
-        low = m.sign * ic.pearson_to_spearman(m.column_ic)
+        low = m.sign * _pearson_to_spearman(m.column_ic)
         lo, hi = sorted((low, T4_RANK_LIFT * low))
         assert lo - 3 * se_rank < rank < hi + 3 * se_rank, (name, rank, low)
 
@@ -1374,7 +1420,7 @@ def test_truth_has_no_leak():
 
 
 # Eval task 0 of the economic market: its varied shape and its dataset under
-# a secret whose market leaves room for noise (`ground_truth`).
+# a fixed secret, other than the calibration's.
 TASK_SECRET = "secret"
 
 

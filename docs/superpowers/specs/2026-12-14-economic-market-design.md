@@ -225,8 +225,14 @@ momentum's per-period IC had a standard deviation of 0.23, against 0.07
 for the idiosyncratic mechanisms. One persistence $\psi$ for all factors,
 half-life 60 to 250 days; the drifts' variances are equal across factors
 up to one scale solved from the target, and the factors' noise takes the
-rest of their 0.3 share of the total return's variance. The wrong-sign
-form flips the drift: factors that reverse.
+rest of their 0.3 share of the total return's variance. Factor momentum
+has no wrong-sign form, as value has none: its only wrong form is "off".
+Flipping the drift's sign would change nothing an agent can see, since
+$\mu$ is a zero-mean symmetric AR(1), so $-\mu$ has its law and the
+trailing factor returns predict the next ones as well either way. Factors
+that reverse would need a drift fed by the factors' own past shocks
+($\mu_{k,t} = \psi\mu_{k,t-1} - c\,\epsilon_{k,t} + \zeta_{k,t}$), a
+driver with its own closed form; it is left for later.
 
 ### Mechanism 5: attention (conditioning)
 
@@ -557,7 +563,9 @@ clipped.
    - The brief's mechanism: right, a solid IC (a column IC whose
      square is at least $\alpha = 0.5$ of the oracle's, so at least about
      0.71 of its IC); partly right, a small one
-     (0.1 to 0.3 of it); wrong, zero or the opposite sign (equal odds).
+     (0.1 to 0.3 of it); wrong, zero or the opposite sign (equal odds;
+     value and factor momentum have no opposite sign, so for them wrong
+     is zero).
    - The other mechanisms: drawn on or off and in strength so the oracle's
      total IC lands where the oracle's hidden net Sharpe is 1.5 to 2.5
      (G7). At least one other mechanism is on when the idea is wrong or
@@ -573,9 +581,9 @@ clipped.
      with the number of assets, the cost and the mix (from 13 to 175), and
      scaling every task into the band needed oracle ICs of 0.03 to 0.06,
      which left no room for noise in 41 to 88 of 130 markets. "Wrong" is
-     the opposite sign with chance 0.1 for news, reversal and factor
-     momentum; value's only wrong form is "off" (Mechanism 2), and wrong-sign
-     news draws its half-life from 10 to 30 days.
+     the opposite sign with chance 0.1 for news and reversal; value's and
+     factor momentum's only wrong form is "off" (Mechanisms 2 and 4), and
+     wrong-sign news draws its half-life from 10 to 30 days.
 3. **Pick a brief** for that mechanism, level and form from the split's
    texts, and fill its slots with this market's column names.
 4. **Simulate** the visible and hidden data.

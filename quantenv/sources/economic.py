@@ -87,7 +87,11 @@ SIZE_LOADING_SD = 0.3
 # The mechanisms that can work the wrong way round. Value cannot: an
 # overreacting slow gap needs a multiple of z's variance to carry a
 # realistic IC, so a wrong idea about value is only that it is on when off.
-WRONG_SIGN = ("news", "reversal", "factor_momentum")
+# Nor can factor momentum: its drifts are a zero-mean symmetric AR(1), so
+# flipping their sign leaves the factor returns' law, and the trailing
+# factor returns' positive IC, unchanged; a reversing factor would need a
+# drift fed by the factors' own past shocks.
+WRONG_SIGN = ("news", "reversal")
 
 # News's smoothed column. A market has news's event columns only with it,
 # so that no news state hides behind stale snapshots alone.
@@ -170,8 +174,10 @@ CATALOGUE: dict[str, ColumnSpec] = {
     "accruals": ColumnSpec(
         "none", "clutter", "Earnings minus operating cash flow, over assets."
     ),
+    # Clutter, unrelated to the hidden `Truth.beta`: its description claims
+    # no link to the returns' market loading.
     "beta_estimate": ColumnSpec(
-        "none", "clutter", "Estimated market beta from past returns."
+        "none", "clutter", "A data vendor's risk score, by a method it does not disclose."
     ),
 }
 
@@ -225,8 +231,7 @@ class Config:
             its column IC is drawn from when active.
         active: Inclusive range of the number of active mechanisms.
         wrong_sign_prob: Chance that an active mechanism of `WRONG_SIGN`
-            works the wrong way round (overreaction, momentum-like flow,
-            reversing factors).
+            works the wrong way round (overreaction, momentum-like flow).
         news_share: Variance share of news shocks in z.
         value_share: Variance share of the value gap's shocks in z.
         factor_share: Variance share of factors in the total return.
@@ -384,7 +389,8 @@ class MechanismTruth:
         name: One of `MECHANISMS`.
         on: Whether it moves prices.
         sign: -1 if it works the wrong way round, else 1; always 1 for
-            value (`WRONG_SIGN`) and for an inactive mechanism.
+            value and factor momentum (`WRONG_SIGN`) and for an inactive
+            mechanism.
         half_life: Half-life of its state, in periods.
         rate: 1 - 0.5 ** (1 / half_life): the closing rate kappa of a gap
             (news: at attention multiplier 1, uncrowded), 1 - phi of the
@@ -394,7 +400,7 @@ class MechanismTruth:
             which carries the sign (u < 0 when `sign` is -1). Reversal: the
             mean over assets of the flow pressure's shock variance
             sigma_xi^2; factor momentum: each factor drift's shock variance.
-            Both are positive; their sign is only in `sign`.
+            Both are positive; reversal's sign is only in `sign`.
         state_ic: IC of its hidden state's predictable part, implied by
             `column_ic` (magnitude), at the base strength (m = 1).
         column_ic: IC its proxies reach at the base strength (m = 1); a
@@ -1476,7 +1482,7 @@ _PERIOD = "_period"
 # The hidden states, per row (`Economic.states`): the news and value gaps g
 # and g^V, the flow pressure q, all as of the row's timestamp; the
 # standardised idiosyncratic return z of the row's target; and the factors'
-# predictable part sign * b_i . mu_t of its factor return.
+# predictable part b_i . mu_t of its factor return.
 G_NEWS = "_g_news"
 G_VALUE = "_g_value"
 Q = "_q"
@@ -1663,7 +1669,7 @@ def generate(seed: int, config: Config, hidden: bool = False) -> Economic:
     with market volatility vol_t, per-asset volatility sigma_i, loadings b_i
     on the market (`Truth.beta`), the industries (one-hot) and size
     (`SIZE_LOADING_SD` times the standardised log market cap), and factor
-    returns F_{k,t+1} = sign mu_{k,t} + eps_{k,t+1}, mu_k an AR(1) with
+    returns F_{k,t+1} = mu_{k,t} + eps_{k,t+1}, mu_k an AR(1) with
     persistence psi. The drifts'
     and the noises' variances are equal across factors and together make
     the factors' cross-sectional variance share `factor_share`. `ret` at t
@@ -2139,7 +2145,7 @@ def _period_states(
             *per_cell,
         )
         .with_columns(
-            (momentum.sign * pl.col(mu(j)) + eps_sd * pl.col(_eps(j))).alias(factor(j))
+            (pl.col(mu(j)) + eps_sd * pl.col(_eps(j))).alias(factor(j))
             for j in range(k)
         )
         .drop([_eps(j) for j in range(k)])
@@ -2505,7 +2511,7 @@ def _build(
     )
     drift = pl.lit(0.0)
     if momentum.strength != 0:
-        drift = momentum.sign * _loaded(mu, truth, terms["size"], config)
+        drift = _loaded(mu, truth, terms["size"], config)
     target = (
         config.return_vol
         * pl.col(_VOL)

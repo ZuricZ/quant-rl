@@ -7,22 +7,28 @@ whose markets are drawn by `synthetic.task_config` from the given config.
 
 `tests/test_markets.py` compares `synthetic.CLASSIC` with the fingerprint in
 `tests/data/market_fingerprint.json`, recorded before the realistic market
-existed, so the classic market stays the one every earlier run used.
+existed, so the classic market stays the one every earlier run used; and
+`synthetic.REALISTIC` with `tests/data/realistic_fingerprint.json`, recorded
+on the commit before the economic market (ba58242), so the realistic market
+stays the one Decision 36 calibrated.
 
 Usage:
     uv run python scripts/fingerprint_market.py > tests/data/market_fingerprint.json
+    uv run python scripts/fingerprint_market.py realistic > tests/data/realistic_fingerprint.json
 """
 
 import dataclasses
 import hashlib
 import json
+import sys
 from typing import Any
 
 import polars as pl
 
 from quantenv.sources import synthetic
 
-# Ground-truth fields of the classic market; later fields are not pinned.
+# Ground-truth fields of the classic market; later fields are not pinned
+# (the panel's digest pins what they generate).
 TRUTH_FIELDS = (
     "real",
     "noise",
@@ -116,4 +122,5 @@ def small(config: synthetic.Config) -> synthetic.Config:
 
 
 if __name__ == "__main__":
-    print(json.dumps(fingerprint(small(synthetic.CLASSIC), SEEDS), indent=2))
+    market = sys.argv[1] if len(sys.argv) > 1 else "classic"
+    print(json.dumps(fingerprint(small(synthetic.MARKETS[market]), SEEDS), indent=2))

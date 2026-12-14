@@ -21,6 +21,7 @@ from quant_research.servers.research import (
     SANDBOX_USER,
     MarketName,
     ResearchData,
+    describe_columns,
     describe_panel,
 )
 from quant_research.taskset import (
@@ -80,18 +81,22 @@ the visible ones and is scored by its mean rank IC there.
 def prompt(
     description: str,
     config: synthetic.Config | economic.Config = synthetic.DEFAULT_CONFIG,
+    columns: str = "",
 ) -> str:
     """The task prompt.
 
     Args:
         description: Output of `describe_panel` on the visible data.
         config: The task's generator parameters.
+        columns: Output of `describe_columns` on the visible data; "" on
+            markets other than the economic one.
 
     Returns:
         The prompt text.
     """
     return PROMPT.format(
         description=description,
+        columns=columns,
         request=request_section(config.style, STYLES),
         **prompt_values(config),
     )
@@ -323,7 +328,11 @@ class NoToolsTaskset(vf.Taskset[NoToolsTask, NoToolsConfig]):
             data = task.data.model_copy(
                 update=dict(
                     name=f"{self.config.split}-{index}",
-                    prompt=prompt(describe_panel(visible.panel), market),
+                    prompt=prompt(
+                        describe_panel(visible.panel),
+                        market,
+                        describe_columns(visible.panel, market),
+                    ),
                     image=task_config.image,
                     resources=RESOURCES,
                     scoring=vf.ScoringConfig(mode="isolated"),

@@ -125,6 +125,14 @@ def run_parallel(
 
 
 def sharpe(args: argparse.Namespace) -> None:
+    """The `sharpe` subcommand: the oracle's hidden net Sharpe on eval tasks
+    0 to `args.tasks` - 1, without the checks; prints the quartiles of the
+    Sharpe, `oracle_ic` and the realised rank IC.
+
+    Args:
+        args: The parsed command line: `tasks`, `out` (a CSV for the
+            per-task runs, or None), `secret` and `workers`.
+    """
     work = functools.partial(
         oracle_run, secret=args.secret, split="eval", base=synthetic.ECONOMIC
     )
@@ -155,6 +163,15 @@ def facts_run(index: int, secret: str, base: economic.Config) -> dict:
 
 
 def realism_run(args: argparse.Namespace) -> None:
+    """The `realism` subcommand: the stylised facts of eval tasks 0 to
+    `args.tasks` - 1's hidden panels; prints each fact's minimum, median
+    and maximum over the tasks and, if the real-data ranges exist, the
+    ranges and the number of tasks outside each.
+
+    Args:
+        args: The parsed command line: `tasks`, `out` (a CSV for the
+            per-task facts, or None), `ranges`, `secret` and `workers`.
+    """
     work = functools.partial(facts_run, secret=args.secret, base=synthetic.ECONOMIC)
     facts = run_parallel(work, range(args.tasks), args.workers)
     if args.out:
@@ -330,6 +347,15 @@ def regression(rows: pl.DataFrame) -> pl.DataFrame:
 
 
 def truth(args: argparse.Namespace) -> None:
+    """The `truth` subcommand: each mechanism's and the oracle's measured IC
+    against its closed form on eval tasks 0 to `args.tasks` - 1, strengths
+    steady (`truth_run`); prints the pooled regression (`regression`).
+
+    Args:
+        args: The parsed command line: `tasks`, `out` (a CSV for the
+            per-task measurements, or None), `secret` and `workers`.
+    """
+
     def work(index: int) -> dict[str, Any]:
         rows = truth_run(index, args.secret, synthetic.ECONOMIC)
         return {"task": index, "rows": rows}
