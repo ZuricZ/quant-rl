@@ -2324,19 +2324,19 @@ def _strengths_at(truth: Truth, period: int) -> dict[str, float]:
     }
 
 
-def twin(truth: Truth, n_visible: int) -> Economic:
+def twin(truth: Truth) -> Economic:
     """The oracle's twin market: the same market (`Truth`, report dates),
-    other draws, from the twin stream, over the visible and hidden periods.
+    other draws, from the twin stream, over the visible and hidden periods
+    of `truth.config`, the one source of its shape.
 
-    Every active mechanism's strength is held at its value at period
-    `n_visible` (`_strengths_at`): the oracle knows the market as of the
-    end of the visible periods, not its path after. The oracle's weights
-    are fitted here, on data that is neither the visible nor the hidden
-    panel.
+    Every active mechanism's strength is held at its value at the end of
+    the visible periods, period `truth.config.n_visible` (`_strengths_at`):
+    the oracle knows the market as of then, not its path after. The
+    oracle's weights are fitted here, on data that is neither the visible
+    nor the hidden panel.
 
     Args:
         truth: The market.
-        n_visible: Periods of the visible data.
 
     Returns:
         The twin, its first hidden timestamp at `truth.config.n_visible`.
@@ -2359,7 +2359,7 @@ def twin(truth: Truth, n_visible: int) -> Economic:
         _report_phases(streams[4], config),
         config,
         truth,
-        _strengths_at(truth, n_visible),
+        _strengths_at(truth, config.n_visible),
     )
     panel = _panel(full, config, truth)
     keys = (panel.schema.timestamp, panel.schema.asset)
@@ -2473,16 +2473,37 @@ def _industry_return(ret: str, ts: str) -> Step:
     }
 
 
+def _size_slope(ret: str, ts: str) -> list[Step]:
+    """The steps shared by reversal and factor momentum: the industry's mean
+    return (`_industry_return`), the standardised log market cap, then the
+    per-timestamp slope of returns on it, the first period's missing
+    returns at 0."""
+    size = _scratch("size")
+    return [
+        _industry_return(ret, ts),
+        {_SCRATCH + "size": _zscore_code("pl.col('market_cap').log()", ts)},
+        {
+            _SCRATCH + "slope": f"(pl.cov(pl.col({ret!r}).fill_null(0.0), {size})"
+            f" / {size}.var()).over({ts!r}).fill_nan(0.0).fill_null(0.0)"
+        },
+    ]
+
+
 def _reversal_steps(m: MechanismTruth, ts: str, asset: str, ret: str) -> list[Step]:
     """Reversal's proxy, the negated EMA with weight phi of the asset's past
-    z (market rulings, amendment 2), z approximated by the return less its
-    industry's mean, over its per-asset EWM volatility of span
+    z (market rulings, amendment 2), z approximated by the return
+    residualised per timestamp on industry and size (less its industry's
+    mean return and the size slope times its standardised log market cap,
+    `_size_slope`), over its per-asset EWM volatility of span
     `REVERSAL_VOL_SPAN`."""
     phi = 1.0 - m.rate
     resid = _scratch("resid")
     return [
-        _industry_return(ret, ts),
-        {_SCRATCH + "resid": f"pl.col({ret!r}) - {_scratch('industry_ret')}"},
+        *_size_slope(ret, ts),
+        {
+            _SCRATCH + "resid": f"pl.col({ret!r}) - {_scratch('industry_ret')}"
+            f" - {_scratch('slope')} * {_scratch('size')}"
+        },
         {
             _SCRATCH + "resid_var": f"({resid} * {resid}).ewm_mean("
             f"span={REVERSAL_VOL_SPAN}, ignore_nulls=True).over({asset!r})"
@@ -2505,18 +2526,12 @@ def _factor_steps(m: MechanismTruth, ts: str, asset: str, ret: str) -> list[Step
     the trailing mean of the per-timestamp slope of returns on the
     standardised log market cap times the asset's."""
     size = _scratch("size")
-    log_cap = "pl.col('market_cap').log()"
     trailing = f"rolling_mean({FACTOR_WINDOW}, min_samples=1).over({asset!r})"
+    industry_ret, sizes, slope = _size_slope(ret, ts)
     return [
-        _industry_return(ret, ts),
-        {
-            _SCRATCH + "size": _zscore_code(log_cap, ts),
-            _SCRATCH + "industry_mom": f"{_scratch('industry_ret')}.{trailing}",
-        },
-        {
-            _SCRATCH + "slope": f"(pl.cov(pl.col({ret!r}).fill_null(0.0), {size})"
-            f" / {size}.var()).over({ts!r}).fill_nan(0.0).fill_null(0.0)"
-        },
+        industry_ret,
+        sizes | {_SCRATCH + "industry_mom": f"{_scratch('industry_ret')}.{trailing}"},
+        slope,
         {_SCRATCH + "size_mom": f"{_scratch('slope')}.{trailing}"},
         {
             oracle_column(m.name): f"{_scratch('industry_mom')}"
@@ -2597,7 +2612,6 @@ def _oracle_class(steps: list[Step], weights: dict[str, float]) -> str:
 def _twin_weights(
     truth: Truth,
     schema: Schema,
-    n_visible: int,
     steps: list[Step],
     alive: Sequence[str],
 ) -> dict[str, float]:
@@ -2612,7 +2626,6 @@ def _twin_weights(
     Args:
         truth: The market.
         schema: The panel's column roles.
-        n_visible: Periods of the visible data.
         steps: `_proxy_steps`.
         alive: The proxied mechanisms.
 
@@ -2622,7 +2635,7 @@ def _twin_weights(
     Raises:
         ValueError: If the regression has no finite solution.
     """
-    market = twin(truth, n_visible)
+    market = twin(truth)
     panel = market.panel
     ts, target = schema.timestamp, schema.target
     model = compile_alpha(_oracle_class(steps, {}))()
@@ -2661,12 +2674,20 @@ def oracle_code(truth: Truth, schema: Schema, n_visible: int) -> str:
     Args:
         truth: The market.
         schema: The panel's column roles.
-        n_visible: Periods of the visible data.
+        n_visible: Periods of the visible data: the market's own,
+            `truth.config.n_visible`, which also sets the twin's shape.
 
     Returns:
         The alpha code.
+
+    Raises:
+        ValueError: If `n_visible` is not the market's.
     """
+    if n_visible != truth.config.n_visible:
+        raise ValueError(
+            f"n_visible {n_visible} is not the market's {truth.config.n_visible}"
+        )
     alive = [name for name, m in _strengths_at(truth, n_visible).items() if m > 0]
     steps = _proxy_steps(truth, schema, alive)
-    weights = _twin_weights(truth, schema, n_visible, steps, alive) if alive else {}
+    weights = _twin_weights(truth, schema, steps, alive) if alive else {}
     return _oracle_class(steps, weights)

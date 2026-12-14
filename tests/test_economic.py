@@ -16,7 +16,7 @@ from polars.testing import assert_frame_equal
 
 from quantenv import baselines, checks, judge, scoring
 from quantenv.alpha import compile_alpha
-from quantenv.panel import INNOVATION, EvalData, Panel
+from quantenv.panel import INNOVATION, EvalData, Panel, Schema
 from quantenv.sources import common, economic, synthetic
 from quantenv.sources import economic_ic as ic
 
@@ -964,9 +964,8 @@ def test_economic_oracle_is_causal():
     cut = panel.timestamps[150]
     full, _ = _oracle_predictions(code, panel)
     early, _ = _oracle_predictions(code, panel.until(cut))
-    assert_frame_equal(
-        early, full.filter(pl.col("timestamp") <= cut), check_exact=False, rel_tol=1e-9
-    )
+    past = pl.col(panel.schema.timestamp) <= cut
+    assert_frame_equal(early, full.filter(past), check_exact=False, rel_tol=1e-9)
 
 
 def test_economic_oracle_drops_dead_mechanisms():
@@ -994,7 +993,7 @@ def test_economic_oracle_of_a_market_with_every_mechanism_dead_predicts_zero():
 
 def test_twin_market_holds_strengths_at_the_visible_end():
     truth = economic.ground_truth(ALIVE_SEED, ORACLE)
-    twin = economic.twin(truth, ORACLE.n_visible)
+    twin = economic.twin(truth)
     hidden = economic.hidden_data(ALIVE_SEED, ORACLE).panel
     s = hidden.schema
     keys = twin.panel.frame.select(s.timestamp, s.asset)
@@ -1006,8 +1005,14 @@ def test_twin_market_holds_strengths_at_the_visible_end():
         values = twin.factors.get_column(economic.path(name)).unique().to_list()
         assert values == [m.life.multiplier(ORACLE.n_visible)], name
     # Deterministic per market.
-    again = economic.twin(truth, ORACLE.n_visible).panel.frame
+    again = economic.twin(truth).panel.frame
     assert again.equals(twin.panel.frame)
+
+
+def test_economic_oracle_needs_the_markets_visible_periods():
+    truth = economic.ground_truth(ALIVE_SEED, ORACLE)
+    with pytest.raises(ValueError, match="not the market's"):
+        truth.oracle_code(ORACLE.schema, ORACLE.n_visible - 1)
 
 
 def test_truth_has_no_leak():
@@ -1028,14 +1033,15 @@ def task() -> tuple[int, economic.Config]:
 
 
 def _hidden_rank_ics(
-    frame: pl.DataFrame, columns: list[str], start: Any
+    frame: pl.DataFrame, schema: Schema, columns: list[str], start: Any
 ) -> pl.DataFrame:
     """Per hidden timestamp, each column's rank IC against the target."""
+    ts = schema.timestamp
     return (
         frame.lazy()
-        .filter(pl.col("timestamp") >= start)
-        .group_by("timestamp")
-        .agg(pl.corr(c, "fwd_return", method="spearman") for c in columns)
+        .filter(pl.col(ts) >= start)
+        .group_by(ts)
+        .agg(pl.corr(c, schema.target, method="spearman") for c in columns)
         .collect()
     )
 
@@ -1050,9 +1056,10 @@ def test_economic_oracle_beats_clutter(task):
     clutter = _forms(truth, "clutter")
     assert clutter
     frame = data.panel.frame.with_columns(prediction.alias("_oracle"))
-    ics = _hidden_rank_ics(frame, ["_oracle", *clutter], data.start)
+    s = data.panel.schema
+    ics = _hidden_rank_ics(frame, s, ["_oracle", *clutter], data.start)
     n = ics.height**0.5
-    means = ics.select(pl.all().exclude("timestamp").mean()).row(0, named=True)
+    means = ics.select(pl.all().exclude(s.timestamp).mean()).row(0, named=True)
     oracle, se = means.pop("_oracle"), ics.get_column("_oracle").std() / n
     assert oracle > 3 * se, (oracle, se)
     assert oracle > max(abs(v) for v in means.values()), (oracle, means)

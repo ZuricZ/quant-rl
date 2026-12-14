@@ -90,11 +90,11 @@ def oracle_code(truth: Any, schema: Schema, n_visible: int) -> str:
     A ground truth that writes its own oracle, with a method
     `oracle_code(schema, n_visible)` (`quantenv.sources.economic.Truth`),
     is asked for it. Otherwise each real feature enters through its true
-    transform. Its weight is the
-    base weight times its decay at `n_visible` (the first hidden period);
-    features dead by then are dropped, born ones kept at full weight. Alpha
-    code cannot read the weights' drift, so the oracle knows the structure
-    and the state at the visible end, not the path after it.
+    transform. Its weight is the base weight times its decay at `n_visible`
+    (the first hidden period); features dead by then are dropped, born ones
+    kept at full weight. Alpha code cannot read the weights' drift, so the
+    oracle knows the structure and the state at the visible end, not the
+    path after it.
 
     Args:
         truth: The simulator's ground truth, with `weights`, `transforms`
@@ -369,10 +369,15 @@ def naive(panel: Panel) -> tuple[str, float]:
     """
     s = panel.schema
     numeric = numeric_features(panel)
-    nulls = panel.frame.select(pl.col(numeric).null_count() / pl.len())
-    dense = [
-        f for f in numeric if nulls.get_column(f).item() <= walkforward.MAX_NULL_SHARE
-    ]
+    dense = (
+        panel.frame.lazy()
+        .select(pl.col(numeric).null_count() / pl.len())
+        .unpivot()
+        .filter(pl.col("value") <= walkforward.MAX_NULL_SHARE)
+        .collect()
+        .get_column("variable")
+        .to_list()
+    )
     if not dense:
         raise ValueError(
             "naive needs a feature to rank: no numeric feature among"
