@@ -383,7 +383,7 @@ class MechanismTruth:
         name: One of `MECHANISMS`.
         on: Whether it moves prices.
         sign: -1 if it works the wrong way round, else 1; always 1 for
-            value (`WRONG_SIGN`).
+            value (`WRONG_SIGN`) and for an inactive mechanism.
         half_life: Half-life of its state, in periods.
         rate: 1 - 0.5 ** (1 / half_life): the closing rate kappa of a gap
             (news: at attention multiplier 1, uncrowded), 1 - phi of the
@@ -1315,7 +1315,8 @@ def _mechanism(
 ) -> MechanismTruth:
     """One mechanism, its strength solved from its drawn column IC.
 
-    Only a mechanism of `WRONG_SIGN` can work the wrong way round; wrong-
+    Only an active mechanism of `WRONG_SIGN` can work the wrong way round
+    (an inactive one has sign 1, whatever its uniform); wrong-
     sign news draws its half-life from `wrong_news_half_life`. News and
     value: the state IC is the column IC over the proxies' attenuation,
     `column_attenuation`, with news's event columns discounted by
@@ -1348,9 +1349,10 @@ def _mechanism(
             its drawn IC with the gaps, or factor momentum's drift,
             at the strength paths' peak, takes all of the factors' share.
     """
-    sign = (
-        -1.0 if name in WRONG_SIGN and uniforms[2] < config.wrong_sign_prob else 1.0
-    )
+    # An inactive mechanism has no direction: off reversal's column IC is
+    # then the reach of the proxy -EMA(z) that is built.
+    wrong = on and name in WRONG_SIGN and uniforms[2] < config.wrong_sign_prob
+    sign = -1.0 if wrong else 1.0
     half_lives = {
         "news": config.news_half_life if sign > 0 else config.wrong_news_half_life,
         "value": config.value_half_life,

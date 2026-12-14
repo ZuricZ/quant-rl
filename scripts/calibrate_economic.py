@@ -134,7 +134,7 @@ def sharpe(args: argparse.Namespace) -> None:
     summary = runs.select(
         pl.len().alias("tasks"),
         *(
-            pl.col(k).quantile(q).alias(f"{k}_{name}")
+            pl.col(k).quantile(q, "linear").alias(f"{k}_{name}")
             for k in ("sharpe", "oracle_ic", "rank_ic")
             for name, q in (("q25", 0.25), ("median", 0.5), ("q75", 0.75))
         ),
@@ -290,7 +290,9 @@ def regression(rows: pl.DataFrame) -> pl.DataFrame:
     """Per mechanism, the measured IC regressed on the closed form: slope
     and intercept with their standard errors, and each's distance from 1
     and 0 in standard errors. The measured IC is signed as the mechanism's
-    `sign` (column ICs of news, value and factor momentum are magnitudes).
+    `sign`: a column IC is that of the proxy turned the mechanism's way,
+    and the proxies are built the right way round (an inactive mechanism
+    has sign 1).
 
     Args:
         rows: `truth_run` rows.
@@ -299,9 +301,7 @@ def regression(rows: pl.DataFrame) -> pl.DataFrame:
         One row per mechanism.
     """
     x = pl.col("closed")
-    y = pl.col("measured") * pl.when(pl.col("mechanism") == "reversal").then(
-        1.0
-    ).otherwise(pl.col("sign"))
+    y = pl.col("measured") * pl.col("sign")
     sxx = ((x - x.mean()) ** 2).sum()
     slope = ((x - x.mean()) * (y - y.mean())).sum() / sxx
     intercept = y.mean() - slope * x.mean()

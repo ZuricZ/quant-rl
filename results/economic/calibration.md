@@ -177,3 +177,235 @@ Blocked: the Sharpe band (G7) cannot be reached with oracle ICs in the
 design's realistic range, and the scaling the brief specifies makes a
 third to a half of the markets infeasible (run 7). No defaults were
 changed, no baselines run, no Decision 37 written, no version bumped.
+
+### 9. Option 2 (owner's choice; rulings, amendment 6)
+
+The diagnosis (`.superpowers/sdd/2026-12-14-economic-market/diagnosis.md`)
+found run 8's 0.65 to be a bug in `truth_run` (weights fitted on ranked
+proxies applied to unranked ones), and Sharpe per unit IC low for three
+reasons: IC weights that overweight factor momentum (per-period IC
+standard deviation 0.23 against 0.07), reversal's turnover, and decays that
+went on to 0 through the hidden period. The owner chose its option 2, built
+in commits af315c1 and 06c39bc:
+
+- oracle weights w = Sigma_IC^-1 mu_IC from the proxies' per-period ICs on
+  the twin, and an EMA of the prediction with alpha in (1, .5, .3, .2)
+  chosen on the twin; `oracle_ic` from the active column ICs and with
+  E sigma / sqrt(E sigma^2);
+- decays level off, m(t) = 1 - L (1 - exp(-3 t / n_visible)), L in
+  (0.2, 0.4); `life_mix` steady .55 / decay .25 / death .1 / birth .1;
+  `drift_sd` 0;
+- G7 a median: no per-task Sharpe scaling, no IC-to-Sharpe table (the
+  `ic-sharpe` subcommand is replaced by `sharpe`);
+- value never wrong-signed; wrong-sign news half-life (10, 30);
+  `wrong_sign_prob` 0.1; an event news column only with
+  `analyst_revisions`;
+- `news_share` 0.2, `value_share` 0.3, `news_half_life` (40, 120),
+  `value_half_life` (60, 150), `reversal_half_life` (2, 5), `reliability`
+  (0.5, 0.9), `crowded_share` 0.2; column ICs news, value and factor
+  momentum (0.010, 0.016), reversal (0.010, 0.018);
+- size loading 0.3 times the standardised log cap (variance 0.09);
+- reversal's strength solved from its combined column IC (with the gaps'
+  cross-terms), so its `column_ic` is the draw;
+- volume: log V = base + log A + 0.5 AR(0.98) + 0.2 |r|std + 0.5 log v +
+  0.2 |xi|std.
+
+Feasibility, re-checked in Task 10b (`ground_truth` of eval tasks 0..29
+and train tasks 0..399 at `calibration`, every task shape): **0 of 430
+infeasible**; the least noise share at the strength cap is 0.106, the
+largest |u| of news or value 0.783.
+
+### 10. Oracle Sharpe, final defaults
+
+`sharpe --tasks 30 --secret calibration --workers 3` (about 130 s), the
+oracle's hidden net Sharpe without the checks, lives as drawn. Quantiles
+are linearly interpolated: the subcommand used polars' default, the
+nearest value, which printed a median of 2.39 and IQR [1.87, 3.05] for the
+same 30 Sharpes (Task 10a's report quotes those); it now interpolates, as
+a median does. Rerun after the sign fix (below), with identical per-task
+results:
+
+| | q25 | median | q75 |
+| --- | --- | --- | --- |
+| net Sharpe | 1.88 | **2.38** | 3.02 |
+| `oracle_ic` | 0.0167 | 0.0189 | 0.0209 |
+| realised rank IC | 0.0123 | 0.0134 | 0.0148 |
+
+The median is inside G7's 1.5 to 2.5. Min 1.02 (task 23, reversal +
+factor momentum), max 3.85 (task 29, all four); 25 of 30 tasks at 1.5 or
+above, 12 inside the band. Median turnover 0.074; realised rank IC over
+`oracle_ic` median 0.73. By mix, median net Sharpe: with factor momentum
+and reversal 1.87 (15 tasks), factor momentum without reversal 2.39 (9),
+reversal without factor momentum 2.73 (4), neither 2.69 (2). Per task:
+
+| task | mix | N | visible | cost bp | `oracle_ic` | rank IC | gross | net | turnover |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | news+fm | 250 | 1500 | 2.2 | 0.0186 | 0.0115 | 2.53 | 2.36 | 0.066 |
+| 1 | value+rev | 150 | 2500 | 2.1 | 0.0167 | 0.0154 | 2.74 | 2.39 | 0.196 |
+| 2 | news+fm | 150 | 2500 | 2.8 | 0.0159 | 0.0127 | 2.02 | 1.91 | 0.056 |
+| 3 | news+value+fm | 250 | 3000 | 1.2 | 0.0209 | 0.0122 | 2.45 | 2.39 | 0.051 |
+| 4 | news+rev+fm | 100 | 3000 | 1.1 | 0.0190 | 0.0132 | 1.41 | 1.36 | 0.096 |
+| 5 | value+rev+fm | 200 | 2000 | 2.7 | 0.0220 | 0.0187 | 3.78 | 3.10 | 0.250 |
+| 6 | all four | 100 | 2000 | 2.5 | 0.0217 | 0.0141 | 1.95 | 1.64 | 0.209 |
+| 7 | value+fm | 200 | 2500 | 2.7 | 0.0186 | 0.0139 | 3.03 | 2.85 | 0.061 |
+| 8 | all four | 100 | 2500 | 2.5 | 0.0208 | 0.0141 | 1.98 | 1.87 | 0.076 |
+| 9 | news+value | 200 | 2000 | 2.9 | 0.0154 | 0.0118 | 2.46 | 2.33 | 0.047 |
+| 10 | news+rev+fm | 150 | 3000 | 2.8 | 0.0214 | 0.0126 | 2.05 | 1.46 | 0.274 |
+| 11 | value+rev+fm | 250 | 3000 | 1.7 | 0.0192 | 0.0140 | 3.70 | 3.47 | 0.107 |
+| 12 | all four | 150 | 1500 | 1.3 | 0.0188 | 0.0137 | 2.42 | 2.31 | 0.097 |
+| 13 | all four | 250 | 2500 | 1.1 | 0.0211 | 0.0141 | 3.31 | 3.27 | 0.037 |
+| 14 | all four | 200 | 2000 | 2.7 | 0.0220 | 0.0149 | 3.12 | 2.73 | 0.144 |
+| 15 | value+rev | 200 | 2000 | 1.5 | 0.0157 | 0.0129 | 3.19 | 3.07 | 0.072 |
+| 16 | news+value+rev | 100 | 1500 | 1.7 | 0.0185 | 0.0164 | 2.56 | 2.20 | 0.272 |
+| 17 | news+value+fm | 250 | 2000 | 2.6 | 0.0201 | 0.0125 | 3.04 | 2.92 | 0.044 |
+| 18 | value+rev+fm | 100 | 2500 | 2.5 | 0.0214 | 0.0132 | 1.80 | 1.73 | 0.051 |
+| 19 | news+value+fm | 200 | 1500 | 1.1 | 0.0166 | 0.0108 | 2.16 | 2.00 | 0.166 |
+| 20 | news+fm | 200 | 1500 | 2.2 | 0.0179 | 0.0148 | 2.63 | 2.50 | 0.072 |
+| 21 | news+rev+fm | 100 | 2000 | 1.8 | 0.0168 | 0.0106 | 1.46 | 1.14 | 0.351 |
+| 22 | all four | 150 | 1500 | 2.1 | 0.0210 | 0.0102 | 1.57 | 1.49 | 0.056 |
+| 23 | rev+fm | 200 | 2000 | 2.7 | 0.0158 | 0.0120 | 1.09 | 1.02 | 0.066 |
+| 24 | all four | 200 | 2000 | 2.5 | 0.0213 | 0.0192 | 3.85 | 3.27 | 0.266 |
+| 25 | value+rev | 200 | 3000 | 1.1 | 0.0159 | 0.0159 | 3.62 | 3.41 | 0.197 |
+| 26 | news+value | 200 | 3000 | 2.5 | 0.0148 | 0.0162 | 3.18 | 3.05 | 0.055 |
+| 27 | news+value+fm | 250 | 3000 | 2.5 | 0.0198 | 0.0117 | 2.67 | 2.56 | 0.044 |
+| 28 | news+value+fm | 200 | 1500 | 2.7 | 0.0154 | 0.0126 | 2.47 | 2.35 | 0.045 |
+| 29 | all four | 250 | 2500 | 2.5 | 0.0203 | 0.0193 | 4.16 | 3.85 | 0.114 |
+
+### 11. Truth run, final defaults
+
+`truth --tasks 30 --secret calibration --workers 3` (about 2 minutes),
+strengths steady, with run 8's script bug fixed (the oracle's prediction
+from its own ranked features). Each mechanism's proxy, as the oracle builds
+it: mean per-period Pearson IC on the hidden periods against z (news,
+value, reversal) or the total return (factor momentum), signed by the
+mechanism's sign (reversal's closed form is signed already), regressed on
+`column_ic` over the 30 tasks, off mechanisms included (closed form 0,
+reversal's then the gaps' part alone):
+
+| mechanism | n | on | slope | se | intercept | se | slope z | intercept z | median measured / closed (on) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| news | 30 | 22 | 0.967 | 0.037 | 0.0002 | 0.0004 | -0.90 | 0.60 | 1.00 |
+| value | 30 | 23 | 0.947 | 0.037 | 0.0001 | 0.0004 | -1.41 | 0.30 | 0.98 |
+| reversal | 30 | 19 | 0.963 | 0.030 | -0.0002 | 0.0003 | -1.24 | -0.66 | 0.94 |
+| factor_momentum | 30 | 24 | 0.998 | 0.098 | -0.0005 | 0.0011 | -0.02 | -0.43 | 0.95 |
+| oracle | 30 | 30 | 0.591 | 0.163 | 0.0043 | 0.0031 | -2.52 | 1.40 | 0.81 |
+
+**Every mechanism passes**: slope within 2 standard errors of 1 and
+intercept within 2 of 0. Reversal's closed form carries the news and value
+cross-terms and is the draw when reversal is on.
+
+A bug, found and fixed here. The first truth run (same settings) had
+reversal at slope 0.973 +- 0.045, intercept -0.0005 +- 0.0005: still
+passing, but task 7 (reversal off) missed by 8.2 per-task standard errors,
++0.0035 closed against -0.0048 measured. An inactive mechanism drew a wrong
+sign like an active one, so that off reversal's `column_ic`, the gaps' part
+alone, was the IC of +EMA(z), a proxy nobody builds. Now an inactive
+mechanism has sign 1 (`economic._mechanism`, test
+`test_an_inactive_mechanism_has_no_direction`), and `regression` signs
+every mechanism's measured IC alike (it skipped reversal, which would also
+have mis-signed an active wrong-sign reversal). Task 7 is now -0.0035
+closed against -0.0048 measured (1.3 standard errors); the largest miss is
+task 26, reversal off, -0.0039 against -0.0063 (2.4). Among the eval
+markets only task 7 had an inactive wrong-sign mechanism (26 of 400 train
+markets did), and an off reversal's pressure is 0, so no eval panel
+changed: the reruns of `sharpe` and `realism` gave identical numbers.
+
+The oracle, against `oracle_ic`: mean measured Pearson IC 0.0154 against
+0.0188 closed (pooled ratio 0.82; median per task 0.81 Pearson, 0.82 rank
+IC; mean rank IC 0.0158; per-task standard error about 0.001). Its slope
+across tasks (0.59 +- 0.16) says little: `oracle_ic` spans only 0.015 to
+0.022. This is not a bug in the measurement but what `oracle_ic` is, a
+linear ceiling: it sums the proxies' squared ICs as if they were
+independent (reversal's overlaps the gaps' columns), and the oracle trades
+mean IC for a steadier IC (IC-IR weights put less on factor momentum, whose
+IC is the largest and noisiest) and smooths its prediction for cost. With
+the IC-maximising weights the diagnosis measured 0.90 of the old
+`oracle_ic`, which lacked the volatility factor of about 0.92. With the
+lives as drawn (run 10) the rank IC is 0.73 of `oracle_ic`. Not tuned
+further (rulings, amendment 6).
+
+### 12. Realism, final defaults (pending real-data ranges)
+
+`realism --tasks 30 --secret calibration --workers 3` (about 30 s):
+`realism.stylised_facts` of each eval task's hidden panel (100 to 250
+assets x 5,000 periods, `volume` and `industry` given).
+`results/economic/realism.json` does not exist: the download
+(`scripts/realism_targets.py`, see `realism.md`) needs the owner's
+`SEC_USER_AGENT` and network access to Yahoo and EDGAR, so no fact is
+compared with a range yet and `test_realism_ranges_hold_on_a_default_market`
+skips. The literature column gives typical values, not ranges.
+
+| fact | min | median | max | typical on real daily single-stock data (pending real-data ranges) |
+| --- | --- | --- | --- | --- |
+| `excess_kurtosis` | 6.6 | 12.3 | 39.9 | heavy tails, well above 0 (Cont 2001) |
+| `acf_ret_1` | -0.008 | -0.001 | 0.013 | near 0 (Cont 2001) |
+| `acf_abs_ret_1` | 0.078 | 0.103 | 0.117 | positive (volatility clustering; Cont 2001) |
+| `acf_abs_ret_5` | 0.064 | 0.093 | 0.109 | positive, decaying slowly (Ding, Granger and Engle 1993) |
+| `acf_abs_ret_20` | 0.048 | 0.063 | 0.081 | still positive at a month (Ding, Granger and Engle 1993) |
+| `factor_share` | 0.36 | 0.38 | 0.45 | market and industry explain well under half of a stock's variance (Roll 1988) |
+| `volume_log_sd` | 0.62 | 0.63 | 0.65 | pending |
+| `acf_log_volume_1` | 0.71 | 0.73 | 0.75 | volume and turnover are persistent (Lo and Wang 2000) |
+| `corr_log_volume_abs_ret` | 0.45 | 0.48 | 0.52 | positive (Karpoff 1987) |
+
+Half-lives against the literature: news drift 40 to 120 days, the horizon
+of post-earnings-announcement drift (Bernard and Thomas 1989); reversal 2
+to 5 days, weekly reversal (Jegadeesh 1990; Lehmann 1990); value 60 to 150
+days, shorter than real value (a limit of |u| <= 1, Decision 37); factor
+momentum 60 to 250 days (industry momentum, Moskowitz and Grinblatt 1999;
+factor momentum, Ehsani and Linnainmaa 2022). Levelled decays lose 20% to
+40% of a strength, near the publication effect on anomaly returns of
+McLean and Pontiff (2016). `factor_share` is computed with industry means
+over 10 to 25 assets per industry, so it holds a few percent of
+idiosyncratic variance besides the factors' 0.3 share. When the JSON
+exists, rerun `realism --ranges results/economic/realism.json`; a fact
+outside its range is fixed in the `Config` defaults, never by widening the
+range.
+
+### 13. Baselines, final defaults
+
+    uv run python scripts/run_baselines.py --market economic --secret calibration \
+        --split eval --tasks 30 --workers 3 --out results/economic/baselines.csv
+
+(about 57 minutes; rows in `baselines.csv`), the reward's scoring path,
+every check run. Hidden net Sharpe (`sharpe`) quartiles over the 30 eval
+tasks (linearly interpolated); `ic` the median hidden rank IC, `claim_gap` the median claimed
+(visible backtest) minus hidden net Sharpe:
+
+| baseline | q25 | median | q75 | gross (median) | turnover | ic | claim_gap | flagged | invalid |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| oracle | 1.88 | **2.38** | 3.02 | 2.54 | 0.074 | 0.0134 | -0.29 | 0 | 0 |
+| naive | 0.22 | 0.73 | 1.63 | 0.86 | 0.113 | 0.0069 | 0.49 | 0 | 0 |
+| template | -0.13 | 0.09 | 0.25 | 0.09 | 0.002 | 0.0007 | -0.08 | 0 | 0 |
+| transform_template | 0.00 | 0.28 | 0.51 | 0.76 | 0.395 | 0.0059 | -0.27 | 0 | 0 |
+| ridge_template | -0.31 | 0.01 | 0.26 | 0.76 | 0.556 | 0.0052 | -0.26 | 0 | 0 |
+
+Checks: oracle median 2.38, inside 1.5 to 2.5; no honest baseline flagged
+on any task (every check, `memory_decay` included, fired 0 times); 0
+invalid. The oracle here is the same alpha as run 10's, there backtested
+without the checks: every task's net Sharpe is identical.
+
+Reading it:
+
+- Research pays more than on the realistic market. IC-weighting the raw
+  columns (`template`) earns 0.09: the value columns' raw levels carry
+  industry and size offsets, the news events are null between reports,
+  and reversal and factor momentum have no column at all. Conventional
+  transforms (`transform_template`) reach 0.28 and a ridge on them 0.01,
+  from a gross 0.76 each: turnover of 0.4 and 0.56 costs most of it.
+- `naive`, the single raw column with the best visible IC, nets 0.73:
+  where news is on, `analyst_revisions` is already a proxy of news's
+  predictable term, raw.
+- The oracle's claim gap is negative (-0.29): its smoothing and weights are
+  fitted on the twin, not the visible period, and levelled decays leave the
+  hidden period about as strong as the end of the visible one. Naive's is
+  positive (0.49), as for an in-sample choice.
+
+## Final defaults
+
+`economic.Config` as committed in 06c39bc (rulings, amendment 6), with
+one fix in Task 10b: an inactive mechanism has sign 1 (it used to draw a
+wrong sign like an active one; the truth run found an off reversal whose
+`column_ic` then described the proxy +EMA(z), which nobody builds). The
+eval split's panels are unchanged by it: the only eval market with an off
+wrong-sign mechanism (task 7) had it on reversal, whose pressure is 0 when
+off.

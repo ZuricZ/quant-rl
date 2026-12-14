@@ -7,6 +7,13 @@ parameters set by formula (no redrawing), the old transform and weight-path
 machinery kept one level down, a cross-task metric against one-recipe
 collapse. Marked "my call" below: choices the owner has not ruled on.
 
+Revised 14 December 2026 for item 1 of "Order of work", the market, as
+built and calibrated (spec, Decision 37; the rulings are in
+`.superpowers/sdd/2026-12-14-economic-market/market-rulings.md`, the
+calibration diagnosis in `diagnosis.md` beside them, and the run log in
+`results/economic/calibration.md`). Where a section below says "As built",
+it replaces the draft's statement.
+
 ## Why
 
 Every task today shares one prompt. Tasks differ in the data's shape and,
@@ -155,6 +162,16 @@ overreaction: news is overpriced and reverses (a wrong-direction market).
 Attention sets $\kappa_i$: high attention, faster pricing, less drift
 (mechanism 5).
 
+As built: the half-life $\ln 2/\kappa$ at attention multiplier 1 is drawn
+from 40 to 120 trading days, the horizon of post-earnings drift and
+revision momentum. An overreaction corrects within weeks, so wrong-sign
+news draws it from 10 to 30. Slow news also keeps news's autocorrelation
+from cancelling reversal's at lags of a few days (Closed forms, "Value,
+reversal, factor momentum"). $|u| \le 1$ in every market checked (eval
+tasks 0 to 29, train tasks 0 to 399): $a < 0$ would price news backwards
+on its own day. News shocks take 0.2 of
+$z$'s variance.
+
 ### Mechanism 2: value (mispricing that closes slowly)
 
 A second, independent gap with its own slow rate, $\kappa_V$ (half-life
@@ -162,6 +179,13 @@ months to years), and its own shocks: the same equations as mechanism 1 with
 $(\kappa_V, u_V, \sigma_V)$. Valuation columns observe this gap with
 industry and size offsets, so the raw level misleads and the industry- and
 size-relative level predicts.
+
+As built: the half-life is drawn from 60 to 150 days and value's shocks
+take 0.3 of $z$'s variance. With $|u_V| \le 1$, a slower gap cannot carry
+a column IC of 0.01, so value is faster than real value (months to
+years). Value never overreacts: an overreacting slow gap needs several
+times $z$'s variance to carry a realistic IC, so a wrong idea about value
+is only that it is on when it is off.
 
 ### Mechanism 3: flow pressure (short-term reversal)
 
@@ -172,6 +196,11 @@ $$q_{i,t} = \varphi\, q_{i,t-1} + \xi_{i,t}, \qquad \xi_{i,t} \sim \mathcal N(0,
 so returns carry $\Delta q$, and $\operatorname{Cov}(\Delta q_{t+1}, \Delta q_t) = -(1-\varphi)^2 \operatorname{Var} q < 0$:
 a move caused by flow is undone. $\sigma_{\xi,i}$ rises with attention and
 crowding.
+
+As built: the half-life is drawn from 2 to 5 days (weekly reversal), and
+$\sigma_{\xi,i}^2$ is the attention multiplier times 1.5 for a crowded
+asset times the market's base. The wrong-sign form flips only the
+predictable term: flow that continues instead of reversing.
 
 ### Mechanism 4: factors with persistent expected returns (factor and industry momentum)
 
@@ -186,6 +215,18 @@ time with $\mu_t^\top \Sigma_b \mu_t$ ($\Sigma_b$: cross-sectional
 covariance of the loadings), as factor momentum does. Neutralising against
 industries removes factor noise and industry momentum together: a real
 trade-off the agent has to decide on.
+
+As built: the loadings are a market beta $\mathcal N(1, 0.3^2)$, one-hot
+industry membership, and 0.3 times the standardised log market
+capitalisation for size. A size loading of unit variance held half of the
+visible loading variance, so a few factors drove every period's IC (an
+effective number of factors of 3.3 against 11 at 0.3), and factor
+momentum's per-period IC had a standard deviation of 0.23, against 0.07
+for the idiosyncratic mechanisms. One persistence $\psi$ for all factors,
+half-life 60 to 250 days; the drifts' variances are equal across factors
+up to one scale solved from the target, and the factors' noise takes the
+rest of their 0.3 share of the total return's variance. The wrong-sign
+form flips the drift: factors that reverse.
 
 ### Mechanism 5: attention (conditioning)
 
@@ -204,6 +245,14 @@ reason). When it is extreme, flows are
 larger (mechanism 3) and momentum in that asset is weaker. Its exact form is
 left to the builder (below), under one requirement: its contribution to the
 IC has a closed form, like the others.
+
+As built: 20% of assets are crowded. A crowded asset prices news twice as
+fast (its $\kappa_i$ doubled, so its drift is weaker) and its flows have
+1.5 times the variance. Attention multiplies $\kappa_i$ and
+$\sigma_{\xi,i}^2$ by its level, 0.5, 1 or 2. So the assets fall into six
+cells (attention level × crowded); every closed form is a finite sum over
+the cells, weighted by their shares in the market. A cell's $\kappa$ must
+stay below 1.
 
 ### Return
 
@@ -244,6 +293,52 @@ moves to the mechanisms: each mechanism's strength ($u$, $u_V$,
 $\sigma_\xi$'s scale, $\sigma_\zeta$) follows a path, so a mechanism can
 fade, die or appear inside the visible period.
 
+As built (rulings, amendments 3 and 6):
+
+- **Proxies observe the predictable term,** not the raw state, so their
+  column ICs stay closed form: a news column is
+  $p_i = \kappa_i g_{i,t} + \nu_i$ with
+  $\operatorname{Var}\nu_i = \kappa_i^2 \operatorname{Var} g_i\,(1-R)/R$,
+  so $\operatorname{corr}(p_i, \kappa_i g_i) = \sqrt R$ in every cell; value
+  likewise. Noises of different columns are independent (and may be
+  persistent, which does not change the correlation at one $t$).
+  `analyst_revisions` is $\kappa_i g_{i,t}$ plus that noise, with no lag:
+  $\kappa_i g_{i,t}$ is $(1-\kappa_i)$ times the EMA, with weight
+  $\kappa_i$, of the news shocks' unpriced parts $u\eta$. An event column
+  is a noisy snapshot of the same term on the asset's report dates (every
+  63 days, phases uniform, kept by `redraw`), null otherwise; forward-filled,
+  it ages, and an exact staleness factor over uniform ages enters its
+  column IC. Valuations are the exponential of a median, an industry
+  offset, a size slope and the value proxy; $R$ is the reliability after
+  removing the offsets.
+- **Drawn per market:** 1 to 3 of news's columns and of value's, each of
+  reliability 0.5 to 0.9, every attention and crowding column, and 2 to 6
+  clutter columns. An event news column comes only with
+  `analyst_revisions`: alone, its staleness left news's state IC 3 to 5
+  times its column IC, so past returns (price momentum) beat the news
+  columns in a third of news markets.
+- **Reversal and factor momentum have no catalogue columns.** Reversal's
+  proxy is $-\mathrm{EMA}_\varphi$ of the asset's past standardised
+  idiosyncratic return, built from `ret` (the oracle residualises it on
+  industry and size and divides by trailing volatility). Factor
+  momentum's is $\sum_k b_{ik} m_k$ over the factors whose loadings are
+  visible (industries and size; the market beta is not), $m_k$ the
+  trailing 60-day mean of factor $k$'s return.
+- **Volume** is
+  $\log V_{i,t} = \text{base} + \log A_i + 0.5\,x_{i,t} + 0.2\,\lvert r_{i,t}\rvert_{\text{std}} + 0.5 \log v_t + 0.2\,\lvert\xi_{i,t}\rvert_{\text{std}}$,
+  $x$ a unit AR(1) with persistence 0.98, $r$ the period's whole return
+  (the one in `ret`) and $v_t$ the market volatility, so volume persists
+  and follows $\lvert r\rvert$ and volatility. `news_count`'s rate loads
+  0.5 on $\log v_t$ too.
+- **Lives.** 55% of mechanisms are steady, 25% decay, 10% die and 10% are
+  born, at a period drawn from 50% to 90% of the visible one; no drift. A
+  decay levels off: $m(t) = 1 - L\,(1 - e^{-3t/n_{\text{visible}}})$, $L$
+  from 0.2 to 0.4, so most of the loss falls inside the visible period and
+  the strength then stays at $1 - L$, like the post-publication decline of
+  about a third (McLean and Pontiff). A decay that went on to 0 through
+  the 5,000 hidden periods left about a quarter of the strength there. The
+  realistic market's decay is unchanged.
+
 ## Closed forms: IC from parameters
 
 ### Why a time-series model gives a cross-sectional IC
@@ -274,9 +369,11 @@ Where it bends:
   finite sum, since attention takes a few levels.
 - **Per-asset volatility** $\sigma_i$: every closed form is stated for
   returns divided by $\sigma_i$ (the standardised return $z$, as in today's
-  layer 2). The oracle's predictor is scaled by $\sigma_i$ to match;
-  unscaled, the IC shrinks by $\mathbb E[\sigma]/\sqrt{\mathbb E[\sigma^2]}$,
-  about 0.92 at today's spread.
+  layer 2). Against the return itself the IC shrinks by
+  $\mathbb E[\sigma]/\sqrt{\mathbb E[\sigma^2]}$, about 0.92 at today's
+  spread. As built, the oracle's predictor is not scaled by $\sigma_i$:
+  scaling it lowered the net Sharpe by 0.06 to 0.17 (more weight on
+  volatile names), so `oracle_ic` counts the factor instead.
 - **Time-varying strengths** (weight paths): $\operatorname{Var} g$ follows
   its own exact recursion, $\operatorname{Var} g_t = (1-\kappa)^2\big(\operatorname{Var} g_{t-1} + u_t^2 \sigma_\eta^2\big)$,
   so the IC is closed form per period.
@@ -313,6 +410,52 @@ Decay over horizon $h$: $\rho^\star_N (1-\kappa)^h$, half-life $\ln 2/\kappa$.
   quantity), so its target is set from a one-dimensional table computed by
   simulation of $\mu$ alone, cheap and exact enough.
 
+As built (rulings, amendments 2, 5 and 6), every column IC is closed form,
+and no table is needed:
+
+- **Reversal's proxy** is $-s P_t$, $P_t = \sum_{j \ge 0} \varphi^j z_{t-j}$
+  ($s$ the sign). With $y = (\rho^\star_q)^2$, $c = 1 + \varphi - s\varphi$
+  and $k = 2\varphi(\varphi - s(1+\varphi))/(1-\varphi^2)$, its IC with the
+  rest of $z$ serially uncorrelated is
+  $y c / \sqrt{(1-\varphi^2)(1 + k y)}$: $y$ itself at $\varphi = 0$, the IC
+  of $-s\,r_t$.
+- **Reversal's cross-terms.** The news and value gaps make the rest of $z$
+  serially correlated. A gap's part of $z$ is
+  $n_t = \kappa g_{t-1} + b\eta_t$, $b = 1 - (1-\kappa)u$, with
+  autocovariance $\gamma(h) = C\lambda^h$ for $h \ge 1$, $\lambda = 1-\kappa$
+  and $C = \kappa(\kappa \operatorname{Var} g + b u s_\eta)$. Summed over the
+  gaps and the cells,
+  $X = \sum C\lambda/(1-\varphi\lambda)$ enters as
+
+  $$\rho_q^{\text{col}} = \frac{y c - s(1-\varphi^2) X}{\sqrt{(1-\varphi^2)(1 + k y + 2\varphi X)}}.$$
+
+  The term $b u s_\eta$, the part $u$ of today's news shock left to price
+  from tomorrow on, is linear in $u$ while the IC² is quadratic, so it
+  makes about 90% of $C$: momentum from news cancels reversal at lags of a
+  few days. No proxy built from past returns alone separates them, so this
+  is a fact of the market, not a bug. With news half-lives of 10 to 40
+  days, reversal lost more than half of its own IC in 47% of news and
+  reversal markets; at 40 to 120, in 16%.
+- **Combined-IC solving.** Reversal's drawn column IC is this combined
+  value: squaring it gives a quadratic in $y$,
+  $c^2 y^2 - (2 c s B + D^2 e k) y + B^2 - D^2 e (1 + 2\varphi X) = 0$, with
+  $D$ the target, $B = (1-\varphi^2)X$ and $e = 1-\varphi^2$. The strength
+  is its smallest root $y \ge 0$ with $y c > s B$ (the numerator's sign),
+  which leaves the most room for noise; no such root raises. So reversal's
+  truth is what $-\mathrm{EMA}(r)$ reaches in that market. Its isolated
+  value, with the gaps off, is kept as `own_ic` for reference.
+- **Factor momentum's proxy** is the trailing $W = 60$-day mean $m_t$ of
+  the factor returns. With $V = \operatorname{Var}\mu$,
+  $\operatorname{Cov}(m_t, \mu_t) = (V/W)\sum_{j<W}\psi^{j+1}$ and
+  $\operatorname{Var} m_t = \big(W \operatorname{Var}\epsilon + V(W + 2\sum_{k=1}^{W-1}(W-k)\psi^k)\big)/W^2$,
+  an exact finite sum; the column IC is the state IC times that
+  correlation times the square root of the visible loadings' share of
+  $\operatorname{tr}(\Sigma_\mu \Sigma_b)$, and inverts as a quadratic in the
+  drifts' share. The mean per-period IC is still below the square root of
+  the expected squared IC (Jensen), but measured against the closed form
+  over the 30 eval tasks the slope is 1.00 (standard error 0.10; Decision
+  37).
+
 ### Several mechanisms and proxies
 
 Mechanisms have independent shocks, so the oracle's squared IC is the sum,
@@ -320,6 +463,17 @@ $(\rho^\star)^2 = \sum_k (\rho^\star_k)^2$. A column $p = g + \nu$ with
 reliability $R_p = \operatorname{Var} g/(\operatorname{Var} g + \sigma_\nu^2)$
 reaches $\sqrt{R_p}\,\rho^\star_k$; several proxies of one gap combine by
 the usual formula for averaged noisy measurements.
+
+As built, the closed-form oracle IC is
+`oracle_ic` $= \sqrt{(1 - s_F)\, r_\sigma^2 \sum_{\text{idio}} \rho_k^2 + \rho_{\text{fm}}^2}$
+over the active mechanisms' column ICs, $s_F = 0.3$ the factor share and
+$r_\sigma = \mathbb E\sigma/\sqrt{\mathbb E\sigma^2}$ over the market's
+assets. It treats the proxies as independent, which they are not quite
+(reversal's proxy shares the gaps with the news and value columns), and
+does not model the oracle's weighting, smoothing or ranking: it is a
+linear ceiling. With steady strengths the oracle realises 0.82 of it
+(median over the eval tasks), since its weights and smoothing give up
+some mean IC for a steadier one; with the lives, 0.73 (Decision 37).
 
 ### Setting parameters: invert the formula
 
@@ -340,6 +494,17 @@ $(a + \kappa u)^2 s_\eta + \sum_k (\rho^\star_k)^2 + \dots \le 1$, with the
 noise taking what is left. A draw that leaves no room for noise raises an
 error naming the parameter, as the realistic market's `_noise_room` does;
 ranges are set so it never happens in normal draws (a test covers it).
+
+As built (rulings, amendments 5 and 6): the noise share is per asset, so
+each asset's $z$ keeps variance 1, and the check is on the largest
+(asset, period) share used at the strength cap. Every market of eval tasks
+0 to 29 and train tasks 0 to 399 at the public secret `calibration` (430
+markets, every task shape) leaves a noise share of at least 0.05 (0.106 at
+the least) and needs $|u| \le 1$ for news and value (0.78 at most);
+`tests/test_economic.py` checks the 30 eval markets and 100 train ones.
+The ranges were narrowed to get there (slower news, value at most 150
+days, value never wrong-signed, wrong-sign news faster); nothing is
+clipped.
 
 ## Briefs
 
@@ -396,6 +561,18 @@ ranges are set so it never happens in normal draws (a test covers it).
      partly right, so the market still pays for research.
    - Directions, horizons, conditions, which columns exist and how noisy
      they are: drawn from their ranges.
+   - As built for the market without briefs (item 1 of "Order of work"):
+     2 to 4 mechanisms are on, each with a column IC drawn per mechanism
+     (news, value and factor momentum 0.010 to 0.016, reversal 0.010 to
+     0.018). G7 is a median over the eval split, not a per-task target:
+     no task's ICs are scaled to a Sharpe. A per-mix IC-to-Sharpe table was
+     tried and dropped (owner, 14 December 2026): Sharpe per unit IC varies
+     with the number of assets, the cost and the mix (from 13 to 175), and
+     scaling every task into the band needed oracle ICs of 0.03 to 0.06,
+     which left no room for noise in 41 to 88 of 130 markets. "Wrong" is
+     the opposite sign with chance 0.1 for news, reversal and factor
+     momentum; value's only wrong form is "off" (Mechanism 2), and wrong-sign
+     news draws its half-life from 10 to 30 days.
 3. **Pick a brief** for that mechanism, level and form from the split's
    texts, and fill its slots with this market's column names.
 4. **Simulate** the visible and hidden data.
@@ -420,6 +597,13 @@ only) and adjustment quirks; acceptable for ranges. Ranges for analyst
 revisions and short interest, which have no good free source, come from the
 literature.
 
+As built: `scripts/realism_targets.py` (S&P 500 constituents, 2005 to 2024;
+`results/economic/realism.md` holds the method and biases) and the generic
+statistics of `quantenv/realism.py`. The download needs the owner's
+`SEC_USER_AGENT` and has not been run, so the ranges are pending; the
+calibration log tables the simulated facts beside literature-typical
+values (`results/economic/calibration.md`, run 12).
+
 ### What is checked
 
 On every simulated market in the calibration run, against those ranges:
@@ -431,8 +615,8 @@ On every simulated market in the calibration run, against those ranges:
 | volatility clustering | $\operatorname{ACF}_{\lvert r\rvert}(h) > 0$, slowly decaying, $h = 1..20$ |
 | factor share | cross-sectional $R^2$ of returns on market and industry factors |
 | IC sizes | each mechanism's rank IC, and the oracle's, about 0.01 to 0.03 |
-| half-lives | reversal days, news drift weeks, value months to years |
-| volume | log-normal level, persistent, correlated with $\lvert r\rvert$ |
+| half-lives | reversal days (2 to 5), news drift months (40 to 120 days, like post-earnings drift and revision momentum), value months (60 to 150 days: shorter than real value, see Mechanism 2), factor momentum 60 to 250 days |
+| volume | log-normal level, persistent (ACF(1) of log volume), correlated with $\lvert r\rvert$ |
 | valuations | positive, skewed, industry offsets |
 | surprises | present only on report dates |
 
@@ -467,6 +651,20 @@ verdict honest about that.
   and parameters, as of the end of the visible period (written by the
   simulator as code, like `Transform.code` today). Its column IC is the
   target above.
+
+  As built (`economic.oracle_code`): one proxy per active mechanism, each
+  ranked across assets, combined with weights $w = \Sigma_{IC}^{-1}\mu_{IC}$
+  from the proxies' per-period ICs on a twin market (`economic.twin`: the
+  same market, fresh draws), which maximises the ratio of the combined
+  IC's mean to its standard deviation, then smoothed per asset by an EMA
+  whose weight (1, 0.5, 0.3 or 0.2) gives the best net Sharpe on the twin.
+  Nothing is fitted on the agent's data. Weights proportional to the mean
+  IC alone gave factor momentum, whose per-period IC varies about three
+  times as much as the others', far too much weight: on the same markets,
+  IC-IR weights took the median net Sharpe of those with factor momentum
+  from 0.84 to 1.22, and smoothing to 1.46. The oracle is a linear ceiling,
+  not the best possible alpha: past returns also carry the news gap (price
+  momentum), which beats the news columns in about 9% of news markets.
 - **Idea oracle:** only the brief's mechanism, true terms. Measures what the
   idea is worth in this market.
 - **Literal follower:** the brief's first-mentioned column, raw, IC-weighted
@@ -476,11 +674,14 @@ verdict honest about that.
 
 Calibration targets (eval split): oracle median 1.5 to 2.5 (G7), a net
 Sharpe target. Step 2 sets ICs; net Sharpe also depends on turnover, which
-differs by mechanism (reversal turns over in days, value in years). So the
-oracle's IC target per task comes from an IC-to-net-Sharpe table fitted
-per mechanism mix by the calibration script (my call); literal
-follower at most a third of the oracle's median; on right ideas, idea oracle
-at least half the oracle's Sharpe.
+differs by mechanism (reversal turns over in days, value in years). As
+built, G7 is a median over the eval split, not a per-task target: the
+per-mix IC-to-net-Sharpe table this paragraph first planned was dropped
+(owner, 14 December 2026; Per task, step 2), and the column-IC ranges are
+set so the median lands in the band. Per-task Sharpe spreads with the
+number of assets, the cost and the mix. Literal follower at most a third
+of the oracle's median; on right ideas, idea oracle at least half the
+oracle's Sharpe (both with the briefs, item 3 of "Order of work").
 
 ## Metrics
 
@@ -516,6 +717,7 @@ texts only.
 ## Left to the builder
 
 - Crowding's exact form (mechanism 6), under the closed-form requirement.
+  Built: news closing rate doubled, flow variance times 1.5 (Mechanism 6).
 - The catalogue's exact columns beyond those named, their lags, smoothing
   and noise ranges.
 - Numerical ranges (half-lives, shares, reliabilities), set from the
@@ -541,7 +743,7 @@ texts only.
 - Every target a column IC (what the visible columns can reach), not a
   hidden-state IC.
 - Truth checked pooled over the calibration run, not per task.
-- The oracle's IC target per task from an IC-to-net-Sharpe table per
-  mechanism mix.
+- ~~The oracle's IC target per task from an IC-to-net-Sharpe table per
+  mechanism mix.~~ Dropped: G7 is a median (Baselines).
 - A brief's truth covers mechanism and direction; attention and crowding
   only as conditions; partly right includes a wrong condition.

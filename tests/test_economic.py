@@ -315,6 +315,26 @@ def test_value_is_never_wrong_signed():
     assert all(wrong[k] > 20 for k in economic.WRONG_SIGN), wrong
 
 
+def test_an_inactive_mechanism_has_no_direction():
+    # Only an active mechanism can work the wrong way round. An off
+    # reversal's column IC is what its proxy, -EMA(z), reaches from the
+    # gaps alone, so its sign must be +1 for that IC to describe the proxy
+    # the oracle and an agent build.
+    config = dataclasses.replace(CONFIG, wrong_sign_prob=0.5)
+    off = 0
+    for seed in range(100):
+        truth = economic.ground_truth(seed, config)
+        for m in truth.mechanisms.values():
+            if not m.on:
+                off += 1
+                assert m.sign == 1.0, (seed, m.name)
+        news = truth.mechanisms["news"]
+        lo, hi = config.news_half_life
+        if not news.on:
+            assert lo <= news.half_life <= hi
+    assert off > 50
+
+
 def test_news_events_come_with_revisions():
     events = {"earnings_surprise", "guidance_change"}
     with_events = 0

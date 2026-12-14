@@ -152,7 +152,13 @@ it, and only when the column is marked suspect.
   | best transform per column, IC-weighted | 1.41 | 0.26 |
 
   `realistic` is the default; earlier runs reproduce with
-  `market = "classic"`, pinned by a fingerprint test.
+  `market = "classic"`, pinned by a fingerprint test. A third market,
+  `market = "economic"`, builds returns from price formation (news drift,
+  value, short-term reversal, factor momentum, attention and crowding)
+  observed through named columns such as `analyst_revisions` and
+  `book_to_price` ([design](docs/superpowers/specs/2026-12-14-economic-market-design.md),
+  [calibration](results/economic/calibration.md)); it is the base for tasks
+  that start from a research brief, which are not built yet.
 - **More tools made the untrained model worse, as expected.** A `docs`
   lookup tool lowered the reward by 0.26 (95% interval −0.43 to −0.09):
   edits made after the last backtest broke more often
@@ -270,9 +276,10 @@ uv run pytest -q -m e2e     # run_models.py dry runs: after changing it or the m
 # Scripted baselines on 5 eval tasks; no model or container needed.
 uv run python scripts/run_baselines.py --secret my-secret --tasks 5
 uv run python scripts/run_baselines.py --secret my-secret --tasks 5 --market classic
+uv run python scripts/run_baselines.py --secret my-secret --tasks 5 --market economic
 
 # Build the task image and validate both tasksets in Docker.
-docker build -t quant-research:0.1.8 .
+docker build -t quant-research:0.1.9 .
 export QUANT_RESEARCH_SECRET=my-secret
 uv run vf-validate quant-research --runtime.type docker -n 2
 uv run vf-validate quant-research-notools --runtime.type docker -n 2
@@ -301,9 +308,9 @@ pass one with `--env.taskset.task.image`.
 with `PRIME_API_KEY` set:
 
 ```bash
-prime images push quant-research:0.1.8 --context .
+prime images push quant-research:0.1.9 --context .
 uv run python scripts/run_models.py --secret my-secret stub --tasks 1 --rollouts 1 \
-    --runtime prime --image prime/zuricz/quant-research:0.1.8
+    --runtime prime --image prime/zuricz/quant-research:0.1.9
 ```
 
 ### Evaluating a training run
