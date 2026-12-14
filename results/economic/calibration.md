@@ -2,9 +2,10 @@
 
 Design: `docs/superpowers/specs/2026-12-14-economic-market-design.md`; rulings:
 `.superpowers/sdd/2026-12-14-economic-market/market-rulings.md` (amendment 5).
-Script: `scripts/calibrate_economic.py` (`ic-sharpe`, `realism`, `truth`). All runs
-use the public secret `calibration`: the IC-to-Sharpe sweep on train tasks, the
-realism, truth and baseline runs on the 30 eval tasks.
+Script: `scripts/calibrate_economic.py` (`sharpe`, `realism`, `truth`). All runs
+use the public secret `calibration`. Runs 3, 5 and 6 below used the `ic-sharpe`
+subcommand (an IC-to-Sharpe sweep on train tasks), since replaced by `sharpe`,
+the oracle's hidden net Sharpe on the 30 eval tasks, summarised by its median.
 
 ## Run log
 

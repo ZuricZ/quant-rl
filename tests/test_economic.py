@@ -151,6 +151,27 @@ def test_reversal_is_solved_from_its_column_ic_with_the_news_on():
     assert seen >= 5
 
 
+def test_oracle_ic_is_built_from_the_active_column_ics():
+    for seed in range(20):
+        truth = economic.ground_truth(seed, CONFIG)
+        reach = {
+            k: m.column_ic if m.on else 0.0 for k, m in truth.mechanisms.items()
+        }
+        vol = truth.idio_vol
+        shrink = (sum(vol) / len(vol)) ** 2 / (sum(v * v for v in vol) / len(vol))
+        idio = sum(reach[k] ** 2 for k in ("news", "value", "reversal"))
+        want = (
+            (1 - CONFIG.factor_share) * shrink * idio
+            + reach["factor_momentum"] ** 2
+        ) ** 0.5
+        assert truth.oracle_ic == pytest.approx(want, rel=1e-12)
+        # Reversal counts with the gaps' part it reaches, not its own IC.
+        reversal = truth.mechanisms["reversal"]
+        if reversal.on and abs(reversal.own_ic - reversal.column_ic) > 1e-4:
+            own = dict(reach, reversal=reversal.own_ic)
+            assert truth.oracle_ic != economic.oracle_ic(own, CONFIG, vol)
+
+
 def test_reversal_inversion_round_trips_with_gaps():
     for sign in (1.0, -1.0):
         for phi in (0.0, 0.5, 0.8):

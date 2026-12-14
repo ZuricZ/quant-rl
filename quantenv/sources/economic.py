@@ -410,7 +410,7 @@ class MechanismTruth:
             when a gap is on.
         own_ic: `column_ic` from the mechanism alone: `column_ic` but for
             reversal, where it leaves out the gaps' autocorrelation
-            (`reversal_column_ic` without them).
+            (`reversal_column_ic` without them). For reference only.
         columns: Its catalogue columns in this market, in catalogue order.
         reliabilities: The reliability of each of `columns`: the squared
             correlation of a fresh observation with the predictable term.
@@ -471,10 +471,12 @@ class Truth:
         columns: This market's columns, the fixed ones first, then the
             drawn ones in catalogue order.
         offsets: Per level and clutter column of `columns`, its draws.
-        oracle_ic: IC of the best predictor built from the columns, against
-            the total return (`oracle_ic`): from each mechanism's `own_ic`,
-            so reversal's proxy does not count the gaps twice, and with the
-            idiosyncratic ICs shrunk by the volatility spread.
+        oracle_ic: The closed-form IC, against the total return, of the
+            active mechanisms' proxies combined as if independent
+            (`oracle_ic`): from each one's `column_ic`, reversal's with the
+            gaps' part, the idiosyncratic ICs shrunk by the volatility
+            spread. An approximation of the oracle's reach, which overlaps
+            where reversal's proxy shares the gaps with their columns.
         seed: The seed it was drawn from.
         config: The parameters it was drawn with. With `seed`, what the
             oracle's twin market (`twin`) is built from.
@@ -911,11 +913,16 @@ def _reversal_state_ic2(
     With D = column_ic, B = (1 - phi^2) X and e = 1 - phi^2, squaring
     D = (y c - s B) / sqrt(e (1 + k y + 2 phi X)) gives the quadratic
 
-        c^2 y^2 - (2 c s B + D^2 e k) y + B^2 - D^2 e (1 + 2 phi X) = 0,
+        c^2 y^2 - (2 c s B + D^2 e k) y + B^2 - D^2 e (1 + 2 phi X) = 0.
 
-    of which only a root with y c > s B gives the numerator D's sign, D > 0:
-    y is the larger root. Without gaps it is the positive root of
-    A y^2 - D^2 k y - D^2 = 0, A = c^2 / e.
+    Only a root with y c > s B gives the numerator D's sign, D > 0, so y
+    is the smallest root >= 0 with it: the smallest strength, which leaves
+    the most room for noise. Usually exactly one root qualifies, the
+    larger: the quadratic is convex and negative at y = s B / c, where the
+    numerator is 0, if the denominator is positive there. Both can qualify
+    only when the denominator has vanished by then (k < 0, large X).
+    Without gaps the root is the positive one of A y^2 - D^2 k y - D^2 = 0,
+    A = c^2 / e.
 
     Args:
         column_ic: The proxy's IC, positive.
@@ -937,13 +944,18 @@ def _reversal_state_ic2(
     linear = 2 * c * sign * b + d2 * e * k
     constant = b**2 - d2 * e * (1 + 2 * phi * gaps)
     discriminant = linear**2 - 4 * c**2 * constant
-    y = (linear + math.sqrt(max(discriminant, 0.0))) / (2 * c**2)
-    if discriminant < 0 or y < 0 or y * c <= sign * b:
+    roots = (
+        [(linear + r * math.sqrt(discriminant)) / (2 * c**2) for r in (-1.0, 1.0)]
+        if discriminant >= 0
+        else []
+    )
+    valid = [y for y in roots if y >= 0 and y * c > sign * b]
+    if not valid:
         raise ValueError(
             f"reversal: no strength gives its proxy an IC of {column_ic:.4f}"
             f" with the gaps' part {gaps:.4g}"
         )
-    return y
+    return min(valid)
 
 
 def factor_proxy_corr(psi: float, drift_var: float, eps_var: float) -> float:
@@ -1102,11 +1114,16 @@ def _draw_names(rng: np.random.Generator, config: Config) -> tuple[str, ...]:
 
 
 def oracle_ic(
-    own_ics: dict[str, float], config: Config, idio_vol: Sequence[float]
+    column_ics: dict[str, float], config: Config, idio_vol: Sequence[float]
 ) -> float:
-    """The oracle's IC against the total return from each mechanism's own
-    column IC (market rulings, "Units"): the idiosyncratic mechanisms'
-    squares weighted by the idiosyncratic share, plus factor momentum's.
+    """The closed-form IC, against the total return, of the oracle's
+    proxies combined as if they were independent (market rulings,
+    "Units"): the idiosyncratic mechanisms' squared column ICs weighted by
+    the idiosyncratic share, plus factor momentum's.
+
+    Each IC is what the mechanism's proxy reaches (`MechanismTruth`
+    `column_ic`), reversal's with the news and value gaps' part; an
+    inactive mechanism has no proxy in the oracle and counts 0.
 
     The idiosyncratic proxies predict z, but the return holds sigma_i z,
     sigma_i the asset's volatility (`Truth.idio_vol`), independent of the
@@ -1115,8 +1132,16 @@ def oracle_ic(
     sqrt(E sigma^2), over this market's assets (about exp(-spread^2 / 2),
     0.92 at the default spread).
 
+    It is an approximation, not the oracle's exact reach. The sum of
+    squares is the IC of the best linear combination only if the proxies
+    are uncorrelated with each other: reversal's proxy shares the news and
+    value gaps with their columns, so their reach overlaps and the sum
+    overstates it there. And the oracle weights its proxies for the
+    per-period IC's ratio of mean to standard deviation, smooths them, and
+    ranks them, none of which the closed form models.
+
     Args:
-        own_ics: Per mechanism, its `MechanismTruth.own_ic`.
+        column_ics: Per mechanism, its `column_ic` if it is active, else 0.
         config: Generator parameters.
         idio_vol: Per asset, its volatility multiplier.
 
@@ -1126,9 +1151,9 @@ def oracle_ic(
     """
     n = len(idio_vol)
     r2 = (sum(idio_vol) / n) ** 2 / (sum(v * v for v in idio_vol) / n)
-    idio = sum(own_ics[k] ** 2 for k in MECHANISMS[:3])
+    idio = sum(column_ics[k] ** 2 for k in MECHANISMS[:3])
     return math.sqrt(
-        (1 - config.factor_share) * r2 * idio + own_ics[MECHANISMS[3]] ** 2
+        (1 - config.factor_share) * r2 * idio + column_ics[MECHANISMS[3]] ** 2
     )
 
 
@@ -1264,7 +1289,9 @@ def ground_truth(seed: int, config: Config) -> Truth:
         columns=columns,
         offsets=offsets,
         oracle_ic=oracle_ic(
-            {k: m.own_ic for k, m in mechanisms.items()}, config, idio_vol
+            {k: m.column_ic if m.on else 0.0 for k, m in mechanisms.items()},
+            config,
+            idio_vol,
         ),
         seed=seed,
         config=config,
@@ -2968,10 +2995,14 @@ def _twin_fit(
     if coefficients.len() != len(columns) or not coefficients.is_finite().all():
         raise ValueError(f"the oracle's weights have no solution: {coefficients}")
     weights = dict(zip(columns, coefficients.to_list()))
-    # The prediction of `_prediction_code` for each alpha.
-    total = pl.sum_horizontal(pl.lit(0.0), *(w * pl.col(c) for c, w in weights.items()))
+    # Each alpha's prediction from the oracle's own code: its class without
+    # the proxy steps, whose columns `engineered` holds, runs the prediction
+    # step alone.
     smoothed = engineered.with_columns(
-        total.ewm_mean(alpha=alpha, adjust=False).over(asset).alias(f"_p{alpha}")
+        compile_alpha(_oracle_class([], weights, alpha, asset))()
+        .features(engineered)
+        .get_column(ORACLE_PREDICTION)
+        .alias(f"_p{alpha}")
         for alpha in ORACLE_SMOOTHING
     ).filter(warm)
     sharpe = {
