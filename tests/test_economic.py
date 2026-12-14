@@ -1,5 +1,5 @@
 """Tests for the economic market: its universe, catalogue, ground truth,
-hidden states and returns."""
+hidden states, returns and columns."""
 
 import collections
 import dataclasses
@@ -58,7 +58,9 @@ def test_drawn_strengths_reproduce_the_drawn_state_ic():
 def _column_ic(truth: economic.Truth, m: economic.MechanismTruth) -> float:
     """The column IC that mechanism `m`'s implied state IC gives."""
     if m.name in ("news", "value"):
-        return ic.proxy_ic(m.state_ic, m.reliabilities)
+        return m.state_ic * economic.column_attenuation(
+            m.columns, m.reliabilities, m.staleness
+        )
     if m.name == "reversal":
         return economic.reversal_column_ic(m.state_ic, 1 - m.rate, m.sign)
     loadings = economic.loading_variances(truth.industry, CONFIG.n_industries)
@@ -169,10 +171,15 @@ def test_visible_panel_is_a_prefix_of_the_hidden_one():
     n = visible.panel.frame.height
     assert visible.hidden_start is None
     assert full.hidden_start == full.panel.timestamps[config.n_visible]
-    assert_frame_equal(visible.panel.frame, full.panel.frame.head(n))
-    assert_frame_equal(visible.innovation, full.innovation.head(n))
-    assert_frame_equal(visible.states, full.states.head(n))
-    assert_frame_equal(visible.factors, full.factors.head(visible.factors.height))
+    assert visible.panel.schema.features == tuple(visible.truth.columns)
+    assert_frame_equal(visible.panel.frame, full.panel.frame.head(n), check_exact=True)
+    assert_frame_equal(visible.innovation, full.innovation.head(n), check_exact=True)
+    assert_frame_equal(visible.states, full.states.head(n), check_exact=True)
+    assert_frame_equal(
+        visible.factors,
+        full.factors.head(visible.factors.height),
+        check_exact=True,
+    )
 
 
 def test_states_start_stationary():
@@ -213,7 +220,7 @@ def test_state_ics_match_the_closed_forms():
     config = dataclasses.replace(
         ALL_ON, n_assets=2_000, n_visible=3_000, factor_half_life=(60, 60)
     )
-    syn = economic.generate(1, config)
+    syn = economic.generate(2, config)
     truth = syn.truth
     news, value, reversal, factor = (truth.mechanisms[k] for k in economic.MECHANISMS)
     predictable = {
@@ -294,9 +301,11 @@ def test_one_asset_industry_does_not_break_generation():
     for frame in (syn.panel.frame, syn.innovation, syn.states, syn.factors):
         floats = frame.select(pl.selectors.float().fill_null(0.0))
         assert not floats.select(pl.any_horizontal(pl.all().is_nan().any())).item()
-    # `ret` is null on the first period only: it has no previous one.
+    # `ret` is null on the first period only: it has no previous one. Event
+    # columns are null off report dates.
     later = pl.col("timestamp") > pl.col("timestamp").min()
-    assert syn.panel.frame.filter(later).null_count().sum_horizontal().item() == 0
+    dense = syn.panel.frame.filter(later).select(pl.exclude(_forms(syn.truth, "event")))
+    assert dense.null_count().sum_horizontal().item() == 0
     for frame in (syn.innovation, syn.states, syn.factors):
         assert frame.null_count().sum_horizontal().item() == 0
 
@@ -307,3 +316,253 @@ def test_targets_are_finite():
         frame = economic.generate(seed, config, hidden=True).panel.frame
         assert frame.get_column("fwd_return").is_finite().all()
         assert frame.get_column("fwd_return").std() > 0
+
+
+def test_a_ragged_grid_is_rejected():
+    config = dataclasses.replace(ALL_ON, n_assets=5, n_visible=10)
+    truth = economic.ground_truth(0, config)
+    streams = economic._streams(0)
+    rows, periods = economic._draws(
+        streams[1], config, 0, config.n_visible, economic._noisy(tuple(truth.columns))
+    )
+    with pytest.raises(ValueError, match="every asset in every period"):
+        economic._build(
+            rows.head(rows.height - 1),
+            periods,
+            economic._starts(streams[1], config),
+            economic._report_phases(streams[4], config),
+            config,
+            truth,
+        )
+
+
+# Every catalogue column, so each form is built.
+EVERY_COLUMN = tuple(n for n in economic.CATALOGUE if n not in economic.FIXED)
+COLUMNS = dataclasses.replace(ALL_ON, names=EVERY_COLUMN)
+
+
+def _forms(truth: economic.Truth, form: str) -> list[str]:
+    """The market's columns built in `form`."""
+    return [name for name, spec in truth.columns.items() if spec.form == form]
+
+
+@pytest.fixture(scope="module")
+def columns() -> economic.Economic:
+    """A market with every column, visible and hidden periods."""
+    config = dataclasses.replace(COLUMNS, n_assets=100, n_visible=630, n_hidden=126)
+    return economic.generate(5, config, hidden=True)
+
+
+def test_every_column_is_in_the_panel_as_float32(columns):
+    frame = columns.panel.frame
+    assert columns.panel.schema.features == ("industry", "market_cap", *EVERY_COLUMN)
+    for name in EVERY_COLUMN:
+        assert frame.schema[name] == pl.Float32, name
+        assert frame.get_column(name).drop_nulls().is_finite().all(), name
+
+
+def test_valuations_are_positive(columns):
+    for name in _forms(columns.truth, "level"):
+        values = columns.panel.frame.get_column(name)
+        assert values.null_count() == 0 and values.min() > 0, name
+        # Skewed to the right, as an exponential map makes it.
+        assert values.mean() > values.median(), name
+
+
+def test_short_interest_is_within_bounds(columns):
+    values = columns.panel.frame.get_column("short_interest")
+    assert values.null_count() == 0
+    assert 0 < values.min() and values.max() < 0.3
+    # Crowded assets are shorted more.
+    crowded = _per_asset([float(c) for c in columns.truth.crowded])
+    means = (
+        columns.panel.frame.group_by(crowded.alias("crowded"))
+        .agg(pl.col("short_interest").mean())
+        .sort("crowded")
+        .get_column("short_interest")
+    )
+    assert means[1] > means[0]
+
+
+def test_volume_is_positive(columns):
+    frame = columns.panel.frame
+    assert frame.get_column("volume").min() > 0
+    assert frame.get_column("turnover").min() > 0
+    turnover = frame.select(pl.col("volume") / pl.col("market_cap")).to_series()
+    assert_frame_equal(
+        frame.select("turnover"),
+        pl.DataFrame({"turnover": turnover.cast(pl.Float32)}),
+        rel_tol=1e-6,
+    )
+    # More attention, more volume.
+    level = _per_asset([float(a) for a in columns.truth.attention])
+    means = (
+        frame.group_by(level.alias("level"))
+        .agg(pl.col("volume").log().mean())
+        .sort("level")
+        .get_column("volume")
+    )
+    assert means.is_sorted() and means.n_unique() == means.len()
+
+
+def test_news_count_is_a_non_negative_integer(columns):
+    counts = columns.panel.frame.get_column("news_count")
+    assert counts.min() >= 0
+    assert (counts == counts.round()).all()
+    assert counts.mean() > 0
+
+
+def test_surprises_appear_only_on_report_dates(columns):
+    every = COLUMNS.report_every
+    frame = columns.panel.frame.with_columns(
+        (pl.col("timestamp").rank("dense") - 1).alias("period")
+    )
+    n_periods = frame.get_column("period").max() + 1
+    for name in _forms(columns.truth, "event"):
+        per_asset = (
+            frame.filter(pl.col(name).is_not_null())
+            .group_by("asset")
+            .agg(
+                pl.col("period").min().alias("first"),
+                pl.col("period").diff().drop_nulls().unique().alias("gaps"),
+                pl.len().alias("n"),
+            )
+        )
+        assert per_asset.height == len(columns.truth.attention)
+        # One report every 63 periods, the first within the first 63
+        # periods, null before it: 12 reports in 756 periods.
+        assert (per_asset.get_column("first") < every).all()
+        assert set(per_asset.get_column("n")) == {n_periods // every}
+        assert all(gaps.to_list() == [every] for gaps in per_asset.get_column("gaps"))
+    # The news events share the report dates.
+    first, second = _forms(columns.truth, "event")
+    assert frame.get_column(first).is_null().equals(frame.get_column(second).is_null())
+
+
+def test_report_dates_do_not_depend_on_the_returns_draws():
+    # The schedule has its own stream: a market of the same seed whose
+    # returns differ reports on the same dates.
+    config = dataclasses.replace(COLUMNS, n_assets=20, n_visible=200)
+    a = economic.generate(1, config).panel.frame
+    other = dataclasses.replace(config, news_half_life=(30, 30))
+    b = economic.generate(1, other).panel.frame
+    assert not a.get_column("fwd_return").equals(b.get_column("fwd_return"))
+    for name in ("earnings_surprise", "guidance_change"):
+        assert a.get_column(name).is_null().equals(b.get_column(name).is_null())
+
+
+def _zscore(x: pl.Expr) -> pl.Expr:
+    """Cross-sectional z-score per period."""
+    return (x - x.mean().over("timestamp")) / x.std().over("timestamp")
+
+
+def _weight(r: float) -> float:
+    """The optimal weight of a z-scored proxy of reliability r."""
+    return r**0.5 / (1 - r)
+
+
+def _with_proxy(
+    frame: pl.DataFrame, truth: economic.Truth, m: economic.MechanismTruth
+) -> pl.DataFrame:
+    """`frame` with `_proxy`, the optimally weighted average of mechanism
+    `m`'s columns, each z-scored per period: levels as logs less their
+    per-period fit on the industry and log market cap, events forward-filled
+    and combined first, then weighted with their staleness-discounted
+    reliability (`column_attenuation`).
+
+    Built in steps: polars evaluates a window inside another window over
+    the outer window's groups, not the whole column.
+    """
+    form = {c: truth.columns[c].form for c in m.columns}
+    rel = dict(zip(m.columns, m.reliabilities))
+    events = [c for c in m.columns if form[c] == "event"]
+    levels = [c for c in m.columns if form[c] == "level"]
+    size = pl.col("_log_cap")
+    frame = (
+        frame.with_columns(
+            *(pl.col(c).forward_fill().over("asset") for c in events),
+            *(pl.col(c).log() for c in levels),
+            pl.col("market_cap").log().alias("_log_cap"),
+        )
+        .with_columns(
+            pl.col(c) - pl.col(c).mean().over("timestamp", "industry")
+            for c in (*levels, "_log_cap")
+        )
+        .with_columns(
+            pl.col(c) - size * (pl.cov(c, size) / size.var()).over("timestamp")
+            for c in levels
+        )
+        .with_columns(_zscore(pl.col(c)) for c in m.columns)
+    )
+    parts = [_weight(rel[c]) * pl.col(c) for c in m.columns if c not in events]
+    if events:
+        frame = frame.with_columns(
+            pl.sum_horizontal(_weight(rel[c]) * pl.col(c) for c in events).alias(
+                "_events"
+            )
+        ).with_columns(_zscore(pl.col("_events")))
+        s = sum(rel[c] / (1 - rel[c]) for c in events)
+        parts.append(_weight(s / (1 + s) * m.staleness**2) * pl.col("_events"))
+    return frame.with_columns(pl.sum_horizontal(parts).alias("_proxy"))
+
+
+def _mean_ics(frame: pl.DataFrame, predictor: str, target: str) -> pl.DataFrame:
+    """Mean per-period Pearson and rank IC of `predictor` against `target`,
+    with their standard errors (`se_pearson`, `se_rank`)."""
+    ics = (
+        frame.lazy()
+        .group_by("timestamp")
+        .agg(
+            pl.corr(predictor, target).alias("pearson"),
+            pl.corr(predictor, target, method="spearman").alias("rank"),
+        )
+        .collect()
+    )
+    n = ics.height**0.5
+    return ics.select(
+        pl.col("pearson", "rank").mean(),
+        (pl.col("pearson").std() / n).alias("se_pearson"),
+        (pl.col("rank").std() / n).alias("se_rank"),
+    )
+
+
+# The rank IC of a Gaussian predictor against z, over the Pearson IC's
+# Gaussian map, for small ICs: 2 sqrt(pi) E[f(z)], f the density of z. It
+# is 1 for normal z and 1.2113 for z all unit-variance Student t4 noise, the
+# most noise any z has; z's noise share puts it near 1.05.
+T4_RANK_LIFT = 1.2113
+
+
+@pytest.mark.slow
+def test_proxy_rank_ic_matches_its_column_ic():
+    config = dataclasses.replace(COLUMNS, n_assets=2_000, n_visible=3_000)
+    syn = economic.generate(1, config)
+    truth = syn.truth
+    frame = syn.panel.frame.with_columns(syn.states.get_column("_z"))
+    # From the first period every asset has reported in.
+    after = pl.col("timestamp") >= syn.panel.timestamps[config.report_every]
+    for name in ("news", "value"):
+        m = truth.mechanisms[name]
+        assert m.on and m.columns == economic._observing(name)
+        ics = _mean_ics(_with_proxy(frame, truth, m).filter(after), "_proxy", "_z")
+        pearson, rank, se_pearson, se_rank = ics.row(0)
+        # The closed form is of the Pearson IC: exact.
+        want = m.sign * m.column_ic
+        assert abs(pearson - want) < 3 * se_pearson, (name, pearson, want)
+        # The rank IC: the Gaussian map, lifted by z's Student t noise.
+        low = m.sign * ic.pearson_to_spearman(m.column_ic)
+        lo, hi = sorted((low, T4_RANK_LIFT * low))
+        assert lo - 3 * se_rank < rank < hi + 3 * se_rank, (name, rank, low)
+
+
+def test_clutter_has_no_ic():
+    # Against the idiosyncratic return z: a clutter column's industry offsets
+    # ride the industry factors' persistent drifts, as `industry` itself
+    # does, which makes per-period ICs against the total return
+    # autocorrelated.
+    config = dataclasses.replace(COLUMNS, n_assets=500, n_visible=1_000)
+    syn = economic.generate(2, config)
+    frame = syn.panel.frame.with_columns(syn.states.get_column("_z"))
+    for name in _forms(syn.truth, "clutter"):
+        _, rank, _, se_rank = _mean_ics(frame, name, "_z").row(0)
+        assert abs(rank) < 3 * se_rank, (name, rank, se_rank)
