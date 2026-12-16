@@ -333,11 +333,14 @@ def download_prices(tickers: Sequence[str], cache: Path) -> pl.DataFrame:
             history = yfinance.Ticker(ticker).history(
                 start=START.isoformat(), end=END.isoformat(), auto_adjust=True
             )
+            # A ticker listed after END comes back empty, without a date index;
+            # cache it as an empty frame so it is skipped and not refetched.
+            empty = history.empty
             pl.DataFrame(
                 {
-                    "date": history.index.date.tolist(),
-                    "close": history["Close"].tolist(),
-                    "volume": history["Volume"].tolist(),
+                    "date": [] if empty else history.index.date.tolist(),
+                    "close": [] if empty else history["Close"].tolist(),
+                    "volume": [] if empty else history["Volume"].tolist(),
                 },
                 schema={"date": pl.Date, "close": pl.Float64, "volume": pl.Float64},
             ).write_parquet(path)
