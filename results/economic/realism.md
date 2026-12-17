@@ -77,18 +77,20 @@ The defaults were retuned to these ranges (`calibration.md`, runs 15 to 18;
 owner's option 2): heavier return tails and more volatility of volatility for
 the kurtosis, and a less persistent, less noisy log volume with smaller |r| and
 market-volatility loadings. On the 30 eval tasks every fact's median is inside
-its range but two, the known gaps:
+its range but `factor_share`'s. Two facts are known gaps:
 
-- `factor_share` (median 0.373, at most 0.368): the common share of variance is
-  a little high.
-- `acf_ret_1` (median 0.000, at most 0.001): real daily returns have a small
+- `factor_share` (median 0.373, at most 0.368; 20 of 30 tasks outside): the
+  common share of variance is a little high.
+- `acf_ret_1` (median 0.0004, at most 0.001: inside, at the edge; 13 of 30
+  tasks outside): real daily returns have a small
   negative first-order autocorrelation, from bid-ask bounce and liquidity,
   which the market does not model.
 
 The kurtosis spreads from seed to seed about as widely as its range (15.5 to
 139.5 over the eval tasks; 10 of 30 outside): a pooled fourth moment is set by
 a few days. `test_realism_ranges_hold_on_a_default_market` checks one default
-market (seed 0) and asserts that exactly the two known gaps are outside.
+market (seed 0): no fact but the two known gaps may be outside, and
+`factor_share` must be.
 
 ## Biases
 

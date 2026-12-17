@@ -432,9 +432,9 @@ known gaps. Sweeps over 5 to 8 seeds each, the chosen values:
 Seed to seed, the kurtosis spreads about as widely as its range (22 to 123
 over 8 seeds at `tail_df` 3.5): a pooled fourth moment over 5,000 periods
 is dominated by a few days. On 6 of 8 seeds only the two known gaps are
-out; seed 0, the test's, is one of them. The test now asserts that the
-facts outside are exactly `factor_share` and `acf_ret_1`, so a new miss
-fails it and so does a known gap that closes.
+out; seed 0, the test's, is one of them. The test asserts that no other
+fact is outside and that `factor_share` is; `acf_ret_1` sits at its range's
+upper edge (run 18) and may fall either side.
 
 ### 16. Oracle Sharpe, retuned defaults
 
@@ -472,8 +472,9 @@ reversal IC measure a little less than their closed form, tasks with a
 negative one (reversal off, the gaps' cross-terms alone) a little more,
 as if the proxy were attenuated by about 6%.
 
-Two variants, each one a single change from this run's defaults, isolate
-the cause:
+Two variants isolate the cause: the first is one change from this run's
+defaults (`tail_df`), the second one change from the defaults before the
+retune (`idio_vol_spread`):
 
 | variant | reversal slope | slope z |
 | --- | --- | --- |
@@ -503,7 +504,7 @@ real-data ranges:
 | fact | min | median | max | range | tasks outside |
 | --- | --- | --- | --- | --- | --- |
 | `excess_kurtosis` | 15.5 | 32.1 | 139.5 | 22.9 to 86.5 | 10 |
-| `acf_ret_1` | -0.011 | 0.000 | 0.010 | -0.068 to 0.001 | 13 (known gap) |
+| `acf_ret_1` | -0.011 | 0.0004 | 0.010 | -0.068 to 0.001 | 13 (known gap) |
 | `acf_abs_ret_1` | 0.134 | 0.174 | 0.223 | 0.091 to 0.316 | 0 |
 | `acf_abs_ret_5` | 0.117 | 0.158 | 0.204 | 0.021 to 0.295 | 0 |
 | `acf_abs_ret_20` | 0.067 | 0.111 | 0.151 | 0.015 to 0.225 | 0 |
@@ -512,7 +513,8 @@ real-data ranges:
 | `acf_log_volume_1` | 0.685 | 0.699 | 0.718 | 0.601 to 0.716 | 1 |
 | `corr_log_volume_abs_ret` | 0.386 | 0.432 | 0.466 | 0.383 to 0.464 | 2 |
 
-Every median is inside its range but the two known gaps'. The kurtosis
+Every median is inside its range but `factor_share`'s; `acf_ret_1`'s is at
+its range's upper edge, with 13 tasks above it. The kurtosis
 misses on 10 tasks, 9 of them below the range and one above (task 26,
 139.5): the seed-to-seed spread of run 15. The eval panels have 100 to 250
 assets over 5,000 periods, the ranges 200 assets over 2,000 days, so
@@ -525,7 +527,8 @@ Known gaps, recorded and not tuned (owner, option 2):
   variance is a little high. The factors' share is set at 0.3; the
   measured share adds idiosyncratic variance that industry means over 10 to
   25 assets do not average out.
-- `acf_ret_1`, median 0.000 against at most 0.001: real daily returns have
+- `acf_ret_1`, median 0.0004 against at most 0.001, inside but at the edge,
+  13 of 30 tasks outside: real daily returns have
   a small negative first-order autocorrelation (whole-panel -0.040), from
   bid-ask bounce and liquidity, which the market does not model; its
   reversal acts over days, on z, and only where reversal is on.
