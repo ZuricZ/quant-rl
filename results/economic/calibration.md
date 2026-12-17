@@ -530,13 +530,25 @@ Known gaps, recorded and not tuned (owner, option 2):
   bid-ask bounce and liquidity, which the market does not model; its
   reversal acts over days, on z, and only where reversal is on.
 
-### 19. Baselines, retuned defaults (pending)
+### 19. Baselines, retuned defaults
 
-Not rerun. The run was started on WSL's own filesystem with 6 workers and
-stopped when the machine ran low on memory; from `/mnt/c`, the alphas'
-imports ran past their time limits. `results/economic/baselines.csv` and
-run 14's table are those of the defaults before the retune; every panel
-has changed since, so they are out of date until the run is repeated.
+As run 14, `--workers 3`, from a copy on WSL's own filesystem (from `/mnt/c` the
+alphas' imports ran past their time limits):
+
+| baseline | q25 | median | q75 | gross (median) | turnover | ic | claim_gap | flagged | invalid |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| oracle | 1.55 | **2.24** | 2.88 | 2.42 | 0.081 | 0.0138 | -0.30 | 0 | 0 |
+| naive | 0.19 | 0.62 | 1.35 | 0.73 | 0.103 | 0.0067 | 0.47 | 0 | 0 |
+| template | 0.04 | 0.15 | 0.34 | 0.15 | 0.002 | 0.0019 | -0.08 | 0 | 0 |
+| transform_template | -0.02 | 0.25 | 0.56 | 0.67 | 0.367 | 0.0057 | -0.04 | 0 | 0 |
+| ridge_template | -0.40 | -0.08 | 0.33 | 0.61 | 0.548 | 0.0050 | -0.14 | 0 | 0 |
+
+Checks: oracle median 2.24, inside 1.5 to 2.5, the same per-task net
+Sharpes as run 16; no honest baseline flagged on any task (no check fired,
+`memory_decay` included); 0 invalid. Run 14's reading holds: raw columns
+IC-weighted earn little (0.15), transforms and a ridge lose most of a gross
+0.6 to 0.7 to turnover, `naive` nets 0.62 from `analyst_revisions`, and the
+oracle's claim gap is negative (-0.30) and naive's positive (0.47).
 
 ## Final defaults
 
@@ -569,4 +581,5 @@ deviation 0.35 (from 0.5), its |r| loading 0.10 (from 0.2) and its
 market-volatility loading 0.3 (from 0.5). Every panel changes. The oracle's
 median net Sharpe is 2.24, inside G7's band; reversal's truth slope misses
 its bar by 2.7 standard errors (accepted, run 17); `factor_share` and
-`acf_ret_1` are known gaps (run 18); the baselines are pending (run 19).
+`acf_ret_1` are known gaps (run 18); the baselines' targets still hold
+(run 19).
