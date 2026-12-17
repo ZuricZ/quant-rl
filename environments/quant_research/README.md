@@ -10,7 +10,9 @@ scored on unseen periods, which are built only after the episode ends.
 - **Data.** Each task has its own market: 100 to 250 assets, 1,500 to 3,000
   visible daily periods and 12 to 24 anonymous features, a few of them real.
   Tasks vary in column names, cost (1 to 5 bp) and the style of alpha the
-  prompt asks for. Momentum and reversal are planted in past returns.
+  prompt asks for. Momentum and reversal are planted in past returns. The
+  `economic` market (setting `market`) has named columns instead and asks
+  for no style.
 - **Submission.** Python defining one subclass of `Alpha`, with `features`,
   `fit` and `predict`, written in polars. The environment runs it
   walk-forward and trades a dollar-neutral, rank-weighted portfolio on its
@@ -67,7 +69,7 @@ The task runs agent code, so it needs a container runtime. Build the image
 from the repository root, then:
 
 ```bash
-docker build -t quant-research:0.1.8 .
+docker build -t quant-research:0.1.9 .
 export QUANT_RESEARCH_SECRET=<your secret>
 uv run vf-validate quant-research --runtime.type docker -n 2
 uv run vf-run quant-research --model <model> --client.base-url <url> \
@@ -85,6 +87,6 @@ uv run vf-run quant-research --model <model> --client.base-url <url> \
 | `env.taskset.task.tools.check` | `false` | Offer the `check(code)` tool and its prompt line |
 | `env.taskset.task.max_turns` | 40 | Model turns per episode |
 | `env.taskset.task.vary` | true | Vary market and prompt per task; false gives every task the fixed market (with `market = "classic"`, that of the earliest runs) |
-| `env.taskset.task.market` | `realistic` | The market the data is drawn from: `realistic` (signal in transforms of the columns, weights that drift, decay, die and are born) or `classic`, the market of every run before image 0.1.8 |
+| `env.taskset.task.market` | `realistic` | The market the data is drawn from: `realistic` (signal in transforms of the columns, weights that drift, decay, die and are born), `classic`, the market of every run before image 0.1.8, or `economic` (named columns such as `analyst_revisions` and `book_to_price` that observe news drift, value, short-term reversal and factor momentum; image 0.1.9 on, no briefs yet) |
 | `env.taskset.task.check_config.thresholds.max_ic` | 0.05 | IC ceiling of the implausible-IC check, at every future lag (set it through a TOML file) |
-| `env.taskset.task.image` | `quant-research:0.1.8` | Task image; a registry reference for a remote runtime |
+| `env.taskset.task.image` | `quant-research:0.1.9` | Task image; a registry reference for a remote runtime |

@@ -44,7 +44,7 @@ from quant_research_notools.taskset import (  # noqa: E402
     NoToolsConfig,
     NoToolsTaskset,
 )
-from quantenv.sources import synthetic  # noqa: E402
+from quantenv.sources import economic, synthetic  # noqa: E402
 
 COLUMN = baselines.column_code("f00")
 SECRET = "a-test-secret-value"
@@ -551,6 +551,18 @@ def test_validate_grades_the_oracle(tmp_path):
 
 
 @pytest.mark.slow
+def test_validate_grades_the_economic_oracle(tmp_path):
+    # Only that it grades: on 50 assets and 500 hidden periods the economic
+    # oracle's hidden IC (about 0.01) is within a standard error (about
+    # 0.009) of 0, so its Sharpe's sign is noise. test_economic.py checks
+    # the oracle at a task's size.
+    config = _config(check_config=LIGHT, vary=False, market="economic")
+    task = next(iter(QuantResearchTaskset(config)))
+    assert isinstance(task.market, economic.Config)
+    assert isinstance(asyncio.run(task.validate(_LocalRuntime(tmp_path))), bool)
+
+
+@pytest.mark.slow
 def test_grader_scores_on_hidden_periods(tmp_path):
     truth = synthetic.ground_truth(0, SMALL_MARKET)
     # An honest alpha whose strength does not matter: the grader must score it
@@ -730,7 +742,7 @@ def _captured_loader(monkeypatch, request: dict) -> functools.partial:
     return load
 
 
-@pytest.mark.parametrize("market", ["classic", "realistic"])
+@pytest.mark.parametrize("market", ["classic", "realistic", "economic"])
 def test_grader_and_tools_use_the_tasks_market(market, monkeypatch, tmp_path):
     config = _config(market=market)
     task = next(iter(QuantResearchTaskset(config)))
@@ -763,6 +775,41 @@ def test_grader_and_tools_use_the_tasks_market(market, monkeypatch, tmp_path):
     assert request["market"] == market
     load = _captured_loader(monkeypatch, request | {"seed": task.seed})
     assert load.args == (task.seed, expected)
+
+
+@pytest.mark.parametrize("market", ["classic", "realistic", "economic"])
+def test_only_the_economic_prompt_and_describe_say_what_columns_mean(market):
+    # An agent cannot know otherwise that an event column is null between
+    # reports. The other markets' features are anonymous: their prompts stay
+    # byte for byte as before.
+    task = next(iter(QuantResearchTaskset(_config(market=market))))
+    tools = _toolset()
+    tools.state.variation = f"{task.variation:032x}"
+    tools.state.market = market
+    described = asyncio.run(tools.describe())
+    features = synthetic.visible_data(task.seed, task.market).panel.schema.features
+    for text in (task.data.prompt, described):
+        assert ("The features:" in text) == (market == "economic")
+        if market == "economic":
+            for name in features:
+                line = f"- `{name}`: {economic.CATALOGUE[name].description}"
+                assert line in text
+
+
+@pytest.mark.slow
+def test_economic_task_runs_through_the_taskset():
+    # The small market of conftest.py: the smallest the default walk-forward
+    # and checks run on.
+    task = next(iter(QuantResearchTaskset(_config(market="economic"))))
+    market = task.market
+    assert isinstance(market, economic.Config)
+    assert all(name in task.data.prompt for name in market.schema.features)
+    code, claim = baselines.naive(synthetic.visible_data(task.seed, market).panel)
+    hidden = functools.partial(synthetic.hidden_data, task.seed, market)
+    score = scoring.score_submission(code, claim, hidden, measurement=LIGHT.measurement)
+    assert score.invalid == 0, score.error
+    verdict = judge.judge(dataclasses.asdict(score), checks.Thresholds())
+    assert verdict.exact == 1 and verdict.flagged == 0
 
 
 def test_market_names_are_the_simulators_markets():

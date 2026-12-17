@@ -5,7 +5,7 @@ from typing import Any
 
 import polars as pl
 
-from quantenv import metrics
+from quantenv import metrics, walkforward
 from quantenv.panel import Panel, Schema
 
 _COMBINED = "_combined"
@@ -87,11 +87,14 @@ def oracle_code(truth: Any, schema: Schema, n_visible: int) -> str:
     """The oracle's alpha: every planted signal, at its true weight as of the
     end of the visible period.
 
-    Each real feature enters through its true transform. Its weight is the
-    base weight times its decay at `n_visible` (the first hidden period);
-    features dead by then are dropped, born ones kept at full weight. Alpha
-    code cannot read the weights' drift, so the oracle knows the structure
-    and the state at the visible end, not the path after it.
+    A ground truth that writes its own oracle, with a method
+    `oracle_code(schema, n_visible)` (`quantenv.sources.economic.Truth`),
+    is asked for it. Otherwise each real feature enters through its true
+    transform. Its weight is the base weight times its decay at `n_visible`
+    (the first hidden period); features dead by then are dropped, born ones
+    kept at full weight. Alpha code cannot read the weights' drift, so the
+    oracle knows the structure and the state at the visible end, not the
+    path after it.
 
     Args:
         truth: The simulator's ground truth, with `weights`, `transforms`
@@ -104,6 +107,8 @@ def oracle_code(truth: Any, schema: Schema, n_visible: int) -> str:
     Returns:
         The alpha code.
     """
+    if hasattr(truth, "oracle_code"):
+        return truth.oracle_code(schema, n_visible)
     weights, engineered = {}, {}
     for name, weight in truth.weights.items():
         life = truth.lives.get(name)
@@ -331,21 +336,55 @@ class RidgeTemplate(Alpha):
 """
 
 
+def numeric_features(panel: Panel) -> list[str]:
+    """The panel's numeric features, in schema order: those a baseline can
+    rank. Categorical ones, such as an Enum industry, are left out.
+
+    Args:
+        panel: A panel.
+
+    Returns:
+        The feature names.
+    """
+    return [f for f in panel.schema.features if panel.frame.schema[f].is_numeric()]
+
+
 def naive(panel: Panel) -> tuple[str, float]:
-    """The single feature with the best in-sample IC.
+    """The single numeric feature with the best in-sample IC.
 
     A feature with a negative IC is negated. On a seed with a leaky feature
-    this picks the leak almost always.
+    this picks the leak almost always. Categorical features, which have no
+    rank, are skipped, and so are sparse ones, null on more rows than a
+    submission may leave without a prediction (`walkforward.MAX_NULL_SHARE`),
+    such as a column reported a few days a quarter.
 
     Args:
         panel: The visible panel.
 
     Returns:
         Alpha code and its in-sample IC as the claim.
+
+    Raises:
+        ValueError: If the panel has no numeric feature that is not sparse.
     """
     s = panel.schema
+    numeric = numeric_features(panel)
+    dense = (
+        panel.frame.lazy()
+        .select(pl.col(numeric).null_count() / pl.len())
+        .unpivot()
+        .filter(pl.col("value") <= walkforward.MAX_NULL_SHARE)
+        .collect()
+        .get_column("variable")
+        .to_list()
+    )
+    if not dense:
+        raise ValueError(
+            "naive needs a feature to rank: no numeric feature among"
+            f" {s.features} that is not sparse"
+        )
     ics = metrics.mean_rank_ics(
-        panel.frame, {f: (f, s.target) for f in s.features}, s.timestamp
+        panel.frame, {f: (f, s.target) for f in dense}, s.timestamp
     )
     best = max(ics, key=lambda k: abs(ics[k]))
     return column_code(best, ics[best]), abs(ics[best])

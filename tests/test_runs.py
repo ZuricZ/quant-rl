@@ -1,5 +1,6 @@
 """The model-run scaffold: registry, vf-run command, stub model, results."""
 
+import dataclasses
 import http.client
 import importlib.util
 import json
@@ -14,8 +15,9 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from quantenv import checks, metrics, report, scoring
-from quantenv.sources import synthetic
+from quantenv import checks, metrics, report, scoring, walkforward
+from quantenv.alpha import compile_alpha
+from quantenv.sources import economic, synthetic
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -264,6 +266,33 @@ def test_baseline_rows_record_their_market(monkeypatch):
     )
     (row,) = run_baselines.score_task(0, "s", "eval", vary=False, market="classic")
     assert row["market"] == "classic" and markets == [synthetic.CLASSIC]
+
+
+def test_baselines_run_on_an_economic_market():
+    # Every column, so the categorical `industry` and the sparse event
+    # columns reach every baseline; a walk-forward short enough for the panel.
+    market = dataclasses.replace(
+        economic.Config(),
+        active=(4, 4),
+        names=tuple(n for n in economic.CATALOGUE if n not in economic.FIXED),
+        n_assets=40,
+        n_visible=300,
+        n_hidden=100,
+    )
+    codes = run_baselines.codes(0, market)
+    assert set(codes) == {
+        "naive",
+        "template",
+        "transform_template",
+        "ridge_template",
+        "oracle",
+    }
+    panel = synthetic.visible_data(0, market).panel
+    wf = walkforward.WalkForward(refit_every=50, window=100)
+    for name, code in codes.items():
+        run = walkforward.run(walkforward.Local(compile_alpha(code)), panel, wf)
+        predictions = run.predictions.get_column(walkforward.PREDICTION)
+        assert predictions.null_count() == 0, name
 
 
 def test_main_refuses_to_resume_under_other_settings(monkeypatch, tmp_path):

@@ -22,7 +22,7 @@ from quantenv import analysis, metrics, scoring, walkforward
 from quantenv import docs as libdocs
 from quantenv.alpha import AlphaError
 from quantenv.panel import EvalData, Panel
-from quantenv.sources import synthetic
+from quantenv.sources import economic, synthetic
 from quantenv.walkforward import WalkForward
 
 # Backtests per episode; not the turn limit (`taskset.MAX_TURNS`).
@@ -49,8 +49,8 @@ OPTIONAL_TOOLS = ("docs", "check")
 
 
 # The markets a task can name (`synthetic.MARKETS`): "classic" reruns the
-# runs before the realistic signal.
-type MarketName = Literal["classic", "realistic"]
+# runs before the realistic signal; "economic" is built from price formation.
+type MarketName = Literal["classic", "realistic", "economic"]
 
 
 class ResearchData(vf.TaskData):
@@ -163,6 +163,35 @@ def describe_panel(panel: Panel) -> str:
     )
 
 
+def describe_columns(
+    panel: Panel, config: synthetic.Config | economic.Config
+) -> str:
+    """What the economic market's named columns mean, one line each.
+
+    The other markets' features are anonymous, so they get nothing and
+    their prompts stay as they were. The economic market's columns have
+    meanings an agent needs, such as an event column being null between
+    reports (`economic.CATALOGUE`).
+
+    Args:
+        panel: The data.
+        config: The task's generator parameters.
+
+    Returns:
+        "" for a market other than the economic one; else a heading and a
+        list of the panel's catalogue columns with their descriptions, in
+        the panel's order, ending in a blank line.
+    """
+    if not isinstance(config, economic.Config):
+        return ""
+    lines = [
+        f"- `{c}`: {economic.CATALOGUE[c].description}"
+        for c in panel.observable.columns
+        if c in economic.CATALOGUE
+    ]
+    return "The features:\n\n" + "\n".join(lines) + "\n\n"
+
+
 def backtest_scope(data: EvalData, wf: WalkForward = WalkForward()) -> str:
     """What a backtest measures on the visible data, in one sentence.
 
@@ -243,22 +272,29 @@ class ResearchToolset(vf.Toolset[ResearchConfig, ResearchState]):
         # built once and off the event loop.
         self._summary: tuple[str, str] | None = None
 
+    def _market(self) -> synthetic.Config | economic.Config:
+        """The task's market, from the variation and market in the state."""
+        variation = int(self.state.variation, 16) if self.state.variation else None
+        return synthetic.task_config(variation, synthetic.MARKETS[self.state.market])
+
     def _visible(self) -> functools.partial:
         """The loader of the visible periods, from the seed in the state."""
         if not self.state.seed:
             raise ValueError("the task is not set up: no dataset seed")
-        variation = int(self.state.variation, 16) if self.state.variation else None
         return functools.partial(
-            synthetic.visible_data,
-            int(self.state.seed, 16),
-            synthetic.task_config(variation, synthetic.MARKETS[self.state.market]),
+            synthetic.visible_data, int(self.state.seed, 16), self._market()
         )
 
     async def _summarise(self) -> tuple[str, str]:
-        """The description of the visible data and the backtest scope."""
+        """The description of the visible data (with what its columns mean,
+        on the economic market) and the backtest scope."""
         if self._summary is None:
             data = await asyncio.to_thread(self._visible())
-            self._summary = (describe_panel(data.panel), backtest_scope(data))
+            columns = describe_columns(data.panel, self._market())
+            description = describe_panel(data.panel)
+            if columns:
+                description += "\n\n" + columns.rstrip()
+            self._summary = (description, backtest_scope(data))
         return self._summary
 
     def register(self, mcp: MCPServer) -> None:
@@ -283,6 +319,8 @@ class ResearchToolset(vf.Toolset[ResearchConfig, ResearchState]):
         Returns:
             Column names, timestamp range and number of assets.
         """
+        # On the economic market the description also says what each column
+        # means; this docstring, which the agent sees, stays as it was.
         description, _ = await self._summarise()
         return description
 

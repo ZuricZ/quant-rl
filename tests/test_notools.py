@@ -30,7 +30,7 @@ from quant_research_notools.taskset import (  # noqa: E402
 )
 from quantenv import baselines, checks, judge, reward, scoring  # noqa: E402
 from quantenv.checks import CheckConfig, Measurement  # noqa: E402
-from quantenv.sources import synthetic  # noqa: E402
+from quantenv.sources import economic, synthetic  # noqa: E402
 
 COLUMN = baselines.column_code("f00")
 
@@ -237,6 +237,19 @@ def test_validate_grades_the_oracle(tmp_path):
 
 
 @pytest.mark.slow
+def test_validate_grades_the_economic_oracle(tmp_path):
+    # Only that it grades: on the small market the economic oracle's hidden
+    # IC is within a standard error of 0 (test_taskset.py says more).
+    light = CheckConfig(measurement=Measurement(n_cuts=1, counterfactual_cuts=1))
+    config = NoToolsTaskConfig(
+        secret=SECRET, sandbox_user=None, vary=False, check_config=light
+    )
+    task = NoToolsTask(ResearchData(split="eval", index=0, market="economic"), config)
+    assert isinstance(task.market, economic.Config)
+    assert isinstance(asyncio.run(task.validate(_LocalRuntime(tmp_path))), bool)
+
+
+@pytest.mark.slow
 def test_a_task_rebuilt_by_prime_rls_env_worker_grades(graded, tmp_path):
     # As prime_rl/env/worker.py (4cec527) builds it: the dumped env config read
     # back, and the task's dumped data wrapped with `taskset.task`. Hosted run
@@ -268,9 +281,21 @@ def test_no_tools_tasks_default_to_the_realistic_market(task):
     assert task.data.market == "realistic"
 
 
-@pytest.mark.parametrize("market", ["classic", "realistic"])
+@pytest.mark.parametrize("market", ["classic", "realistic", "economic"])
 def test_no_tools_tasks_use_their_market(market):
     config = NoToolsConfig(secret=SECRET, task=NoToolsTaskConfig(market=market))
     task = next(iter(NoToolsTaskset(config)))
     assert task.data.market == market
     assert task.market == synthetic.task_config(task.variation, synthetic.MARKETS[market])
+
+
+@pytest.mark.parametrize("market", ["classic", "realistic", "economic"])
+def test_only_the_economic_prompt_says_what_columns_mean(market):
+    config = NoToolsConfig(secret=SECRET, task=NoToolsTaskConfig(market=market))
+    task = next(iter(NoToolsTaskset(config)))
+    prompt = task.data.prompt
+    assert ("The features:" in prompt) == (market == "economic")
+    if market == "economic":
+        features = synthetic.visible_data(task.seed, task.market).panel.schema.features
+        for name in features:
+            assert f"- `{name}`: {economic.CATALOGUE[name].description}" in prompt
