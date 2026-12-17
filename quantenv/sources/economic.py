@@ -277,9 +277,9 @@ class Config:
     cost: float = 2e-4
     style: str = "any"
     return_vol: float = 0.02
-    tail_df: float = 4.0
+    tail_df: float = 3.5
     vol_persistence: float = 0.98
-    vol_of_vol: float = 0.3
+    vol_of_vol: float = 0.45
     idio_vol_spread: float = 0.4
     n_industries: int = 10
     attention_levels: tuple[float, ...] = (0.5, 1.0, 2.0)
@@ -1502,12 +1502,15 @@ _LEVEL_SPREAD = 0.5
 # traded per period at attention multiplier 1; its persistent noise's AR(1)
 # coefficient and standard deviation; and the loadings of its log on the
 # standardised |r| of the period's return, on the market log-volatility and
-# on the standardised |xi| of the period's flow.
+# on the standardised |xi| of the period's flow. Persistence, noise and the
+# |r| and market-volatility loadings are set so a default market's log volume
+# falls inside the real-data ranges of results/economic/realism.json
+# (volume_log_sd, acf_log_volume_1, corr_log_volume_abs_ret).
 _VOLUME_LOG_BASE = math.log(1e6)
-_VOLUME_PERSISTENCE = 0.98
-_VOLUME_NOISE_SD = 0.5
-_VOLUME_ABS_RETURN = 0.2
-_VOLUME_MARKET_VOL = 0.5
+_VOLUME_PERSISTENCE = 0.95
+_VOLUME_NOISE_SD = 0.35
+_VOLUME_ABS_RETURN = 0.10
+_VOLUME_MARKET_VOL = 0.3
 _VOLUME_FLOW = 0.2
 
 # News count: the mean stories per period at attention multiplier 1, a

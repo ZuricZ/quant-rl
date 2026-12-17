@@ -265,9 +265,11 @@ stay below 1.
 $$r_{i,t+1} = \Delta m_{i,t+1} + \Delta m^V_{i,t+1} + \Delta q_{i,t+1} + b_i^\top F_{t+1} + e_{i,t+1},$$
 
 scaled by the existing per-asset volatility $\sigma_i$ and market volatility
-$v_t$ (spec, "How the market is built", layer 3). $e$ is Student $t_4$, as
-today's noise. The target's idiosyncratic shock for the innovation check
-(`EvalData.innovation`) is the sum of the idiosyncratic terms drawn at
+$v_t$ (spec, "How the market is built", layer 3), with market
+log-volatility's standard deviation 0.45 (0.3 in today's market). $e$ is
+Student $t$ with 3.5 degrees of freedom (today's noise has 4). Both were set
+against the real-data ranges (Realism, below). The target's idiosyncratic
+shock for the innovation check (`EvalData.innovation`) is the sum of the idiosyncratic terms drawn at
 $t+1$: $(a + \kappa u)\eta$, the value analogue, $\xi$ and $e$, divided by
 its own per-asset standard deviation (my call). Attention makes that
 variance differ across assets; scaled, the shocks are identically
@@ -331,11 +333,12 @@ As built (rulings, amendments 3 and 6):
   visible (industries and size; the market beta is not), $m_k$ the
   trailing 60-day mean of factor $k$'s return.
 - **Volume** is
-  $\log V_{i,t} = \text{base} + \log A_i + 0.5\,x_{i,t} + 0.2\,\lvert r_{i,t}\rvert_{\text{std}} + 0.5 \log v_t + 0.2\,\lvert\xi_{i,t}\rvert_{\text{std}}$,
-  $x$ a unit AR(1) with persistence 0.98, $r$ the period's whole return
+  $\log V_{i,t} = \text{base} + \log A_i + 0.35\,x_{i,t} + 0.1\,\lvert r_{i,t}\rvert_{\text{std}} + 0.3 \log v_t + 0.2\,\lvert\xi_{i,t}\rvert_{\text{std}}$,
+  $x$ a unit AR(1) with persistence 0.95 (loadings set against the real-data
+  ranges), $r$ the period's whole return
   (the one in `ret`) and $v_t$ the market volatility, so volume persists
   and follows $\lvert r\rvert$ and volatility. `news_count`'s rate loads
-  0.5 on $\log v_t$ too.
+  0.5 on $\log v_t$.
 - **Lives.** 55% of mechanisms are steady, 25% decay, 10% die and 10% are
   born, at a period drawn from 50% to 90% of the visible one; no drift. A
   decay levels off: $m(t) = 1 - L\,(1 - e^{-3t/n_{\text{visible}}})$, $L$
@@ -610,10 +613,11 @@ literature.
 
 As built: `scripts/realism_targets.py` (S&P 500 constituents, 2005 to 2024;
 `results/economic/realism.md` holds the method and biases) and the generic
-statistics of `quantenv/realism.py`. The download needs the owner's
-`SEC_USER_AGENT` and has not been run, so the ranges are pending; the
-calibration log tables the simulated facts beside literature-typical
-values (`results/economic/calibration.md`, run 13).
+statistics of `quantenv/realism.py`. The owner ran the download on 16
+December 2026 (`results/economic/realism.json`). The defaults were retuned
+to its ranges, and two facts are known gaps: the factor share is a little
+high and daily returns lack real data's small negative autocorrelation
+(`results/economic/calibration.md`, runs 15 to 18).
 
 ### What is checked
 

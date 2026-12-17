@@ -403,6 +403,141 @@ Reading it:
   hidden period about as strong as the end of the visible one. Naive's is
   positive (0.49), as for an in-sample choice.
 
+### 15. Real-data ranges and the realism retune (owner's option 2)
+
+The owner ran `scripts/realism_targets.py` on 16 December 2026
+(`results/economic/realism.json`, method and biases in `realism.md`): 498
+S&P 500 assets, 2005 to 2024, 200 bootstrap replicates. Run 13's market,
+judged against those ranges on a default market (`economic.Config()`, seed
+0, the market of `test_realism_ranges_hold_on_a_default_market`), had 6 of
+9 facts outside: excess kurtosis 9.6 (range 22.9 to 86.5), `acf_ret_1`
++0.005 (-0.068 to 0.001), `factor_share` 0.386 (0.307 to 0.368),
+`volume_log_sd` 0.648 (0.421 to 0.578), `acf_log_volume_1` 0.720 (0.601 to
+0.716) and `corr_log_volume_abs_ret` 0.513 (0.383 to 0.464).
+
+The owner chose option 2: retune the large misses (kurtosis and volume) in
+the defaults and record the near misses (`factor_share`, `acf_ret_1`) as
+known gaps. Sweeps over 5 to 8 seeds each, the chosen values:
+
+- `tail_df` 4 to **3.5** and `vol_of_vol` 0.3 to **0.45**. `tail_df` 3 gave
+  a kurtosis near 73 but `acf_abs_ret_1` 0.083, below its range: the
+  t noise dilutes the clustering. A wider `idio_vol_spread` (0.7) also
+  raised the kurtosis, but broke the reversal truth (run 17), so it stays
+  0.4.
+- Volume: persistence 0.98 to **0.95**, noise 0.5 to **0.35**, the |r|
+  loading 0.2 to **0.10**, the market-volatility loading 0.5 to **0.3**;
+  the flow loading stays 0.2. So log V = base + log A + 0.35 AR(0.95) +
+  0.10 |r|std + 0.3 log v + 0.2 |xi|std.
+
+Seed to seed, the kurtosis spreads about as widely as its range (22 to 123
+over 8 seeds at `tail_df` 3.5): a pooled fourth moment over 5,000 periods
+is dominated by a few days. On 6 of 8 seeds only the two known gaps are
+out; seed 0, the test's, is one of them. The test now asserts that the
+facts outside are exactly `factor_share` and `acf_ret_1`, so a new miss
+fails it and so does a known gap that closes.
+
+### 16. Oracle Sharpe, retuned defaults
+
+`sharpe --tasks 30 --secret calibration --workers 8` (about 160 s), as run
+11:
+
+| | q25 | median | q75 |
+| --- | --- | --- | --- |
+| net Sharpe | 1.55 | **2.24** | 2.88 |
+| `oracle_ic` | 0.0167 | 0.0189 | 0.0209 |
+| realised rank IC | 0.0123 | 0.0138 | 0.0155 |
+
+The median is inside G7's 1.5 to 2.5. Min 0.79 (task 23, reversal +
+factor momentum), max 3.50 (task 29, all four). `oracle_ic` is unchanged
+from run 11 (the column ICs are draws, not measured); the market's heavier
+tails and stronger volatility clustering cost the net Sharpe 0.14 at the
+median.
+
+### 17. Truth run, retuned defaults
+
+`truth --tasks 30 --secret calibration --workers 8`, as run 12:
+
+| mechanism | n | on | slope | se | intercept | se | slope z | intercept z |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| news | 30 | 22 | 0.980 | 0.032 | 0.0003 | 0.0004 | -0.62 | 0.89 |
+| value | 30 | 23 | 0.958 | 0.038 | 0.0002 | 0.0005 | -1.09 | 0.48 |
+| reversal | 30 | 19 | 0.942 | 0.021 | 0.0004 | 0.0002 | **-2.68** | 1.78 |
+| factor_momentum | 30 | 24 | 0.993 | 0.105 | -0.0003 | 0.0012 | -0.07 | -0.28 |
+| oracle | 30 | 30 | 0.654 | 0.179 | 0.0031 | 0.0034 | -1.94 | 0.92 |
+
+News, value and factor momentum pass. **Reversal misses the bar**: slope
+2.7 standard errors below 1. Its mean measured IC equals its mean closed
+form (0.0072 both), so the miss is a tilt, not a bias: tasks with a large
+reversal IC measure a little less than their closed form, tasks with a
+negative one (reversal off, the gaps' cross-terms alone) a little more,
+as if the proxy were attenuated by about 6%.
+
+Two variants, each one a single change from this run's defaults, isolate
+the cause:
+
+| variant | reversal slope | slope z |
+| --- | --- | --- |
+| `tail_df` 4, `vol_of_vol` 0.45, `idio_vol_spread` 0.4 | 0.960 +- 0.030 | -1.34 |
+| `tail_df` 4, `vol_of_vol` 0.3, `idio_vol_spread` 0.7 | 0.885 | -3.8 |
+
+So `vol_of_vol` does not move it, and both heavier tails and a wider
+spread of per-asset volatility do. The reversal proxy divides each
+asset's residual return by its trailing volatility; the closed form is
+for z, whose volatility is known. The likely cause: the heavier the tails,
+the noisier that estimate, and the more the proxy falls short of the closed form, by an
+amount the closed form does not model. Accepted by the owner, 17 December
+2026, as fat-tail attenuation of the proxy, not a bug in the market: the
+truth reversal carries is still its closed form, which an alpha built on
+z would reach. A robust volatility estimate in the proxy would likely
+close it; not tried.
+
+The oracle realises 0.82 of `oracle_ic` (mean Pearson IC 0.0154 against
+0.0188), as in run 12.
+
+### 18. Realism, retuned defaults
+
+`realism --tasks 30 --secret calibration --workers 8 --ranges
+results/economic/realism.json`, each eval task's hidden panel against the
+real-data ranges:
+
+| fact | min | median | max | range | tasks outside |
+| --- | --- | --- | --- | --- | --- |
+| `excess_kurtosis` | 15.5 | 32.1 | 139.5 | 22.9 to 86.5 | 10 |
+| `acf_ret_1` | -0.011 | 0.000 | 0.010 | -0.068 to 0.001 | 13 (known gap) |
+| `acf_abs_ret_1` | 0.134 | 0.174 | 0.223 | 0.091 to 0.316 | 0 |
+| `acf_abs_ret_5` | 0.117 | 0.158 | 0.204 | 0.021 to 0.295 | 0 |
+| `acf_abs_ret_20` | 0.067 | 0.111 | 0.151 | 0.015 to 0.225 | 0 |
+| `factor_share` | 0.354 | 0.373 | 0.439 | 0.307 to 0.368 | 20 (known gap) |
+| `volume_log_sd` | 0.450 | 0.466 | 0.477 | 0.421 to 0.578 | 0 |
+| `acf_log_volume_1` | 0.685 | 0.699 | 0.718 | 0.601 to 0.716 | 1 |
+| `corr_log_volume_abs_ret` | 0.386 | 0.432 | 0.466 | 0.383 to 0.464 | 2 |
+
+Every median is inside its range but the two known gaps'. The kurtosis
+misses on 10 tasks, 9 of them below the range and one above (task 26,
+139.5): the seed-to-seed spread of run 15. The eval panels have 100 to 250
+assets over 5,000 periods, the ranges 200 assets over 2,000 days, so
+neither `factor_share` (which falls with the number of assets) nor the
+kurtosis is compared like for like on a single task.
+
+Known gaps, recorded and not tuned (owner, option 2):
+
+- `factor_share`, median 0.373 against at most 0.368: the common share of
+  variance is a little high. The factors' share is set at 0.3; the
+  measured share adds idiosyncratic variance that industry means over 10 to
+  25 assets do not average out.
+- `acf_ret_1`, median 0.000 against at most 0.001: real daily returns have
+  a small negative first-order autocorrelation (whole-panel -0.040), from
+  bid-ask bounce and liquidity, which the market does not model; its
+  reversal acts over days, on z, and only where reversal is on.
+
+### 19. Baselines, retuned defaults (pending)
+
+Not rerun. The run was started on WSL's own filesystem with 6 workers and
+stopped when the machine ran low on memory; from `/mnt/c`, the alphas'
+imports ran past their time limits. `results/economic/baselines.csv` and
+run 14's table are those of the defaults before the retune; every panel
+has changed since, so they are out of date until the run is repeated.
+
 ## Final defaults
 
 `economic.Config` as committed in 06c39bc (rulings, amendment 6), with
@@ -426,3 +561,12 @@ eval truth and hidden panel hashes as before and the runs above stand
 unchanged. The 31 of train tasks 0 to 399 with an active factor momentum
 that drew sign -1 now have sign +1, and their factor returns' drift sign
 flips.
+
+A third change, after the real-data ranges (runs 15 to 18, owner's option
+2): `tail_df` 3.5 (from 4) and `vol_of_vol` 0.45 (from 0.3), for the
+kurtosis; the volume noise's persistence 0.95 (from 0.98) and standard
+deviation 0.35 (from 0.5), its |r| loading 0.10 (from 0.2) and its
+market-volatility loading 0.3 (from 0.5). Every panel changes. The oracle's
+median net Sharpe is 2.24, inside G7's band; reversal's truth slope misses
+its bar by 2.7 standard errors (accepted, run 17); `factor_share` and
+`acf_ret_1` are known gaps (run 18); the baselines are pending (run 19).

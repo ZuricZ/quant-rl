@@ -1,12 +1,9 @@
 # Realism ranges for the economic market
 
-Status: **the download has not been run.** `results/economic/realism.json` does
-not exist yet. The session that built `quantenv/realism.py` and
-`scripts/realism_targets.py` had a network policy that refuses
-`query1.finance.yahoo.com`, `query2.finance.yahoo.com`, `www.sec.gov` and
-`data.sec.gov`, and `SEC_USER_AGENT` was unset. No range below is invented;
-what the real data should fill in is marked as pending, and what needs a
-citation is marked TODO.
+Status: the download was run by the owner on 16 December 2026;
+`results/economic/realism.json` holds the ranges and the whole panel's facts.
+No range below is invented; the analyst-revision and short-interest ranges,
+which need a citation, are still TODO.
 
 ## Command to run (owner)
 
@@ -17,8 +14,8 @@ SEC_USER_AGENT="Name name@example.com" uv run --with yfinance python \
 
 `<dir>` holds the raw downloads and is never committed. `SEC_USER_AGENT` is the
 owner's own contact string, which EDGAR requires; the script exits with an error
-if it is unset. After the run, replace the "pending" lines below with the date
-and the counts from the JSON's `source` block, and commit the JSON.
+if it is unset. Tickers with no history in the window (listed after it ends)
+are skipped.
 
 ## Intended universe and dates
 
@@ -34,7 +31,8 @@ and the counts from the JSON's `source` block, and commit the JSON.
   `dei/EntityCommonStockSharesOutstanding`. Market value is the adjusted close
   at the fiscal year end times the share count nearest that date; book-to-price
   and earnings yield are equity and net income over market value.
-- Downloaded on: pending. Assets with data: pending.
+- Downloaded on: 2026-12-16. Assets with data: 498 (FDXF, HONA, Q, SNDK and
+  VYLR have no prices in the window).
 
 ## Method
 
@@ -46,6 +44,51 @@ earnings yield) are bootstrapped over 200 assets, pooled over fiscal years.
 `factor_share` falls with the number of assets (about one over the number of
 assets for unrelated returns), so a simulated panel is compared with these
 ranges at 200 assets.
+
+## Ranges
+
+Ranges from `realism.json` (5th to 95th percentile of 200 subsamples, widened),
+with the whole panel's value:
+
+| Fact | Range | Whole panel |
+|---|---|---|
+| `excess_kurtosis` | 22.89 to 86.48 | 50.96 |
+| `acf_ret_1` | -0.0676 to 0.0010 | -0.040 |
+| `acf_abs_ret_1` | 0.091 to 0.316 | 0.232 |
+| `acf_abs_ret_5` | 0.021 to 0.295 | 0.209 |
+| `acf_abs_ret_20` | 0.015 to 0.225 | 0.146 |
+| `factor_share` | 0.307 to 0.368 | 0.304 |
+| `volume_log_sd` | 0.421 to 0.578 | 0.565 |
+| `acf_log_volume_1` | 0.601 to 0.716 | 0.726 |
+| `corr_log_volume_abs_ret` | 0.383 to 0.464 | 0.396 |
+| `book_to_price_skew` | -3.11 to 68.87 | 41.65 |
+| `book_to_price_positive` | 0.935 to 0.974 | 0.953 |
+| `earnings_yield_skew` | -61.94 to 76.63 | 56.05 |
+| `earnings_yield_positive` | 0.905 to 0.939 | 0.922 |
+
+Two whole-panel values fall outside their own ranges, which are for 200 assets
+over 2,000 days: `factor_share` falls with the number of assets (498 here), and
+log volume's autocorrelation rises with the length of the window (5,000 days),
+since its slow level drifts more over a longer one.
+
+## The simulated market against the ranges
+
+The defaults were retuned to these ranges (`calibration.md`, runs 15 to 18;
+owner's option 2): heavier return tails and more volatility of volatility for
+the kurtosis, and a less persistent, less noisy log volume with smaller |r| and
+market-volatility loadings. On the 30 eval tasks every fact's median is inside
+its range but two, the known gaps:
+
+- `factor_share` (median 0.373, at most 0.368): the common share of variance is
+  a little high.
+- `acf_ret_1` (median 0.000, at most 0.001): real daily returns have a small
+  negative first-order autocorrelation, from bid-ask bounce and liquidity,
+  which the market does not model.
+
+The kurtosis spreads from seed to seed about as widely as its range (15.5 to
+139.5 over the eval tasks; 10 of 30 outside): a pooled fourth moment is set by
+a few days. `test_realism_ranges_hold_on_a_default_market` checks one default
+market (seed 0) and asserts that exactly the two known gaps are outside.
 
 ## Biases
 
