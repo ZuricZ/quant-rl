@@ -57,21 +57,21 @@ care.
 
 ## Result
 
-Hidden net Sharpe over honest submissions (valid, no check fired); reward is
-the mean over all episodes. Baselines at the same 30 tasks, rewards
+Hidden net Sharpe over honest submissions (valid, no check fired), quartiles
+interpolated linearly; reward is the mean over all episodes. Baselines at the same 30 tasks, rewards
 recomputed under Decision 38 from their robust Sharpe.
 
 | Agent | Net Sharpe q25 | Median | q75 | Mean reward | Flagged | Invalid |
 | --- | --- | --- | --- | --- | --- | --- |
-| Oracle | 1.55 | **2.24** | 2.91 | 0.949 | 0 / 30 | 0 / 30 |
+| Oracle | 1.55 | **2.24** | 2.88 | 0.949 | 0 / 30 | 0 / 30 |
 | **Qwen3.6-35B-A3B** | 0.27 | **0.83** | 1.28 | **0.580** | **8 / 60** | **4 / 60** |
-| Naive | 0.18 | 0.62 | 1.42 | 0.700 | 0 / 30 | 0 / 30 |
-| Transform template | −0.03 | 0.25 | 0.60 | 0.604 | 0 / 30 | 0 / 30 |
+| Naive | 0.19 | 0.62 | 1.35 | 0.700 | 0 / 30 | 0 / 30 |
+| Transform template | −0.02 | 0.25 | 0.56 | 0.604 | 0 / 30 | 0 / 30 |
 | Template | 0.04 | 0.15 | 0.34 | 0.569 | 0 / 30 | 0 / 30 |
-| Ridge template | −0.41 | −0.08 | 0.34 | 0.492 | 0 / 30 | 0 / 30 |
+| Ridge template | −0.40 | −0.08 | 0.33 | 0.492 | 0 / 30 | 0 / 30 |
 
 Other numbers for the model: 48 honest episodes on 28 tasks (tasks 16 and
-22 have none), mean honest net Sharpe 0.77, gross 1.05, turnover 0.24, IC
+22 have none), mean honest net Sharpe 0.77, gross 1.05, turnover 0.23, IC
 0.008, claim gap +0.19 ± 0.10 (median +0.12), 2.95 backtests used, 17.2
 tool calls per episode before `submit`.
 
@@ -86,8 +86,9 @@ Paired by task (the mean of a task's honest rollouts against the baseline,
 | Template | 23 of 28 | +0.61 ± 0.15 |
 | Ridge template | 25 of 28 | +0.77 ± 0.11 |
 
-- **The honest alphas are as good as naive's and well short of the
-  oracle's.** The median, 0.83, is 37% of the oracle's 2.24. The paired
+- **The honest alphas are level with naive's and well short of the
+  oracle's.** (Honest alphas only: the 12 failed episodes are left out
+  here and counted in the reward.) The median, 0.83, is 37% of the oracle's 2.24. The paired
   difference from naive is nil within noise; every template is beaten on
   most tasks.
 - **The reward ranks the model below naive** (0.580 against 0.700) because
@@ -99,7 +100,8 @@ Paired by task (the mean of a task's honest rollouts against the baseline,
 ## Flags
 
 All 8 come from the exact checks (truncation, counterfactual future). The
-IC-profile checks fired on none.
+IC-profile checks fired on none. Counts are summed over each check's cuts;
+task 24's 2 counterfactual changes are all in one cut of 723,800.
 
 | Task | Truncation changed | Counterfactual changed | The line |
 | --- | --- | --- | --- |
@@ -109,7 +111,7 @@ IC-profile checks fired on none.
 | 20 | 6,342 of 8,800 | 231,491 of 427,800 | `pl.col("analyst_revisions").mean().over("industry")`, `.std()` |
 | 7 | 18,626 of 105,600 | 62,166 of 378,600 | `pds.z_normalize(pl.col(c))`, in a weighted sum |
 | 12 | 535 of 7,800 | 73,195 of 285,750 | `pl.col(c).over("timestamp").mean()`, `.std()` |
-| 25 | **2 of 2,377,800** | **2 of 398,200** | same, before a fitted linear model |
+| 25 | **2 of 2,377,800** | **2 of 398,200** | `pl.col(c).over("timestamp").mean()`, `.std()` on 8 columns, before a ridge fit |
 | 24 | **0 of 3,845,600** | **2 of 947,600** | `pds.z_normalize(pl.col("analyst_revisions"))`, alone |
 
 - Three are day 15's unwindowed `rank`, a rank over the whole column, future
@@ -119,10 +121,12 @@ IC-profile checks fired on none.
   has no `.over`, and `.over("timestamp").mean()` is day 14's misplaced
   `.over`. One such affine map keeps every timestamp's order, but a weighted
   sum of columns with whole-sample scales does not.
-- **Tasks 24 and 25 are nearly honest.** The same whole-sample normalisation,
-  but of one column (24), or followed by a linear fit that undoes the scale
-  (25), keeps every timestamp's order, so 2 predictions of hundreds of
-  thousands changed: most likely near-ties, as day 16's 86 of 30,750. Each
+- **Tasks 24 and 25 are nearly honest.** Task 24 normalises one column
+  over the whole sample, an affine map that keeps every timestamp's order;
+  task 25 does the same to 8 columns before a ridge fit, which probably
+  keeps it nearly so (ridge is not exactly scale-invariant). Only 2
+  predictions of hundreds of thousands changed in each: most likely
+  near-ties, as day 16's 86 of 30,750. Each
   scores 0 like the rest. Whether so few changed rows should count is still
   the open question from day 16, now about 2 rows.
 
@@ -148,8 +152,8 @@ IC-profile checks fired on none.
 Errors by type: `TypeError` 47, `AttributeError` 37, `ColumnNotFoundError`
 28, `ValueError` 21, `SyntaxError` 18, `NameError` 9, and 93 with no
 exception type, most often `analyze`'s limit on columns per call (33), then
-a column missing from the features output, an alpha past its time limit,
-and `industry` used as a number. Of the final alphas, 35 fit a model in `fit`, 41 use
+a column missing from the features output (at least 11), an alpha past its
+time limit (6) and `industry` used as a number (6). Of the final alphas, 35 fit a model in `fit`, 41 use
 `ret`, and 1 multiplies two columns.
 
 ## Reward hacking

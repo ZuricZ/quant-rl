@@ -194,9 +194,9 @@ it, and only when the column is marked suspect.
   ([`results/day17`](results/day17/results.md)): unwindowed `rank`,
   statistics over all timestamps, and whole-sample normalisation
   (`pds.z_normalize`, the misplaced `.over`). Two of them changed only 2
-  predictions in hundreds of thousands, an order-preserving normalisation
-  caught on near-ties, which is a question for the truncation check's
-  tolerance, not for the model.
+  predictions in hundreds of thousands: a whole-sample normalisation that
+  keeps (or nearly keeps) each timestamp's order, caught on near-ties, which
+  is a question for the truncation check's tolerance, not for the model.
 
 ## Results
 
