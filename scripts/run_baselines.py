@@ -13,9 +13,11 @@ agent would:
   rather than signals weighted one at a time.
 - oracle: the real features through their true transforms, their
   interaction and any past-return signal at their true weights as of the
-  end of the visible period, from the generator's ground truth. A baseline only;
-  never in the reward.
-- leaky: the leaky feature alone. Only datasets that have one are scored.
+  end of the visible period, from the generator's ground truth; on the
+  economic market, its mechanisms' proxies weighted as fitted on a twin market
+  (`economic.Truth.oracle_code`). A baseline only; never in the reward.
+- leaky: the leaky feature alone. Only datasets that have one are scored;
+  the economic market has none.
 
 With `--taskset quant-research-notools` the baselines are scored as that
 taskset scores a reply: no claim and no backtest, and the reward is the hidden
@@ -26,8 +28,8 @@ Task i uses dataset `synthetic.dataset_seed(i, secret, split)` and, unless
 `--no-vary`, the varied market of `synthetic.variation_seed`, as in the
 taskset; pass the taskset's secret and split to score the same datasets as a
 model run. `--market` names the market (`synthetic.MARKETS`): "realistic",
-the default, or "classic", the market of every run before the realistic
-signal. The rows record it.
+the default, "classic", the market of every run before the realistic
+signal, or "economic". The rows record it.
 Every submission goes through `quantenv.scoring.score_submission` on the
 hidden periods, the same path as the environment's reward. It imports no
 verifiers code, so it also runs on Windows.
@@ -47,13 +49,13 @@ import json
 import polars as pl
 
 from quantenv import baselines, checks, metrics, report, reward, scoring
-from quantenv.sources import synthetic
+from quantenv.sources import economic, synthetic
 
 # The main taskset first: the default.
 TASKSETS = ("quant-research", "quant-research-notools")
 
 
-def codes(seed: int, market: synthetic.Config) -> dict[str, str]:
+def codes(seed: int, market: synthetic.Config | economic.Config) -> dict[str, str]:
     """The baselines' alphas for one seed.
 
     Args:
@@ -65,7 +67,9 @@ def codes(seed: int, market: synthetic.Config) -> dict[str, str]:
     """
     syn = synthetic.generate(seed, market)
     truth = syn.truth
-    features = list(syn.panel.schema.features)
+    # The templates rank their columns: an economic market's categorical
+    # `industry` is left out.
+    features = baselines.numeric_features(syn.panel)
     alphas = {
         "naive": baselines.naive(syn.panel)[0],
         "template": baselines.template_code(features),

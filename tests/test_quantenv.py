@@ -786,6 +786,46 @@ def test_naive_picks_the_leak(data):
     assert claimed == pytest.approx(0.3, abs=0.02)
 
 
+def test_naive_without_a_numeric_feature_raises(data):
+    s = data.panel.schema
+    frame = data.panel.frame.select(
+        s.timestamp,
+        s.asset,
+        pl.col(s.asset).cast(pl.String).alias("name"),
+        s.ret,
+        s.target,
+    )
+    panel = Panel(frame, dataclasses.replace(s, features=("name",)))
+    with pytest.raises(ValueError, match="no numeric feature"):
+        baselines.naive(panel)
+
+
+def test_naive_skips_sparse_features(data):
+    s = data.panel.schema
+    best, _ = baselines.naive(data.panel)
+    (name,) = (f for f in s.features if f"pl.col({f!r})" in best)
+    # The best feature, kept on one row in 20 only.
+    sparse = pl.when(pl.int_range(pl.len()) % 20 == 0).then(pl.col(name))
+    panel = data.panel.with_frame(data.panel.frame.with_columns(sparse.alias(name)))
+    code, _ = baselines.naive(panel)
+    assert f"pl.col({name!r})" not in code
+
+
+def test_numeric_features_skip_categorical_ones(data):
+    s = data.panel.schema
+    frame = data.panel.frame.with_columns(pl.col(s.asset).cast(pl.String).alias("name"))
+    panel = Panel(frame, dataclasses.replace(s, features=("name", *s.features)))
+    assert baselines.numeric_features(panel) == list(s.features)
+
+
+def test_oracle_code_delegates_to_a_truth_that_writes_its_own():
+    class Truth:
+        def oracle_code(self, schema, n_visible):
+            return f"code for {schema.target} at {n_visible}"
+
+    assert baselines.oracle_code(Truth(), SMALL.schema, 7) == "code for fwd_return at 7"
+
+
 # Scoring in a subprocess.
 
 

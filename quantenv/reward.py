@@ -5,7 +5,7 @@ and returns only the raw outcome (`scoring.Score`, as a JSON-able dict); the
 host applies this rule. Changing the rule therefore never needs the image
 rebuilt. It imports nothing from verifiers, so scripts share it.
 
-Rewards lie in [0, 1], failures at 0 (spec, Decision 37). prime-rl drops a
+Rewards lie in [0, 1], failures at 0 (spec, Decision 38). prime-rl drops a
 group with no positive reward, or with every reward at 1 or above, before
 scoring it, so a reward that goes negative stops training on exactly the
 tasks a model does badly on: under the earlier signed rule, 10 of the 30 day

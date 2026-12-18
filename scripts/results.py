@@ -10,7 +10,7 @@ Runs of either taskset work. The reward column is each taskset's own: the
 logistic of the hidden net Sharpe for `quant-research`, the hidden rank IC
 mapped onto [0, 1] for `quant-research-notools` (`quantenv.reward`), so
 compare rewards only within one taskset, and not with runs scored before
-Decision 37 (11 December 2026), which used signed rewards. No-tools
+Decision 38 (11 December 2026), which used signed rewards. No-tools
 episodes make no claim and run no backtest, so they have no claim gap and
 no budget, and the claim-gap tables leave them out; compare them with
 `run_baselines.py --taskset quant-research-notools`.

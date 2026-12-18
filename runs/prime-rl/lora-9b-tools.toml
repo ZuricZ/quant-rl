@@ -6,14 +6,14 @@
 #   per rollout, cost = output tokens + 0.25 * new input tokens (prompts and
 #   tool responses, each counted once). weight = 1e-5 makes 16,384 output
 #   tokens cost 0.16, below the spread of honest rewards (sd 0.22 over the
-#   day 15 and 16 rollouts, regraded under spec Decision 37), and a median
+#   day 15 and 16 rollouts, regraded under spec Decision 38), and a median
 #   reply (2,858 tokens) about 0.03. Every rollout of a trained group pays,
 #   failed or not, so at equal length an honest alpha (reward above 0) still
 #   beats a failure (0); a long honest one can fall below a short failure.
 # - Not the `linear` type: it scales the penalty by the group's mean reward,
 #   unclamped (prime-rl orchestrator/algo/grpo.py, score_group). It was ruled
 #   out when rewards went to -1.0 and -1.5, which made the mean negative and
-#   rewarded length; rewards are in [0, 1] since Decision 37, but `cost` is
+#   rewarded length; rewards are in [0, 1] since Decision 38, but `cost` is
 #   kept because it does not depend on the rest of the group.
 # - Groups with no positive reward (all failed) are never trained on or
 #   charged, and rollouts stopped by max_turn_tokens are exempt (prime-rl's

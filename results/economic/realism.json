@@ -1,0 +1,87 @@
+{
+  "facts": {
+    "excess_kurtosis": 50.960636079537295,
+    "acf_ret_1": -0.03962362124806077,
+    "acf_abs_ret_1": 0.23165504780806906,
+    "acf_abs_ret_5": 0.20892731883873195,
+    "acf_abs_ret_20": 0.14617401150524134,
+    "factor_share": 0.3042240019371911,
+    "volume_log_sd": 0.5649244787240701,
+    "acf_log_volume_1": 0.7258505584826671,
+    "corr_log_volume_abs_ret": 0.396208199111607,
+    "book_to_price_skew": 41.65294415693541,
+    "book_to_price_positive": 0.9529797703663204,
+    "earnings_yield_skew": 56.04552754310972,
+    "earnings_yield_positive": 0.9221950473861205
+  },
+  "ranges": {
+    "excess_kurtosis": [
+      22.89318925322297,
+      86.48076080848747
+    ],
+    "acf_ret_1": [
+      -0.06764733195052497,
+      0.001025730804894414
+    ],
+    "acf_abs_ret_1": [
+      0.09118770762904523,
+      0.31618851656613733
+    ],
+    "acf_abs_ret_5": [
+      0.02073990241592931,
+      0.295276435949481
+    ],
+    "acf_abs_ret_20": [
+      0.014556626545977912,
+      0.2246380349690678
+    ],
+    "factor_share": [
+      0.306758409175824,
+      0.36784511829092414
+    ],
+    "volume_log_sd": [
+      0.42086807218327393,
+      0.5777177686776938
+    ],
+    "acf_log_volume_1": [
+      0.6007591512791185,
+      0.7157537002153002
+    ],
+    "corr_log_volume_abs_ret": [
+      0.38277621808102125,
+      0.46353300354186044
+    ],
+    "book_to_price_skew": [
+      -3.1078428089596315,
+      68.8732820550658
+    ],
+    "book_to_price_positive": [
+      0.9349885447450341,
+      0.9740871976493194
+    ],
+    "earnings_yield_skew": [
+      -61.94079154152182,
+      76.6344782808383
+    ],
+    "earnings_yield_positive": [
+      0.9044746267542718,
+      0.9392462434926248
+    ]
+  },
+  "source": {
+    "downloaded": "2026-12-16",
+    "prices": "Yahoo Finance via yfinance, adjusted close and volume",
+    "fundamentals": "SEC EDGAR company facts (10-K)",
+    "start": "2005-01-01",
+    "end": "2024-12-31",
+    "assets": 498,
+    "replicates": 200,
+    "subsample_assets": 200,
+    "subsample_days": 2000,
+    "quantiles": [
+      0.05,
+      0.95
+    ],
+    "widened_each_side": 0.25
+  }
+}

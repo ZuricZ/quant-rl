@@ -35,11 +35,14 @@ Grading runs agent code, so it needs the task image built from the
 repository root:
 
 ```bash
-docker build -t quant-research:0.1.8 .
+docker build -t quant-research:0.1.9 .
 export QUANT_RESEARCH_SECRET=<your secret>
 uv run vf-validate quant-research-notools --runtime.type docker -n 2
 ```
 
 A prime-rl config for a LoRA smoke run on Qwen3-4B is in the repository at
 `runs/prime-rl/notools-smoke.toml`. Settings are as for `quant-research`,
-without the tool settings.
+without the tool settings. `env.taskset.task.market` picks the market:
+`realistic` (the default), `classic` (the runs before image 0.1.8) or
+`economic` (named columns that observe news drift, value, short-term
+reversal and factor momentum; image 0.1.9 on).

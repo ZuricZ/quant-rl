@@ -23,7 +23,7 @@ The secret picks the datasets: pass the same one to every model and to
 `scripts/run_baselines.py` so they score the same tasks.
 
 The task image must exist where the runtime looks for it: build it with
-`docker build -t quant-research:0.1.8 .` for `--runtime docker`, or push it
+`docker build -t quant-research:0.1.9 .` for `--runtime docker`, or push it
 and pass `--image` for `--runtime prime`.
 
 Usage:
@@ -44,9 +44,9 @@ sit side by side; `results.py` pools them per model in its claim-gap plot.
 The no-tools taskset has no backtests, so it takes no budget.
 
 `--market` names the market the tasks draw from (`synthetic.MARKETS`):
-"realistic", the default, or "classic", the market of every run before the
-realistic signal. It is in the manifest; runs from before it was were
-classic.
+"realistic", the default, "classic", the market of every run before the
+realistic signal, or "economic", the market built from price formation. It
+is in the manifest; runs from before it was were classic.
 
 `--vf-config` passes a TOML file of vf-run settings, for those its flags
 cannot set, e.g. the check settings:
@@ -76,7 +76,7 @@ REGISTRY = ROOT / "runs" / "models.toml"
 TASKSETS = ("quant-research", "quant-research-notools")
 # The markets a task can name (`quantenv.sources.synthetic.MARKETS`), the
 # default first; written out so this script imports no quantenv code.
-MARKETS = ("realistic", "classic")
+MARKETS = ("realistic", "classic", "economic")
 # Sent as the key to local servers without auth.
 LOCAL_KEY_VAR = "LOCAL_MODEL_API_KEY"
 

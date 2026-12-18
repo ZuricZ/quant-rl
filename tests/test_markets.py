@@ -1,4 +1,5 @@
-"""The named markets: the classic one stays what earlier runs used."""
+"""The named markets: the classic one stays what earlier runs used, the
+realistic one what Decision 36 calibrated."""
 
 import importlib.util
 import json
@@ -24,6 +25,7 @@ def _script(name: str):
 fingerprint_market = _script("fingerprint_market")
 
 CLASSIC_SMALL = fingerprint_market.small(synthetic.CLASSIC)
+REALISTIC_SMALL = fingerprint_market.small(synthetic.REALISTIC)
 
 
 def _close(actual: Any, recorded: Any) -> Any:
@@ -43,4 +45,11 @@ def _close(actual: Any, recorded: Any) -> Any:
 def test_classic_market_matches_main():
     recorded = json.loads((ROOT / "tests" / "data" / "market_fingerprint.json").read_text())
     actual = fingerprint_market.fingerprint(CLASSIC_SMALL, fingerprint_market.SEEDS)
+    assert _close(actual, recorded) == recorded
+
+
+def test_realistic_market_matches_the_commit_before_the_economic_market():
+    # Recorded on ba58242, before `common.py` was split out of `synthetic`.
+    recorded = json.loads((ROOT / "tests" / "data" / "realistic_fingerprint.json").read_text())
+    actual = fingerprint_market.fingerprint(REALISTIC_SMALL, fingerprint_market.SEEDS)
     assert _close(actual, recorded) == recorded
