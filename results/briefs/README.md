@@ -6,8 +6,8 @@ The economic market's brief bank (spec, Decision 38), written by
 ## Commands
 
 ```bash
-uv run python scripts/write_briefs.py write --writer <registry name> --rounds 1
-uv run python scripts/write_briefs.py build --checker <registry name>
+uv run python scripts/write_briefs.py write --writer brief-writer --rounds 1
+uv run python scripts/write_briefs.py build --checker brief-checker
 ```
 
 Writer and checker are entries of `runs/models.toml`, different models, each
