@@ -116,12 +116,12 @@ def chat_client(
         Retry-After asks), then raises.
 
     Raises:
-        KeyError: Naming `api_key_var` if that variable is unset.
+        KeyError: Naming `api_key_var` if that variable is unset or empty.
     """
     var = entry["api_key_var"]
-    if var not in os.environ:
-        raise KeyError(f"{var} is not set")
-    key = os.environ[var]
+    key = os.environ.get(var, "").strip()
+    if not key:
+        raise KeyError(f"{var} is not set, or is empty")
     url = entry["base_url"].rstrip("/") + "/chat/completions"
 
     def chat(messages: list[dict[str, str]]) -> str:

@@ -267,6 +267,13 @@ def test_client_names_missing_key(monkeypatch):
         write_briefs.chat_client(entry)
 
 
+def test_client_names_an_empty_key(monkeypatch):
+    monkeypatch.setenv("BRIEF_TEST_KEY", "  ")
+    entry = {"model": "m", "base_url": "http://x/v1", "api_key_var": "BRIEF_TEST_KEY"}
+    with pytest.raises(KeyError, match="BRIEF_TEST_KEY"):
+        write_briefs.chat_client(entry)
+
+
 def test_client_retries_then_raises(monkeypatch):
     calls = []
 
