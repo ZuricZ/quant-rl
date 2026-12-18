@@ -142,14 +142,26 @@ def example_fill(text: str) -> str:
     return fill(text, values | {"return_column": "ret", WINDOW: "20"})
 
 
-# A window written as a number of time units: windows go through `{window}`.
+# A window written out: windows go through `{window}`. A number (in digits or
+# words) of time units, maybe "trading" ones; "5d"; "the past quarter"; "half
+# a year"; "12-1". A sample length ("40 years of data") is not a window.
+_NUMBER = (
+    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
+    r"|fifteen|twenty|thirty|forty|fifty|sixty|ninety|hundred)"
+)
 _LITERAL_WINDOW = re.compile(
-    r"\b\d+\s*-?\s*(day|week|month|year|period|bar)s?\b", re.IGNORECASE
+    rf"\b{_NUMBER}[\s-]+(?:(?:trading|calendar|business)[\s-]+)?"
+    r"(?:day|week|month|quarter|year|period|bar)s?\b(?!\s+of\s+(?:data|history))"
+    r"|\b\d+[dwmy]\b|\b(?:past|last|prior|previous)\s+quarter\b"
+    r"|\bhalf\s+a\s+year\b|\b\d+-\d+\b",
+    re.IGNORECASE,
 )
 # Tokens of a formula (spec, check 2).
 _FORMULA = re.compile(
-    r"[=*/^]| \+ |z-score|zscore|rank\(|log\(|ema\(|mean\(|std\(|regress"
-    r"|residualis|residualiz",
+    r"[=*/^<>%]| \+ |\bz[- ]?scores?\b|zscore|log\(|ema\(|mean\(|std\(|regress"
+    r"|residualis|residualiz|\brank(?:s|ed|ing)?\b|\bdemean(?:s|ed|ing)?\b"
+    r"|\bstandardi[sz](?:e|es|ed|ing)\b|\bminus\b|\bdivided?\s+by\b"
+    r"|\bquintiles?\b|\bdeciles?\b",
     re.IGNORECASE,
 )
 # Catalogue names a text must not write out. Names without an underscore
@@ -171,6 +183,8 @@ def problems(brief: Brief) -> list[str]:
     columns = {name for name in names if name != WINDOW}
     bare = _SLOT.sub(" ", brief.text)
     found = [f"unknown slot {name}" for name in sorted(names - {*SLOTS, WINDOW})]
+    if "{" in bare or "}" in bare:
+        found.append("stray brace")
     found += [
         f"names column {name}"
         for name in _COLUMN_NAMES

@@ -9,17 +9,20 @@ entry's `api_key_var` names the environment variable holding its key.
 
 Usage (the owner; the writer and the checker are different models):
     uv run python scripts/write_briefs.py write --writer NAME [--per-request 6]
-        [--rounds 1] [--out outputs/briefs/candidates.jsonl]
+        [--rounds 1] [--cells MECHANISM:LEVEL ...]
+        [--out outputs/briefs/candidates.jsonl]
     uv run python scripts/write_briefs.py build --checker NAME
         [--candidates outputs/briefs/candidates.jsonl]
         [--bank environments/quant_research/briefs.jsonl]
         [--review results/briefs/review.md]
-        [--rejects outputs/briefs/rejects.jsonl] [--target 20]
+        [--rejects outputs/briefs/rejects.jsonl]
+        [--labels outputs/briefs/labels.jsonl] [--target 20]
 
-Candidates and rejects stay under `outputs/` (not committed); the bank and the
-review sample are committed. Rerun `write` with more rounds for the cells
-`build` reports below the target: candidates are appended, and a text keeps its
-split when the bank is rebuilt.
+Candidates, the request log, labels and rejects stay under `outputs/` (not
+committed); the bank and the review sample are committed. Both commands resume:
+`write` skips requests already made and `build` reuses labels already paid for.
+For the cells `build` reports below the target, rerun `write` with more rounds
+and `--cells`, then `build`; a text keeps its split when the bank is rebuilt.
 """
 
 import argparse
@@ -87,6 +90,12 @@ _LABEL_MEANINGS = {
 }
 
 
+def _retry_after(error: urllib.error.HTTPError) -> float:
+    """The seconds a reply's Retry-After header asks for, or 0."""
+    value = (error.headers or {}).get("Retry-After", "")
+    return float(value) if value.replace(".", "", 1).isdigit() else 0.0
+
+
 def chat_client(
     entry: dict[str, Any],
     timeout: float = 120.0,
@@ -101,8 +110,10 @@ def chat_client(
         sleep: Waits between retries; tests pass a recorder.
 
     Returns:
-        A function from chat messages to the reply's text. It retries HTTP 429
-        and 5xx replies after each of `RETRY_WAITS` seconds, then raises.
+        A function from chat messages to the reply's text ("" for null
+        content). It retries HTTP 429 and 5xx replies, network errors and
+        timeouts after each of `RETRY_WAITS` seconds (longer if the server's
+        Retry-After asks), then raises.
 
     Raises:
         KeyError: Naming `api_key_var` if that variable is unset.
@@ -124,9 +135,11 @@ def chat_client(
                 "Content-Type": "application/json",
             },
         )
+
         def send() -> str:
             with urllib.request.urlopen(request, timeout=timeout) as reply:
-                return json.load(reply)["choices"][0]["message"]["content"]
+                # A refusal or a reasoning-only reply has null content.
+                return json.load(reply)["choices"][0]["message"]["content"] or ""
 
         for wait in RETRY_WAITS:
             try:
@@ -134,6 +147,8 @@ def chat_client(
             except urllib.error.HTTPError as error:
                 if not (error.code == 429 or error.code >= 500):
                     raise
+                sleep(max(wait, _retry_after(error)))
+            except (urllib.error.URLError, TimeoutError):
                 sleep(wait)
         return send()
 
@@ -182,23 +197,26 @@ def parse_texts(reply: str) -> list[str]:
     """The texts of a writer's reply.
 
     Args:
-        reply: The reply; a JSON array of strings, possibly fenced or among
-            prose.
+        reply: The reply; a JSON array of strings, possibly fenced, among
+            prose or after a thinking block.
 
     Returns:
-        The array's non-empty strings, stripped; empty if no array parses.
+        The non-empty strings, stripped, of the last array outside a thinking
+        block that holds any; empty if there is none.
     """
+    reply = _THINKING.sub("", reply)
+    found: list[str] = []
     start = reply.find("[")
     while start != -1:
         try:
             items, _ = json.JSONDecoder().raw_decode(reply, start)
         except json.JSONDecodeError:
-            start = reply.find("[", start + 1)
-            continue
+            items = None
         if isinstance(items, list):
-            return [s.strip() for s in items if isinstance(s, str) and s.strip()]
+            texts = [t.strip() for t in items if isinstance(t, str) and t.strip()]
+            found = texts or found
         start = reply.find("[", start + 1)
-    return []
+    return found
 
 
 def checker_messages(text: str) -> list[dict[str, str]]:
@@ -219,6 +237,7 @@ def checker_messages(text: str) -> list[dict[str, str]]:
     return [{"role": "user", "content": content}]
 
 
+_THINKING = re.compile(r"<think>.*?</think>", re.DOTALL)
 _LABEL = re.compile(
     "|".join(
         rf"(?<![A-Za-z_]){re.escape(label)}(?![A-Za-z_+-])"
@@ -234,11 +253,11 @@ def parse_label(reply: str) -> str:
         reply: The checker's reply.
 
     Returns:
-        The first label of `LABELS` in the reply, longer labels first at each
-        position; "unclear" if there is none.
+        The last label of `LABELS` in the reply outside a thinking block, so
+        "not value+, but value-" reads as value-; "unclear" if there is none.
     """
-    found = _LABEL.search(reply)
-    return found.group(0) if found else "unclear"
+    found = _LABEL.findall(_THINKING.sub("", reply))
+    return found[-1] if found else "unclear"
 
 
 def _cells() -> list[tuple[str, str, str, str | None]]:
@@ -252,21 +271,40 @@ def _cells() -> list[tuple[str, str, str, str | None]]:
     ]
 
 
-def write(chat: Chat, path: Path, per_request: int, rounds: int) -> int:
+def write(
+    chat: Chat,
+    path: Path,
+    per_request: int,
+    rounds: int,
+    cells: set[tuple[str, str]] | None = None,
+) -> int:
     """Asks the writer for candidates, appending them after every request.
+
+    Each finished request is logged next to `path`, so a rerun asks only for
+    what is still missing: more rounds add requests, they never repeat one.
 
     Args:
         chat: The writer.
         path: The candidates file (JSON Lines), appended to.
         per_request: Texts asked for per request.
-        rounds: Requests per cell.
+        rounds: Requests per cell, counting those already made.
+        cells: The (mechanism, level) pairs to ask for; every pair if None.
 
     Returns:
         The number of candidates appended.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
+    log = path.with_name(path.stem + ".requests.jsonl")
+    done = (
+        {tuple(json.loads(row)) for row in log.read_text(encoding="utf-8").splitlines()}
+        if log.exists()
+        else set()
+    )
     appended = 0
-    for _, (m, level, form, condition) in itertools.product(range(rounds), _cells()):
+    for r, (m, level, form, condition) in itertools.product(range(rounds), _cells()):
+        request = (m, level, form, condition, r)
+        if request in done or (cells is not None and (m, level) not in cells):
+            continue
         texts = parse_texts(
             chat(writer_messages(m, level, form, condition, per_request))
         )
@@ -280,6 +318,8 @@ def write(chat: Chat, path: Path, per_request: int, rounds: int) -> int:
         ]
         with path.open("a", encoding="utf-8", newline="\n") as f:
             f.writelines(json.dumps(dataclasses.asdict(b)) + "\n" for b in rows)
+        with log.open("a", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(request) + "\n")
         appended += len(rows)
     return appended
 
@@ -306,6 +346,8 @@ def build(
     bank: Path,
     review: Path,
     rejects: Path,
+    labels: Path,
+    checker: str,
     sample: int = 3,
     seed: int = 0,
 ) -> dict[tuple[str, str], tuple[int, int]]:
@@ -317,6 +359,9 @@ def build(
         bank: The bank to write.
         review: The owner's review sample to write (markdown).
         rejects: The rejected texts and their reasons to write (JSON Lines).
+        labels: The checker's labels (JSON Lines), appended after every call
+            and reused on a rebuild, so no text is paid for twice.
+        checker: The checker's name; a label is reused only for the same one.
         sample: Texts per (mechanism, level) in the review sample.
         seed: Seed of the review sample.
 
@@ -326,14 +371,25 @@ def build(
     unique: dict[str, briefs.Brief] = {}
     for b in briefs.load(candidates, candidates=True):
         unique.setdefault(b.id, b)
+    paid = {}
+    if labels.exists():
+        for row in labels.read_text(encoding="utf-8").splitlines():
+            record = json.loads(row)
+            paid[record["id"], record["checker"]] = record["label"]
+    labels.parent.mkdir(parents=True, exist_ok=True)
     dropped: list[tuple[briefs.Brief, str]] = []
     checked = []
     for b in unique.values():
         if found := briefs.problems(b):
             dropped.append((b, "; ".join(found)))
-        elif (
-            label := parse_label(chat(checker_messages(b.text)))
-        ) != f"{b.mechanism}+":
+            continue
+        if (b.id, checker) not in paid:
+            label = parse_label(chat(checker_messages(b.text)))
+            paid[b.id, checker] = label
+            with labels.open("a", encoding="utf-8", newline="\n") as f:
+                record = {"id": b.id, "checker": checker, "label": label}
+                f.write(json.dumps(record) + "\n")
+        if (label := paid[b.id, checker]) != f"{b.mechanism}+":
             dropped.append((b, f"checker read {label}"))
         else:
             checked.append(b)
@@ -383,6 +439,12 @@ def main() -> None:
     w.add_argument("--writer", required=True, help="a runs/models.toml entry")
     w.add_argument("--per-request", type=int, default=6)
     w.add_argument("--rounds", type=int, default=1)
+    w.add_argument(
+        "--cells",
+        nargs="+",
+        metavar="MECHANISM:LEVEL",
+        help="ask only for these (mechanism, level) pairs, e.g. value:vague",
+    )
     w.add_argument("--out", type=Path, default=ROOT / "outputs/briefs/candidates.jsonl")
     b = commands.add_parser("build", help="check the candidates, write the bank")
     b.add_argument("--checker", required=True, help="a runs/models.toml entry")
@@ -396,14 +458,25 @@ def main() -> None:
     b.add_argument(
         "--rejects", type=Path, default=ROOT / "outputs/briefs/rejects.jsonl"
     )
+    b.add_argument("--labels", type=Path, default=ROOT / "outputs/briefs/labels.jsonl")
     b.add_argument("--target", type=int, default=20)
     args = parser.parse_args()
     if args.command == "write":
+        cells = {tuple(c.split(":")) for c in args.cells} if args.cells else None
         chat = chat_client(_registry_entry(args.writer))
-        print(f"appended {write(chat, args.out, args.per_request, args.rounds)}")
+        appended = write(chat, args.out, args.per_request, args.rounds, cells)
+        print(f"appended {appended}")
         return
     chat = chat_client(_registry_entry(args.checker))
-    counts = build(args.candidates, chat, args.bank, args.review, args.rejects)
+    counts = build(
+        args.candidates,
+        chat,
+        args.bank,
+        args.review,
+        args.rejects,
+        args.labels,
+        args.checker,
+    )
     short = []
     for (m, level), (n_train, n_eval) in counts.items():
         print(f"{m:16} {level:9} train {n_train:4} eval {n_eval:4}")

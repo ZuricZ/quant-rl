@@ -1,5 +1,6 @@
 import dataclasses
 import importlib.util
+import io
 import json
 import sys
 import urllib.error
@@ -244,6 +245,8 @@ def test_build_checks_splits_and_reports(tmp_path):
         tmp_path / "bank.jsonl",
         tmp_path / "review.md",
         tmp_path / "rejects.jsonl",
+        tmp_path / "labels.jsonl",
+        "checker-a",
     )
     bank = briefs.load(tmp_path / "bank.jsonl")
     assert [b.text for b in bank] == [good]
@@ -282,6 +285,60 @@ def test_client_retries_then_raises(monkeypatch):
     assert sleeps == [2, 4, 8]
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Buy {signal}.",
+        "Buy { signal }.",
+        "Use {revision-column}.",
+        "Use {{revision_column}}.",
+    ],
+)
+def test_stray_braces_are_a_problem(text):
+    assert briefs.problems(_brief(text))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Revisions over two weeks drift.",
+        "Revisions over twenty days drift.",
+        "Revisions over 2 trading days drift.",
+        "Take the 5d change of revisions.",
+        "Revisions over the past quarter drift.",
+        "Revisions over half a year drift.",
+        "The 12-1 pattern of revisions drifts.",
+    ],
+)
+def test_spelled_out_windows_are_a_problem(text):
+    assert "literal window" in briefs.problems(_brief(text, level="vague"))
+
+
+def test_a_sample_length_is_not_a_window():
+    b = _brief(
+        "Using 40 years of data, cheap stocks win.", mechanism="value", level="vague"
+    )
+    assert briefs.problems(b) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Buy where {value_column} > its median.",
+        "Buy the top 10% by {value_column}.",
+        "Take {value_column} minus its industry mean.",
+        "Take {value_column} divided by its volatility.",
+        "Use the z score of {value_column}.",
+        "Rank stocks on {value_column}.",
+        "Standardize {value_column} first.",
+        "Demean {value_column} by industry.",
+        "Buy the top quintile of {value_column}.",
+    ],
+)
+def test_middle_must_not_give_away_these_methods(text):
+    assert "gives away" in briefs.problems(_brief(text, mechanism="value"))
+
+
 BANK = ROOT / "environments" / "quant_research" / "briefs.jsonl"
 
 
@@ -301,3 +358,135 @@ def test_the_bank_meets_its_targets():
             assert len(cell) >= 20, (m, level)
             assert {b.split for b in cell} == {"train", "eval"}, (m, level)
     assert bank == briefs.assign_split(bank)
+
+
+def test_parse_label_skips_thinking_and_takes_the_last():
+    assert write_briefs.parse_label("<think>maybe news- here</think> news+") == "news+"
+    assert write_briefs.parse_label("not value+, but value-") == "value-"
+
+
+def test_parse_texts_skips_arrays_without_texts():
+    assert write_briefs.parse_texts('Here [1] are: ["x", "y"]') == ["x", "y"]
+    assert write_briefs.parse_texts('[] then ["a"]') == ["a"]
+    reply = '<think>like ["draft"]</think>["final one"]'
+    assert write_briefs.parse_texts(reply) == ["final one"]
+
+
+def _client(monkeypatch, replies, sleeps):
+    """A client whose urlopen plays `replies`: exceptions raise, dicts reply."""
+    calls = []
+
+    def urlopen(request, timeout):
+        reply = replies[len(calls)]
+        calls.append(request)
+        if isinstance(reply, Exception):
+            raise reply
+        return io.BytesIO(json.dumps(reply).encode())
+
+    monkeypatch.setattr(write_briefs.urllib.request, "urlopen", urlopen)
+    monkeypatch.setenv("BRIEF_TEST_KEY", "k")
+    entry = {"model": "m", "base_url": "http://x/v1", "api_key_var": "BRIEF_TEST_KEY"}
+    return write_briefs.chat_client(entry, sleep=sleeps.append), calls
+
+
+def _content(text):
+    return {"choices": [{"message": {"content": text}}]}
+
+
+def test_client_reads_null_content_as_empty(monkeypatch):
+    chat, _ = _client(monkeypatch, [_content(None)], [])
+    assert chat([]) == ""
+
+
+def test_client_retries_network_errors(monkeypatch):
+    sleeps = []
+    replies = [urllib.error.URLError("reset"), TimeoutError(), _content("ok")]
+    chat, calls = _client(monkeypatch, replies, sleeps)
+    assert chat([]) == "ok"
+    assert len(calls) == 3
+    assert sleeps == [2, 4]
+
+
+def test_client_honours_retry_after(monkeypatch):
+    sleeps = []
+    busy = urllib.error.HTTPError("http://x", 429, "busy", {"Retry-After": "30"}, None)
+    chat, _ = _client(monkeypatch, [busy, _content("ok")], sleeps)
+    assert chat([]) == "ok"
+    assert sleeps == [30]
+
+
+def test_write_resumes_and_filters_cells(tmp_path):
+    calls = []
+
+    def chat(messages):
+        calls.append(messages)
+        return json.dumps([f"Idea {len(calls)} about drift."])
+
+    path = tmp_path / "c.jsonl"
+    n_cells = len(write_briefs._cells())
+    write_briefs.write(chat, path, per_request=1, rounds=1)
+    assert len(calls) == n_cells
+    write_briefs.write(chat, path, per_request=1, rounds=1)
+    assert len(calls) == n_cells  # nothing asked twice
+    write_briefs.write(chat, path, per_request=1, rounds=2, cells={("value", "vague")})
+    assert len(calls) == n_cells + len(briefs.FORMS)  # value has no condition
+
+
+def _candidates(tmp_path, texts):
+    path = tmp_path / "c.jsonl"
+    path.write_text(
+        "".join(
+            json.dumps(
+                dataclasses.asdict(
+                    briefs.Brief(
+                        briefs.brief_id(t), "news", "middle", "pm_note", None, t, ""
+                    )
+                )
+            )
+            + "\n"
+            for t in texts
+        )
+    )
+    return path
+
+
+def _build(tmp_path, cand, chat):
+    return write_briefs.build(
+        cand,
+        chat,
+        tmp_path / "bank.jsonl",
+        tmp_path / "review.md",
+        tmp_path / "rejects.jsonl",
+        tmp_path / "labels.jsonl",
+        "checker-a",
+    )
+
+
+def test_build_reuses_paid_labels(tmp_path):
+    cand = _candidates(
+        tmp_path, ["Upward {revision_column} keeps paying.", "Surprises drift on."]
+    )
+    _build(tmp_path, cand, lambda messages: "news+")
+
+    def broke(messages):
+        raise AssertionError("no checker call expected")
+
+    _build(tmp_path, cand, broke)
+    assert len(briefs.load(tmp_path / "bank.jsonl")) == 2
+
+
+def test_build_keeps_labels_paid_before_a_crash(tmp_path):
+    cand = _candidates(
+        tmp_path, ["Upward {revision_column} keeps paying.", "Surprises drift on."]
+    )
+    calls = []
+
+    def flaky(messages):
+        calls.append(messages)
+        if len(calls) == 2:
+            raise TimeoutError
+        return "news+"
+
+    with pytest.raises(TimeoutError):
+        _build(tmp_path, cand, flaky)
+    assert len((tmp_path / "labels.jsonl").read_text().splitlines()) == 1
