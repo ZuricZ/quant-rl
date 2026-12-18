@@ -556,6 +556,13 @@ clipped.
   eval tests phrasings the agent has not seen.
 - **Storage:** a committed data file under `environments/` (both tasksets
   read it), shipped in the Hub environment (spec, Decision 28).
+- As built (spec, Decision 38): `quantenv/sources/briefs.py` and
+  `scripts/write_briefs.py`, the bank in
+  `environments/quant_research/briefs.jsonl`. A concrete brief's lookback is
+  the slot `{window}`; conditions are those the market can make true (news in
+  low-attention or uncrowded names, reversal in much-traded or crowded
+  names); the split is a hash of each text, so it is stable as the bank
+  grows. The bank waits on the owner's paid run.
 
 ### Per task (code, no LLM)
 

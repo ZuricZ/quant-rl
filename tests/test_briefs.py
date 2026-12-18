@@ -280,3 +280,24 @@ def test_client_retries_then_raises(monkeypatch):
         chat([{"role": "user", "content": "hi"}])
     assert len(calls) == 4
     assert sleeps == [2, 4, 8]
+
+
+BANK = ROOT / "environments" / "quant_research" / "briefs.jsonl"
+
+
+@pytest.mark.skipif(
+    not BANK.exists(),
+    reason="environments/quant_research/briefs.jsonl comes from"
+    " scripts/write_briefs.py, run by the owner",
+)
+def test_the_bank_meets_its_targets():
+    bank = briefs.load(BANK)
+    assert all(briefs.problems(b) == [] for b in bank)
+    for m in economic.MECHANISMS:
+        for level in briefs.LEVELS:
+            cell = [b for b in bank if (b.mechanism, b.level) == (m, level)]
+            # Near-duplicates are dropped within a cell, as `build` does.
+            assert not briefs.near_duplicates([b.text for b in cell]), (m, level)
+            assert len(cell) >= 20, (m, level)
+            assert {b.split for b in cell} == {"train", "eval"}, (m, level)
+    assert bank == briefs.assign_split(bank)

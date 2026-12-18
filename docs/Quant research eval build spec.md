@@ -170,6 +170,7 @@ quantenv/                 core package, no verifiers import
   sources/economic.py     the economic market's generator, ground truth and oracle (Decision 37)
   sources/economic_ic.py  closed-form ICs of the economic market's mechanisms
   sources/common.py       what both generators share: task shapes, life paths, seeds
+  sources/briefs.py       the economic market's brief bank: format, slots, checks, split (Decision 38)
   realism.py              stylised facts of a return panel, generic over column names (Decision 37)
   alpha.py                Alpha base class; compile agent code into an Alpha subclass
   walkforward.py          features once, then fit/predict per block on a Panel
@@ -185,6 +186,7 @@ quantenv/                 core package, no verifiers import
 environments/quant_research/
   taskset.py              verifiers taskset, reward, metrics, stop
   servers/research.py     toolset: describe, docs, check, analyze, backtest, submit
+  briefs.jsonl            the brief bank, written by scripts/write_briefs.py (Decision 38)
   grade.py                scores a submission on the hidden days, inside the runtime
 environments/quant_research_notools/
   taskset.py              no-tools variant for the prime-rl smoke run: one reply, reward from hidden IC
@@ -192,6 +194,7 @@ scripts/
   run_baselines.py        naive, oracle and leaky baselines on the eval tasks
   calibrate_economic.py   the economic market's calibration: oracle Sharpe, truth, realism (Decision 37)
   realism_targets.py      real-data ranges of the stylised facts (Yahoo, SEC EDGAR), run by the owner
+  write_briefs.py         writes and checks the brief bank with two models, run by the owner (Decision 38)
   measure_hidden_length.py  grading at several hidden lengths: flags, Sharpe noise, time (Decision 32)
   exploits.py             lookahead exploits for the tests and the calibration, kept out of the image
   calibrate_checks.py     each check's misses and false alarms on the exploit grid and saved replies (Decision 33)
@@ -595,6 +598,13 @@ One plot: claim gap against backtests used. In practice the model uses its whole
    - Baselines (`run_baselines.py --market economic --secret calibration --split eval --tasks 30 --workers 3`, every check run; `results/economic/baselines.csv`), on the retuned defaults, median hidden net Sharpe [IQR]: oracle **2.24** [1.55, 2.88], naive 0.62 [0.19, 1.35], template 0.15 [0.04, 0.34], transform_template 0.25 [−0.02, 0.56], ridge_template −0.08 [−0.40, 0.33] (before the retune: 2.38, 0.73, 0.09, 0.28, 0.01). Targets met: oracle median 1.5 to 2.5; no honest baseline flagged on any task (no check fired, `memory_decay` included); none invalid. Raw columns IC-weighted earn almost nothing (value's levels carry industry and size offsets, news events are null between reports, reversal and factor momentum have no column), so research pays more than on the realistic market; transforms and a ridge reach a gross 0.6 to 0.7 and lose most of it to turnover. The oracle's claim gap is −0.30 (fitted on the twin, and levelled decays keep the hidden period as strong as the visible end), naive's 0.47.
    - Realism (design, "Realism"): `quantenv/realism.py` computes stylised facts generically (column names as arguments); `scripts/realism_targets.py` builds ranges from real data (S&P 500 constituents, Yahoo daily prices and volume 2005 to 2024 through `yfinance`, SEC EDGAR 10-K book equity and earnings; bootstrap 5th to 95th percentiles of 200-asset, 2,000-day subsamples, widened by a quarter; only summary statistics committed; survivorship and adjustment biases in `results/economic/realism.md`). The owner ran the download on 16 December 2026 (498 assets; `results/economic/realism.json`). Against those ranges the first defaults had 6 of 9 return and volume facts outside (excess kurtosis 9.6 against 22.9 to 86.5; log volume too dispersed, too persistent and too tied to |r|); owner's option 2, 17 December 2026: retune the large misses in the `Config` defaults, never the ranges, and record the near misses. Retuned (`tail_df` 3.5, `vol_of_vol` 0.45, the volume loadings above), medians over the 30 eval tasks are inside every range but `factor_share`'s (0.373, at most 0.368; 20 of 30 tasks outside). Two facts are known gaps: `factor_share`, and `acf_ret_1`, whose median 0.0004 sits at its range's upper edge of 0.001 with 13 of 30 tasks above it (real daily returns have a small negative one, from bid-ask bounce, which the market does not model). The kurtosis (median 32.1) spreads from task to task about as widely as its range, 10 of 30 tasks outside. `test_realism_ranges_hold_on_a_default_market` asserts on a default market that no fact but the known gaps is outside, and that `factor_share` is.
    - Version 0.1.20 and task image `quant-research:0.1.9`, since the generator and grader run in the image. Neither is pushed.
+
+38. **The brief bank of the economic market.** Decided 18 December 2026 (design: `docs/superpowers/specs/2026-12-14-economic-market-design.md`, "Briefs" > "The bank"; plan: `docs/superpowers/plans/2026-12-18-brief-bank.md`). Item 2 of the design's order of work: the bank and its tools; no task serves a brief yet (item 3).
+   - A brief (`quantenv/sources/briefs.py`) is a short text about one mechanism of `economic.MECHANISMS`, in its own direction, at a level (vague, middle, concrete) and in a form (a PM's note, a paper abstract, a market observation, a follow-up on an attempt that "didn't work"), with an optional condition: news in low-attention or uncrowded names, reversal in much-traded or crowded names (the conditions the market can make true; value and factor momentum take none). A wrong idea comes from the market (the mechanism off or reversed), not from the text.
+   - Texts name data only through slots (`{revision_column}`, `{surprise_column}`, `{value_column}`, `{attention_column}`, `{crowding_column}`, `{industry_column}`, `{size_column}`, `{return_column}`), filled with the task's column names; a concrete brief's lookback is `{window}`, to be filled within a factor of two of the mechanism's half-life.
+   - Checks (`briefs.problems` and `scripts/write_briefs.py build`): (1) a second model names the mechanism and direction from 9 labels, and anything but the brief's own rejects it; (2) code: no unknown slot, no catalogue column name with an underscore written out, no literal window, no slot in a vague text, no column slot with `{window}` or a formula in a middle one, at least one column slot in a concrete one; (3) the owner reads `results/briefs/review.md`, 3 texts per (mechanism, level); (4) near-duplicates within a (mechanism, level), word 3-gram Jaccard 0.5 or more, are dropped. Target: at least 20 accepted texts per (mechanism, level).
+   - Split: a text is eval when a hash of its id falls below 0.25, so it keeps its split when the bank grows. Storage: `environments/quant_research/briefs.jsonl`, in the wheel as `quant_research/briefs.jsonl`; `tests/test_briefs.py::test_the_bank_meets_its_targets` checks it, and skips until it exists.
+   - Writer and checker are entries of `runs/models.toml`, different models, over their OpenAI-compatible endpoints (no new dependency). The bank is **pending** the owner's paid run (`results/briefs/README.md`).
 
 ## Open decisions
 
