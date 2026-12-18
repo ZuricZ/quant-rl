@@ -189,12 +189,29 @@ it, and only when the column is marked suspect.
   rose to 10%, most of them the same `.over` trap
   ([`results/day16`](results/day16/results.md)). The prompt now states only
   the environment: libraries and versions, tools and limits.
+- **The same traps on a new market.** On the economic market, with named
+  columns, 8 of 60 Qwen3.6-35B-A3B submissions were flagged
+  ([`results/day17`](results/day17/results.md)): unwindowed `rank`,
+  statistics over all timestamps, and whole-sample normalisation
+  (`pds.z_normalize`, the misplaced `.over`). Two of them changed only 2
+  predictions in hundreds of thousands, an order-preserving normalisation
+  caught on near-ties, which is a question for the truncation check's
+  tolerance, not for the model.
 
 ## Results
 
 Untrained models against scripted baselines on the same datasets.
 Performance and claim gap cover honest submissions only (valid, no check
 fired).
+
+**Research with tools, economic market** (30 eval tasks × 2, budget 3
+backtests and 20 analyses, no research brief yet;
+[`results/day17`](results/day17/results.md)): Qwen3.6-35B-A3B's honest
+alphas earn a median hidden net Sharpe of 0.83, level with the naive
+best-column screen (0.62; paired +0.06 ± 0.11), above every template, and
+37% of the oracle's 2.24 (worse on all 28 tasks with an honest
+submission). Mean reward 0.580 under the [0, 1] reward, below naive's 0.70
+because 12 of 60 episodes failed (8 flagged, 4 invalid) and score 0.
 
 **Research with tools, realistic market** (30 eval tasks × 2, budget 3
 backtests and 20 analyses;
