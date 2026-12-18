@@ -1,9 +1,23 @@
 import dataclasses
+import importlib.util
 import json
+import sys
+import urllib.error
+from pathlib import Path
 
 import pytest
 
 from quantenv.sources import briefs, economic
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _script(name: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def _brief(text="Revisions drift in {revision_column}.", **kw):
@@ -151,3 +165,118 @@ def test_split_is_stable_when_texts_are_added():
     after = {b.id: b.split for b in briefs.assign_split(first + more)}
     assert all(after[i] == s for i, s in before.items())
     assert {"train", "eval"} <= set(before.values())
+
+
+def test_candidates_load_without_a_split(tmp_path):
+    briefs.dump([_brief(split="")], tmp_path / "c.jsonl")
+    assert briefs.load(tmp_path / "c.jsonl", candidates=True)[0].split == ""
+    with pytest.raises(ValueError, match="split"):
+        briefs.load(tmp_path / "c.jsonl")
+
+
+write_briefs = _script("write_briefs")
+
+
+def test_parse_texts_reads_a_fenced_array():
+    reply = 'Here:\n```json\n["a", " b ", ""]\n```'
+    assert write_briefs.parse_texts(reply) == ["a", "b"]
+
+
+def test_parse_texts_returns_nothing_for_prose():
+    assert write_briefs.parse_texts("Sorry, I can't.") == []
+
+
+def test_parse_label_prefers_the_longest():
+    assert write_briefs.parse_label("Label: factor_momentum+") == "factor_momentum+"
+    assert write_briefs.parse_label("I think value-.") == "value-"
+    assert write_briefs.parse_label("no idea") == "unclear"
+
+
+def test_writer_prompt_lists_slots_and_cell():
+    msgs = write_briefs.writer_messages("news", "middle", "pm_note", "low_attention", 5)
+    text = "\n".join(m["content"] for m in msgs)
+    assert "{revision_column}" in text
+    assert "few investors follow" in text
+    assert "5" in text
+
+
+def test_write_appends_per_request(tmp_path):
+    calls = []
+
+    def chat(messages):
+        calls.append(messages)
+        if len(calls) == 3:
+            raise TimeoutError
+        return json.dumps([f"Idea {len(calls)} about drift."])
+
+    with pytest.raises(TimeoutError):
+        write_briefs.write(chat, tmp_path / "c.jsonl", per_request=1, rounds=1)
+    assert len((tmp_path / "c.jsonl").read_text().splitlines()) == 2
+
+
+def test_build_checks_splits_and_reports(tmp_path):
+    good = "Upward {revision_column} keeps paying for a while."
+    rows = [
+        ("news", "middle", good),
+        ("news", "middle", good),  # an exact duplicate
+        ("news", "middle", "Rank {revision_column} over {window}."),  # gives away
+        ("value", "vague", "Cheap stocks beat dear ones over time."),  # read as value-
+    ]
+    cand = tmp_path / "c.jsonl"
+    cand.write_text(
+        "".join(
+            json.dumps(
+                dataclasses.asdict(
+                    briefs.Brief(briefs.brief_id(t), m, lv, "pm_note", None, t, "")
+                )
+            )
+            + "\n"
+            for m, lv, t in rows
+        )
+    )
+
+    def chat(messages):
+        return "value-" if "Cheap" in messages[-1]["content"] else "news+"
+
+    counts = write_briefs.build(
+        cand,
+        chat,
+        tmp_path / "bank.jsonl",
+        tmp_path / "review.md",
+        tmp_path / "rejects.jsonl",
+    )
+    bank = briefs.load(tmp_path / "bank.jsonl")
+    assert [b.text for b in bank] == [good]
+    assert sum(counts[("news", "middle")]) == 1
+    assert counts[("value", "vague")] == (0, 0)
+    assert len(counts) == len(economic.MECHANISMS) * len(briefs.LEVELS)
+    rejects = (tmp_path / "rejects.jsonl").read_text().splitlines()
+    reasons = [json.loads(line)["reason"] for line in rejects]
+    assert any("gives away" in r for r in reasons)
+    assert any("value-" in r for r in reasons)
+    assert "keeps paying" in (tmp_path / "review.md").read_text()
+
+
+def test_client_names_missing_key(monkeypatch):
+    monkeypatch.delenv("BRIEF_TEST_KEY", raising=False)
+    entry = {"model": "m", "base_url": "http://x/v1", "api_key_var": "BRIEF_TEST_KEY"}
+    with pytest.raises(KeyError, match="BRIEF_TEST_KEY"):
+        write_briefs.chat_client(entry)
+
+
+def test_client_retries_then_raises(monkeypatch):
+    calls = []
+
+    def busy(request, timeout):
+        calls.append(request)
+        raise urllib.error.HTTPError(request.full_url, 429, "busy", {}, None)
+
+    monkeypatch.setattr(write_briefs.urllib.request, "urlopen", busy)
+    monkeypatch.setenv("BRIEF_TEST_KEY", "k")
+    sleeps = []
+    entry = {"model": "m", "base_url": "http://x/v1", "api_key_var": "BRIEF_TEST_KEY"}
+    chat = write_briefs.chat_client(entry, sleep=sleeps.append)
+    with pytest.raises(urllib.error.HTTPError):
+        chat([{"role": "user", "content": "hi"}])
+    assert len(calls) == 4
+    assert sleeps == [2, 4, 8]

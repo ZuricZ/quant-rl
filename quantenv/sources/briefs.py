@@ -250,7 +250,7 @@ def assign_split(
     )
 
 
-def _check(brief: Brief, line: int) -> None:
+def _check(brief: Brief, line: int, splits: tuple[str, ...]) -> None:
     """Raises `ValueError` naming `line` if a record is malformed."""
     if brief.mechanism not in economic.MECHANISMS:
         problem = f"unknown mechanism {brief.mechanism!r}"
@@ -263,7 +263,7 @@ def _check(brief: Brief, line: int) -> None:
         and brief.condition not in (CONDITIONS[brief.mechanism])
     ):
         problem = f"condition {brief.condition!r} not allowed for {brief.mechanism}"
-    elif brief.split not in SPLITS:
+    elif brief.split not in splits:
         problem = f"unknown split {brief.split!r}"
     elif brief.id != brief_id(brief.text):
         problem = f"id {brief.id!r} is not the text's"
@@ -272,11 +272,13 @@ def _check(brief: Brief, line: int) -> None:
     raise ValueError(f"line {line}: {problem}")
 
 
-def load(path: Path) -> tuple[Brief, ...]:
-    """Reads a bank.
+def load(path: Path, *, candidates: bool = False) -> tuple[Brief, ...]:
+    """Reads a bank, or a file of candidates.
 
     Args:
         path: A JSON Lines file of briefs, as `dump` writes it.
+        candidates: Whether the briefs are candidates, not yet split (split
+            "").
 
     Returns:
         The briefs, in file order.
@@ -287,7 +289,7 @@ def load(path: Path) -> tuple[Brief, ...]:
     bank = []
     for line, row in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         brief = Brief(**json.loads(row))
-        _check(brief, line)
+        _check(brief, line, ("",) if candidates else SPLITS)
         bank.append(brief)
     return tuple(bank)
 
