@@ -5,16 +5,20 @@
 # - Length penalty: prime-rl's `cost` type, r - clamp(weight * cost, 0, 1)
 #   per rollout, cost = output tokens + 0.25 * new input tokens (prompts and
 #   tool responses, each counted once). weight = 1e-5 makes 16,384 output
-#   tokens cost 0.16, about one typical valid score (0.14 to 0.17 in the 27
-#   November OpenRouter check), and a median reply (2,858 tokens) about 0.03.
-#   A valid alpha still beats an invalid one (-1.0) at any length.
+#   tokens cost 0.16, below the spread of honest rewards (sd 0.22 over the
+#   day 15 and 16 rollouts, regraded under spec Decision 38), and a median
+#   reply (2,858 tokens) about 0.03. Every rollout of a trained group pays,
+#   failed or not, so at equal length an honest alpha (reward above 0) still
+#   beats a failure (0); a long honest one can fall below a short failure.
 # - Not the `linear` type: it scales the penalty by the group's mean reward,
-#   unclamped (prime-rl orchestrator/algo/grpo.py, score_group). Our rewards
-#   go to -1.0 (invalid) and -1.5 (flagged), so a mixed group such as
-#   [0.2, -1, -1, 0.1] has a negative mean and `linear` would reward length.
-# - Groups with no positive reward are never charged, and rollouts stopped by
-#   max_turn_tokens are exempt (prime-rl's default skip_stop_conditions): a
-#   reply cut off mid-turn already scores -1.0 for having no alpha.
+#   unclamped (prime-rl orchestrator/algo/grpo.py, score_group). It was ruled
+#   out when rewards went to -1.0 and -1.5, which made the mean negative and
+#   rewarded length; rewards are in [0, 1] since Decision 38, but `cost` is
+#   kept because it does not depend on the rest of the group.
+# - Groups with no positive reward (all failed) are never trained on or
+#   charged, and rollouts stopped by max_turn_tokens are exempt (prime-rl's
+#   default skip_stop_conditions): a reply cut off mid-turn already scores 0
+#   for having no alpha.
 # - length_penalty is a live field: a config update can change the weight or
 #   turn it off while the run is going.
 # - Context: an episode holds up to 40 turns (taskset MAX_TURNS) with tool

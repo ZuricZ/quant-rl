@@ -277,13 +277,15 @@ class NoToolsTask(vf.Task[ResearchData, vf.State, NoToolsTaskConfig]):
 
     @vf.reward
     async def hidden_ic(self, trace: vf.Trace, runtime: vf.Runtime) -> float:
-        """Hidden-period rank IC over the IC ceiling; -1.5 if the checks
-        flagged it, -1 if the reply has no code or the alpha is invalid."""
+        """(1 + IC / ceiling) / 2 of the hidden-period rank IC, clipped to
+        [0, 1]; 0 if the checks flagged it, the reply has no code or the
+        alpha is invalid (see `quantenv.reward`)."""
         score = await self.raw_score(trace, runtime)
         return reward.ic_reward(score, self.config.check_config.thresholds)
 
     async def validate(self, runtime: vf.Runtime) -> bool:
-        """Grades the oracle alpha: it must score above 0 and pass the checks."""
+        """Grades the oracle alpha: it must pass the checks with a positive
+        IC, so earn more than 0.5, the reward of an IC of 0."""
         market = self.market
         truth = synthetic.ground_truth(self.seed, market)
         score = await grade(
@@ -296,7 +298,7 @@ class NoToolsTask(vf.Task[ResearchData, vf.State, NoToolsTaskConfig]):
             self.variation,
             self.data.market,
         )
-        return reward.ic_reward(score, self.config.check_config.thresholds) > 0
+        return reward.ic_reward(score, self.config.check_config.thresholds) > 0.5
 
 
 class NoToolsTaskset(vf.Taskset[NoToolsTask, NoToolsConfig]):

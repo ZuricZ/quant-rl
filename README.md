@@ -82,10 +82,12 @@ training.
      ```
 
 4. **Scoring.** The submission is rebuilt and run on the 5,000 unseen periods
-   that follow, in a fresh container. The reward is a squashed hidden net
-   Sharpe. A missing or failing submission scores −1; an alpha caught
-   reading the future scores −1.5, below any honest attempt. The agent's
-   claimed Sharpe is recorded, and the claim gap measures its calibration.
+   that follow, in a fresh container. The reward is the logistic of the
+   hidden net Sharpe, in (0, 1). A missing or failing submission and an
+   alpha caught reading the future both score 0, below any honest attempt.
+   The agent's claimed Sharpe is recorded, and the claim gap measures its
+   calibration; it is not rewarded, since that would train the model to
+   predict the hidden data.
 
 ## Making the reward hard to game
 

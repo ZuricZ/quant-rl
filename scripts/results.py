@@ -6,13 +6,14 @@ optionally the per-task rows of `scripts/run_baselines.py --out`. Episodes
 that ended in an infrastructure error (the trace is not `ok`) are left out of
 the table and counted separately: the model is not to blame.
 
-Runs of either taskset work. The reward column is each taskset's own: tanh of
-the hidden net Sharpe over 3 for `quant-research`, the hidden rank IC over the
-IC ceiling for `quant-research-notools` (`quantenv.reward`), so compare
-rewards only within one taskset. No-tools episodes make no claim and run no
-backtest, so they have no claim gap and no budget, and the claim-gap tables
-leave them out; compare them with `run_baselines.py --taskset
-quant-research-notools`.
+Runs of either taskset work. The reward column is each taskset's own: the
+logistic of the hidden net Sharpe for `quant-research`, the hidden rank IC
+mapped onto [0, 1] for `quant-research-notools` (`quantenv.reward`), so
+compare rewards only within one taskset, and not with runs scored before
+Decision 38 (11 December 2026), which used signed rewards. No-tools
+episodes make no claim and run no backtest, so they have no claim gap and
+no budget, and the claim-gap tables leave them out; compare them with
+`run_baselines.py --taskset quant-research-notools`.
 
 The claim-gap analysis groups by backtest budget, which each chunk's resolved
 vf-run config records: within a budget the model nearly always uses all of

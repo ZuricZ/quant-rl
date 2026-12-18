@@ -54,7 +54,7 @@ base_url = "https://openrouter.ai/api/v1"
 api_key_var = "OPENROUTER_API_KEY"
 sampling = { temperature = 0.6, top_p = 0.95, max_tokens = 8192 }
 
-# The brief bank's writer and checker (`scripts/write_briefs.py`, Decision 38),
+# The brief bank's writer and checker (`scripts/write_briefs.py`, Decision 39),
 # not agents. Different families, and the checker is not the Qwen model under
 # evaluation, which would keep only ideas it already reads right. Small models
 # are enough for 1 to 4 sentences: about $0.10 for two rounds and the checks.

@@ -163,7 +163,8 @@ def test_reward_is_the_hidden_ic_over_the_ceiling(graded):
     verdict = judge.judge(score, thresholds)
     ic = score["performance"]["ic"]
     assert score["invalid"] == 0 and verdict.flags["lookahead"] == 0
-    assert value == pytest.approx(ic / thresholds.max_ic)
+    # Decision 38: (1 + IC / ceiling) / 2, clipped to [0, 1].
+    assert value == pytest.approx(min(max((1 + ic / thresholds.max_ic) / 2, 0.0), 1.0))
     outcome = asyncio.run(task.outcome(trace, None))
     assert outcome["raw_ic"] == pytest.approx(ic)
     assert outcome["no_code"] == 0

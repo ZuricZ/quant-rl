@@ -1,6 +1,6 @@
 # Brief bank
 
-The economic market's brief bank (spec, Decision 38), written by
+The economic market's brief bank (spec, Decision 39), written by
 `scripts/write_briefs.py`. **Pending:** the owner's run has not been made.
 
 ## Commands
