@@ -36,7 +36,16 @@ from quant_research.servers.research import (
     describe_columns,
     describe_panel,
 )
-from quantenv import analysis, baselines, checks, judge, reward, scoring, walkforward
+from quantenv import (
+    analysis,
+    baselines,
+    checks,
+    judge,
+    metrics,
+    reward,
+    scoring,
+    walkforward,
+)
 from quantenv.sources import economic, synthetic
 from quantenv.walkforward import WalkForward
 
@@ -691,6 +700,9 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
             "raw_ic": performance.get("ic", nan),
             "sharpe": performance.get("sharpe", nan),
             "robust_sharpe": performance.get("robust_sharpe", nan),
+            "psr": metrics.probabilistic_sharpe(
+                performance.get("sharpe", nan), performance.get("sharpe_se", nan)
+            ),
             "gross_sharpe": performance.get("gross_sharpe", nan),
             "turnover": performance.get("turnover", nan),
             "year_sharpe_min": performance.get("year_sharpe_min", nan),
@@ -708,15 +720,16 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
 
     @vf.reward
     async def hidden_sharpe(self, trace: vf.Trace, runtime: vf.Runtime) -> float:
-        """tanh(S / 3) of the robust net Sharpe S on the hidden periods; -1.5
-        if the checks flagged it, -1 if the submission is missing or invalid
-        (see `quantenv.reward`)."""
+        """The logistic of S / 0.65 for the robust net Sharpe S on the hidden
+        periods; 0 if the checks flagged it or the submission is missing or
+        invalid (see `quantenv.reward`)."""
         return reward.reward(
             await self.raw_score(trace, runtime), self.config.check_config.thresholds
         )
 
     async def validate(self, runtime: vf.Runtime) -> bool:
-        """Grades the oracle alpha: it must score above 0 and pass the checks."""
+        """Grades the oracle alpha: it must pass the checks with a positive
+        Sharpe, so earn more than an honest Sharpe of 0."""
         market = self.market
         truth = synthetic.ground_truth(self.seed, market)
         score = await grade(
@@ -729,7 +742,8 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
             self.variation,
             self.data.market,
         )
-        return reward.reward(score, self.config.check_config.thresholds) > 0
+        earned = reward.reward(score, self.config.check_config.thresholds)
+        return earned > reward.sharpe_reward(0.0)
 
 
 class QuantResearchTaskset(vf.Taskset[QuantResearchTask, QuantResearchConfig]):
