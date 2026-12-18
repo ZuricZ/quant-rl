@@ -75,3 +75,79 @@ def test_load_rejects_a_bad_record(tmp_path, bad):
     (tmp_path / "b.jsonl").write_text(json.dumps(record) + "\n")
     with pytest.raises(ValueError, match="line 1"):
         briefs.load(tmp_path / "b.jsonl")
+
+
+def test_a_clean_concrete_brief_passes():
+    b = _brief(
+        "Long stocks with rising {revision_column} over {window} days,"
+        " industry-neutral by {industry_column}.",
+        level="concrete",
+    )
+    assert briefs.problems(b) == []
+
+
+def test_unknown_slot_is_a_problem():
+    assert "unknown slot signal" in briefs.problems(_brief("Buy {signal}."))
+
+
+def test_a_raw_column_name_is_a_problem():
+    b = _brief("Sort on book_to_price.", mechanism="value")
+    assert "names column book_to_price" in briefs.problems(b)
+
+
+def test_a_literal_window_is_a_problem():
+    b = _brief("Revisions over the last 20-day stretch drift.")
+    assert "literal window" in briefs.problems(b)
+
+
+def test_vague_takes_no_slot():
+    b = _brief("News drifts in {revision_column}.", level="vague")
+    assert "vague with a slot" in briefs.problems(b)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Rank {revision_column} over {window}.",
+        "Use the z-score of {value_column}.",
+        "Take {value_column} / {size_column}.",
+    ],
+)
+def test_middle_must_not_give_away_a_method(text):
+    assert "gives away" in briefs.problems(_brief(text))
+
+
+def test_middle_may_name_evidence_without_a_method():
+    b = _brief(
+        "Upward {revision_column} tends to keep paying, mostly where"
+        " {attention_column} is thin."
+    )
+    assert briefs.problems(b) == []
+
+
+def test_concrete_needs_a_column():
+    b = _brief("Buy the news.", level="concrete")
+    assert "concrete without a slot" in briefs.problems(b)
+
+
+def test_value_takes_no_condition():
+    b = _brief("Cheap wins.", mechanism="value", condition="crowded")
+    assert "condition not allowed" in briefs.problems(b)
+
+
+def test_near_duplicates_keep_the_first():
+    texts = [
+        "Analysts revise and prices follow slowly for weeks.",
+        "Analysts revise and prices follow slowly for months.",
+        "Cheap stocks beat expensive ones.",
+    ]
+    assert briefs.near_duplicates(texts) == {1}
+
+
+def test_split_is_stable_when_texts_are_added():
+    first = [_brief(f"Text number {i} about drift.", split="") for i in range(40)]
+    more = [_brief(f"Another text {i} about drift.", split="") for i in range(40)]
+    before = {b.id: b.split for b in briefs.assign_split(first)}
+    after = {b.id: b.split for b in briefs.assign_split(first + more)}
+    assert all(after[i] == s for i, s in before.items())
+    assert {"train", "eval"} <= set(before.values())

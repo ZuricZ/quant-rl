@@ -12,7 +12,7 @@ import dataclasses
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from quantenv.sources import economic
@@ -140,6 +140,114 @@ def example_fill(text: str) -> str:
     """
     values = {name: columns[0] for name, columns in SLOTS.items() if columns}
     return fill(text, values | {"return_column": "ret", WINDOW: "20"})
+
+
+# A window written as a number of time units: windows go through `{window}`.
+_LITERAL_WINDOW = re.compile(
+    r"\b\d+\s*-?\s*(day|week|month|year|period|bar)s?\b", re.IGNORECASE
+)
+# Tokens of a formula (spec, check 2).
+_FORMULA = re.compile(
+    r"[=*/^]| \+ |z-score|zscore|rank\(|log\(|ema\(|mean\(|std\(|regress"
+    r"|residualis|residualiz",
+    re.IGNORECASE,
+)
+# Catalogue names a text must not write out. Names without an underscore
+# ("industry", "volume", "turnover") are ordinary words a brief may use.
+_COLUMN_NAMES = tuple(name for name in economic.CATALOGUE if "_" in name)
+_WORD = re.compile(r"[a-z0-9_{}]+")
+
+
+def problems(brief: Brief) -> list[str]:
+    """The reasons a candidate fails the bank's code checks.
+
+    Args:
+        brief: A candidate.
+
+    Returns:
+        One reason per failed rule, in rule order; empty if it passes.
+    """
+    names = slots(brief.text)
+    columns = {name for name in names if name != WINDOW}
+    bare = _SLOT.sub(" ", brief.text)
+    found = [f"unknown slot {name}" for name in sorted(names - {*SLOTS, WINDOW})]
+    found += [
+        f"names column {name}"
+        for name in _COLUMN_NAMES
+        if re.search(rf"\b{name}\b", bare)
+    ]
+    if _LITERAL_WINDOW.search(brief.text):
+        found.append("literal window")
+    if brief.level == "vague" and names:
+        found.append("vague with a slot")
+    if (
+        brief.level == "middle"
+        and columns
+        and (WINDOW in names or _FORMULA.search(bare))
+    ):
+        found.append("gives away")
+    if brief.level == "concrete" and not columns:
+        found.append("concrete without a slot")
+    if brief.condition is not None and brief.condition not in CONDITIONS.get(
+        brief.mechanism, ()
+    ):
+        found.append("condition not allowed")
+    return found
+
+
+def _shingles(text: str) -> set[tuple[str, ...]]:
+    """A text's word 3-grams, lower-cased, punctuation dropped, slots kept."""
+    words = _WORD.findall(text.lower())
+    return {tuple(words[i : i + 3]) for i in range(max(len(words) - 2, 1))}
+
+
+def near_duplicates(texts: Sequence[str], threshold: float = 0.5) -> set[int]:
+    """The texts too like an earlier one (spec, check 4).
+
+    Args:
+        texts: Candidate texts, in order of preference.
+        threshold: Jaccard similarity of word 3-grams at which a later text
+            counts as a duplicate.
+
+    Returns:
+        The indices of the later texts of each similar pair.
+    """
+    kept: list[set[tuple[str, ...]]] = []
+    dropped = set()
+    for i, text in enumerate(texts):
+        grams = _shingles(text)
+        if any(len(grams & k) / len(grams | k) >= threshold for k in kept):
+            dropped.add(i)
+        else:
+            kept.append(grams)
+    return dropped
+
+
+def assign_split(
+    briefs: Iterable[Brief], eval_share: float = 0.25
+) -> tuple[Brief, ...]:
+    """Puts each brief in train or eval, by a hash of its id.
+
+    A brief's split depends on it alone, so a rebuilt bank with more texts
+    keeps every earlier text's split.
+
+    Args:
+        briefs: The briefs.
+        eval_share: The expected share of eval briefs.
+
+    Returns:
+        The briefs, in order, with `split` set.
+    """
+    return tuple(
+        dataclasses.replace(
+            b,
+            split="eval"
+            if int(hashlib.sha256(b"split:" + b.id.encode()).hexdigest(), 16) / 16**64
+            < eval_share
+            else "train",
+        )
+        for b in briefs
+    )
 
 
 def _check(brief: Brief, line: int) -> None:
