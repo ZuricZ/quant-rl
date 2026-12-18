@@ -56,6 +56,36 @@ SLOTS: dict[str, tuple[str, ...]] = {
 }
 # The lookback slot of concrete briefs.
 WINDOW = "window"
+# Slots any mechanism's brief may use: grouping, size and the return.
+_SHARED_SLOTS = ("industry_column", "size_column", "return_column")
+# Each mechanism's own column slots. Attention and crowding are conditions,
+# so only a mechanism with conditions may use them.
+_OWN_SLOTS: dict[str, tuple[str, ...]] = {
+    "news": ("revision_column", "surprise_column"),
+    "value": ("value_column",),
+    "reversal": (),
+    "factor_momentum": (),
+}
+_CONDITION_SLOTS = ("attention_column", "crowding_column")
+
+
+def allowed_slots(mechanism: str) -> tuple[str, ...]:
+    """The column slots a brief about `mechanism` may use.
+
+    A brief that leans on another mechanism's columns points the agent at
+    that mechanism, which the checker's label does not catch.
+
+    Args:
+        mechanism: One of `economic.MECHANISMS`.
+
+    Returns:
+        The slot names, in `SLOTS` order.
+    """
+    allowed = {*_SHARED_SLOTS, *_OWN_SLOTS[mechanism]}
+    if CONDITIONS[mechanism]:
+        allowed.update(_CONDITION_SLOTS)
+    return tuple(name for name in SLOTS if name in allowed)
+
 
 _SLOT = re.compile(r"\{([A-Za-z0-9_]+)\}")
 
@@ -192,6 +222,10 @@ def problems(brief: Brief) -> list[str]:
     ]
     if _LITERAL_WINDOW.search(brief.text):
         found.append("literal window")
+    found += [
+        f"slot of another mechanism {name}"
+        for name in sorted(columns & SLOTS.keys() - set(allowed_slots(brief.mechanism)))
+    ]
     if brief.level == "vague" and names:
         found.append("vague with a slot")
     if (

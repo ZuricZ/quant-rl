@@ -170,7 +170,7 @@ def writer_messages(
     Returns:
         A system and a user message.
     """
-    slot_list = ", ".join("{" + name + "}" for name in briefs.SLOTS)
+    slot_list = ", ".join("{" + name + "}" for name in briefs.allowed_slots(mechanism))
     rules = (
         "You write research ideas for an equity researcher. Each idea is 1 to 4"
         " sentences, at most 80 words. Refer to data only through these slots,"

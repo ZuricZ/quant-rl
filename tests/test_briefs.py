@@ -145,6 +145,73 @@ def test_concrete_needs_a_column():
     assert "concrete without a slot" in briefs.problems(b)
 
 
+@pytest.mark.parametrize(
+    ("mechanism", "text", "slot"),
+    [
+        (
+            "value",
+            "Cheap names gap back where {crowding_column} is low.",
+            "crowding_column",
+        ),
+        (
+            "reversal",
+            "Fade moves with no {surprise_column} behind them.",
+            "surprise_column",
+        ),
+        (
+            "factor_momentum",
+            "Strong groups persist on {revision_column}.",
+            "revision_column",
+        ),
+        (
+            "factor_momentum",
+            "Strong groups persist when {attention_column} is thin.",
+            "attention_column",
+        ),
+        (
+            "factor_momentum",
+            "Trends in {value_column} spreads persist.",
+            "value_column",
+        ),
+        ("news", "Revisions drift where {value_column} is low.", "value_column"),
+    ],
+)
+def test_a_brief_uses_only_its_mechanisms_columns(mechanism, text, slot):
+    b = _brief(text, mechanism=mechanism)
+    assert f"slot of another mechanism {slot}" in briefs.problems(b)
+
+
+@pytest.mark.parametrize(
+    ("mechanism", "text"),
+    [
+        (
+            "news",
+            "Revisions in {revision_column} drift where {attention_column} is thin.",
+        ),
+        (
+            "news",
+            "Surprises in {surprise_column} drift where {crowding_column} is low.",
+        ),
+        ("value", "Cheap {value_column} names within each {industry_column} catch up."),
+        (
+            "reversal",
+            "Recent {return_column} losers bounce where {crowding_column} is high.",
+        ),
+        (
+            "reversal",
+            "Moves bounce in big {size_column} names with heavy {attention_column}.",
+        ),
+        (
+            "factor_momentum",
+            "Strong {industry_column} groups by {return_column} persist.",
+        ),
+    ],
+)
+def test_shared_and_condition_slots_are_allowed(mechanism, text):
+    b = _brief(text, mechanism=mechanism)
+    assert not [p for p in briefs.problems(b) if p.startswith("slot of another")]
+
+
 def test_value_takes_no_condition():
     b = _brief("Cheap wins.", mechanism="value", condition="crowded")
     assert "condition not allowed" in briefs.problems(b)
@@ -497,3 +564,11 @@ def test_build_keeps_labels_paid_before_a_crash(tmp_path):
     with pytest.raises(TimeoutError):
         _build(tmp_path, cand, flaky)
     assert len((tmp_path / "labels.jsonl").read_text().splitlines()) == 1
+
+
+def test_writer_is_offered_only_its_mechanisms_slots():
+    system = write_briefs.writer_messages("value", "middle", "pm_note", None, 3)[0]
+    assert "{value_column}" in system["content"]
+    assert "{industry_column}" in system["content"]
+    for other in ("{crowding_column}", "{attention_column}", "{revision_column}"):
+        assert other not in system["content"]
