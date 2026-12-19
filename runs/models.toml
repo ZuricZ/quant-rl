@@ -54,6 +54,23 @@ base_url = "https://openrouter.ai/api/v1"
 api_key_var = "OPENROUTER_API_KEY"
 sampling = { temperature = 0.6, top_p = 0.95, max_tokens = 8192 }
 
+# The brief bank's writer and checker (`scripts/write_briefs.py`, Decision 39),
+# not agents. Different families, and the checker is not the Qwen model under
+# evaluation, which would keep only ideas it already reads right. Small models
+# are enough for 1 to 4 sentences: about $0.10 for two rounds and the checks.
+# The writer samples hot for varied texts; the checker answers with one label.
+[models.brief-writer]
+model = "anthropic/claude-haiku-5.5"
+base_url = "https://openrouter.ai/api/v1"
+api_key_var = "OPENROUTER_API_KEY"
+sampling = { temperature = 1.0, max_tokens = 2048 }
+
+[models.brief-checker]
+model = "deepseek/deepseek-v4.1-flash-1214"
+base_url = "https://openrouter.ai/api/v1"
+api_key_var = "OPENROUTER_API_KEY"
+sampling = { temperature = 0.0, max_tokens = 512 }
+
 # Local: vLLM on your own GPU, started with scripts/serve_vllm.sh.
 [models.qwen3-4b-vllm]
 model = "Qwen/Qwen3-4B"
