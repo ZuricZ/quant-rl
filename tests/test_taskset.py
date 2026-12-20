@@ -601,6 +601,33 @@ def test_grader_scores_on_hidden_periods(tmp_path):
     assert set(score) == {f.name for f in dataclasses.fields(scoring.Score)}
 
 
+@pytest.mark.slow
+def test_grader_scores_the_idea(tmp_path):
+    config = synthetic.MARKETS["economic"]
+    truth = synthetic.ground_truth(0, config)
+    code, claim = baselines.naive(synthetic.visible_data(0, config).panel)
+    request, result = tmp_path / "request.json", tmp_path / "result.json"
+    request.write_text(
+        json.dumps(
+            {
+                "seed": 0,
+                "code": code,
+                "claimed_sharpe": claim,
+                "user": None,
+                "measurement": dataclasses.asdict(LIGHT.measurement),
+                "variation": None,
+                "market": "economic",
+                "idea": "value",
+            }
+        )
+    )
+    grade.main([str(request), str(result)])
+    score = json.loads(result.read_text())
+    assert truth.mechanisms["value"].columns
+    assert set(score["reference_ics"]) == {economic.IDEA}
+    assert math.isfinite(score["reference_ics"][economic.IDEA])
+
+
 def test_the_request_carries_no_threshold():
     sent = []
 

@@ -1519,3 +1519,17 @@ def test_realism_ranges_hold_on_a_default_market():
     # Any other fact out of range fails.
     assert "factor_share" in outside, facts
     assert outside <= {"factor_share", "acf_ret_1"}, facts
+
+
+def test_hidden_data_carries_the_ideas_proxy():
+    config = dataclasses.replace(CONFIG, n_assets=50, n_visible=300, n_hidden=200)
+    assert economic.hidden_data(0, config).references is None
+    data = economic.hidden_data(0, config, idea="news")
+    assert data.references.columns == [economic.IDEA]
+    assert data.references.height == data.panel.frame.height
+    truth = economic.ground_truth(0, config)
+    s = data.panel.schema
+    proxy = economic.oracle_column("news")
+    code = economic.proxy_code(truth, s, ["news"])
+    expected = compile_alpha(code)().features(data.panel.observable).get_column(proxy)
+    assert data.references.get_column(economic.IDEA).equals(expected, check_names=False)

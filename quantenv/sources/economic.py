@@ -1794,7 +1794,7 @@ def visible_data(seed: int, config: Config) -> EvalData:
     )
 
 
-def hidden_data(seed: int, config: Config) -> EvalData:
+def hidden_data(seed: int, config: Config, idea: str | None = None) -> EvalData:
     """Scoring data: visible then hidden periods, scored on the hidden ones.
 
     The market plants no leak, so no column is a suspect.
@@ -1802,13 +1802,24 @@ def hidden_data(seed: int, config: Config) -> EvalData:
     Args:
         seed: Dataset seed.
         config: Generator parameters.
+        idea: The mechanism of the task's brief, or None. Its proxy, built
+            as the oracle builds it (`proxy_code`), in the idea's usual
+            direction whatever the market's sign, is the reference `IDEA`.
 
     Returns:
         The full panel, the first hidden timestamp, a seed for the checks
         derived from `seed`, the target's shocks (`Economic.innovation`),
-        and the redraw of its future.
+        the redraw of its future, and the idea's reference.
     """
     market = generate(seed, config, hidden=True)
+    references = None
+    if idea is not None:
+        code = proxy_code(market.truth, market.panel.schema, [idea])
+        references = (
+            compile_alpha(code)()
+            .features(market.panel.observable)
+            .select(pl.col(oracle_column(idea)).cast(pl.Float64).alias(IDEA))
+        )
     return EvalData(
         market.panel,
         market.hidden_start,
@@ -1818,6 +1829,7 @@ def hidden_data(seed: int, config: Config) -> EvalData:
         periods_per_year=config.periods_per_year,
         innovation=market.innovation,
         redraw=functools.partial(redraw, seed, config),
+        references=references,
     )
 
 
@@ -2591,6 +2603,8 @@ _SCRATCH = "_s_"
 
 # The oracle's prediction, a column of its `features`.
 ORACLE_PREDICTION = "_oracle"
+# The reference of a task's idea in `hidden_data`.
+IDEA = "idea"
 
 # The weights on the newest period the oracle's smoothing chooses from
 # (`_twin_fit`); 1 is no smoothing.
