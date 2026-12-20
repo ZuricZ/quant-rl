@@ -572,3 +572,195 @@ def test_writer_is_offered_only_its_mechanisms_slots():
     assert "{industry_column}" in system["content"]
     for other in ("{crowding_column}", "{attention_column}", "{revision_column}"):
         assert other not in system["content"]
+
+
+# Serving: a brief picked to fit its market.
+_TRUTH = economic.ground_truth(0, economic.Config())
+# Columns of a market with every slot fillable.
+_ALL_COLUMNS = tuple(economic.CATALOGUE)
+# The column slot of each mechanism's texts in `_bank`.
+_BANK_SLOT = {
+    "news": "revision_column",
+    "value": "value_column",
+    "reversal": "industry_column",
+    "factor_momentum": "industry_column",
+}
+
+
+def _market(**states: tuple[bool, float, float]) -> economic.Truth:
+    """`_TRUTH` with each named mechanism's (on, sign, column IC); the
+    others off."""
+    mechanisms = {
+        name: dataclasses.replace(m, on=False, sign=1.0, column_ic=0.0)
+        for name, m in _TRUTH.mechanisms.items()
+    }
+    for name, (on, sign, ic) in states.items():
+        mechanisms[name] = dataclasses.replace(
+            mechanisms[name], on=on, sign=sign, column_ic=ic
+        )
+    return dataclasses.replace(_TRUTH, mechanisms=mechanisms)
+
+
+def _bank(split="eval"):
+    """A vague, a middle and a concrete text per mechanism, in `split`."""
+    texts = []
+    for mechanism in economic.MECHANISMS:
+        slot = "{" + _BANK_SLOT[mechanism] + "}"
+        texts += [
+            _brief(
+                f"A vague idea about {mechanism}.",
+                mechanism=mechanism,
+                level="vague",
+                split=split,
+            ),
+            _brief(
+                f"A middle idea about {mechanism} in {slot}.",
+                mechanism=mechanism,
+                split=split,
+            ),
+            _brief(
+                f"A concrete idea about {mechanism}: {slot} over {{window}}.",
+                mechanism=mechanism,
+                level="concrete",
+                split=split,
+            ),
+        ]
+    return texts
+
+
+def _serve(
+    truth, seed=1, split="eval", serving=0, bank=None, level=None, columns=_ALL_COLUMNS
+):
+    bank = _bank(split) if bank is None else bank
+    return briefs.serve(
+        bank, truth, columns, "ret", "days", seed, split, serving, level
+    )
+
+
+def test_right_means_on_with_the_usual_sign():
+    truth = _market(news=(True, 1.0, 0.03), reversal=(True, -1.0, 0.02))
+    assert briefs.right(truth, "news")
+    assert not briefs.right(truth, "reversal")
+    assert not briefs.right(truth, "value")
+
+
+def test_idea_share_is_the_squared_column_ic_share():
+    truth = _market(news=(True, 1.0, 0.03), value=(True, 1.0, 0.04))
+    assert briefs.idea_share(truth, "news") == pytest.approx(0.36)
+    assert briefs.idea_share(truth, "value") == pytest.approx(0.64)
+    assert briefs.idea_share(truth, "reversal") == 0.0
+
+
+def test_eval_first_serving_is_right_second_wrong_when_possible():
+    truth = _market(news=(True, 1.0, 0.03), value=(True, 1.0, 0.04))
+    for seed in range(20):
+        assert _serve(truth, seed, serving=0).right
+        assert not _serve(truth, seed, serving=1).right
+
+
+def test_second_serving_differs_from_the_first():
+    every = {m: (True, 1.0, 0.03) for m in economic.MECHANISMS}
+    truth = _market(**every)
+    for seed in range(20):
+        first, second = _serve(truth, seed, serving=0), _serve(truth, seed, serving=1)
+        assert second.right and second.brief.mechanism != first.brief.mechanism
+    # Texts for one mechanism only: the same mechanism, another text.
+    news = [b for b in _bank() if b.mechanism == "news"] + [
+        _brief("Another vague idea about news.", level="vague", split="eval")
+    ]
+    for seed in range(20):
+        first = _serve(truth, seed, serving=0, bank=news, level="vague")
+        second = _serve(truth, seed, serving=1, bank=news, level="vague")
+        assert second.brief.id != first.brief.id
+
+
+def test_all_reversed_serves_wrong_first():
+    truth = _market(news=(True, -1.0, 0.03), reversal=(True, -1.0, 0.02))
+    served = _serve(truth, serving=0)
+    assert not served.right
+    assert served.text
+
+
+def test_unfillable_level_falls_back_to_vague():
+    # News is the only right idea.
+    truth = _market(news=(True, 1.0, 0.03), reversal=(True, -1.0, 0.02))
+    bank = [
+        _brief(
+            "News: {surprise_column} over {window}.", level="concrete", split="eval"
+        ),
+        _brief("News moves slowly.", level="vague", split="eval"),
+    ]
+    no_events = tuple(
+        c for c in _ALL_COLUMNS if c not in briefs.SLOTS["surprise_column"]
+    )
+    for seed in range(20):
+        served = _serve(truth, seed, bank=bank, level="concrete", columns=no_events)
+        assert served.brief.level == "vague"
+
+
+def test_slots_take_this_markets_columns_and_the_window_its_unit():
+    truth = _market(news=(True, 1.0, 0.03), value=(True, 1.0, 0.04))
+    columns = ("industry", "market_cap", "analyst_revisions", "book_to_price")
+    for seed in range(40):
+        served = _serve(truth, seed, level="concrete", columns=columns)
+        assert "{" not in served.text
+        slot = _BANK_SLOT[served.brief.mechanism]
+        assert any(c in served.text for c in set(columns) & set(briefs.SLOTS[slot]))
+        n = int(served.text.split(" over ")[1].split()[0])
+        h = truth.mechanisms[served.brief.mechanism].half_life
+        assert max(1, round(h / 2)) <= n <= max(1, round(2 * h))
+        assert served.text.endswith(f"over {n} days.")
+
+
+def test_train_serves_wrong_about_three_in_ten():
+    truth = _market(news=(True, 1.0, 0.03), value=(True, 1.0, 0.04))
+    wrong = sum(not _serve(truth, seed, split="train").right for seed in range(2000))
+    assert 0.27 < wrong / 2000 < 0.33
+
+
+def test_serve_is_deterministic_and_uses_the_split():
+    truth = _market(news=(True, 1.0, 0.03), value=(True, 1.0, 0.04))
+    bank = _bank("eval") + _bank("train")
+    for split in briefs.SPLITS:
+        a = _serve(truth, 7, split=split, bank=bank)
+        assert a == _serve(truth, 7, split=split, bank=bank)
+        assert a.brief.split == split
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(
+    not (ROOT / "environments" / "quant_research" / "briefs.jsonl").exists(),
+    reason="the bank is not built",
+)
+def test_the_bank_serves_the_calibration_eval_split():
+    from quantenv.sources import synthetic
+
+    bank = briefs.load(ROOT / "environments" / "quant_research" / "briefs.jsonl")
+    levels, wrong, fallbacks = {}, 0, 0
+    for i in range(60):
+        k, serving = i % 30, i // 30
+        seed = synthetic.dataset_seed(k, "calibration", "eval")
+        config = synthetic.task_config(
+            synthetic.variation_seed(k, "eval", seed), synthetic.MARKETS["economic"]
+        )
+        truth = synthetic.ground_truth(seed, config)
+        level = briefs.LEVELS[i % 3]
+        served = briefs.serve(
+            bank,
+            truth,
+            config.schema.features,
+            "ret",
+            "days",
+            seed,
+            "eval",
+            serving,
+            level,
+        )
+        assert "{" not in served.text
+        levels[level] = levels.get(level, 0) + 1
+        wrong += not served.right
+        fallbacks += served.brief.level != level
+    print(f"wrong {wrong} of 60, fallbacks {fallbacks}")
+    assert levels == {level: 20 for level in briefs.LEVELS}
+    assert wrong >= 20
+    assert fallbacks < 10
