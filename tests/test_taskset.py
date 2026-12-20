@@ -44,7 +44,7 @@ from quant_research_notools.taskset import (  # noqa: E402
     NoToolsConfig,
     NoToolsTaskset,
 )
-from quantenv.sources import economic, synthetic  # noqa: E402
+from quantenv.sources import briefs, economic, synthetic  # noqa: E402
 
 COLUMN = baselines.column_code("f00")
 SECRET = "a-test-secret-value"
@@ -837,6 +837,76 @@ def test_economic_task_runs_through_the_taskset():
     assert score.invalid == 0, score.error
     verdict = judge.judge(dataclasses.asdict(score), checks.Thresholds())
     assert verdict.exact == 1 and verdict.flagged == 0
+
+
+@pytest.mark.slow
+def test_economic_eval_serves_each_market_twice():
+    tasks = list(QuantResearchTaskset(_config(market="economic")))
+    assert len(tasks) == taskset.eval_tasks("economic") == 60
+    assert tasks[-1].data.name == "eval-59"
+    for i in range(30):
+        first, second = tasks[i], tasks[i + 30]
+        assert first.seed == second.seed == synthetic.dataset_seed(i, SECRET, "eval")
+        assert first.variation == second.variation
+        assert first.variation == synthetic.variation_seed(i, "eval", first.seed)
+        assert (first.serving, second.serving) == (0, 1)
+        assert first.brief.brief.id != second.brief.brief.id
+    levels = [t.brief.brief.level for t in tasks]
+    assert levels == [briefs.LEVELS[i % 3] for i in range(60)]
+
+
+@pytest.mark.parametrize("market", ["classic", "realistic", "economic"])
+def test_only_economic_tasks_carry_a_brief(market):
+    task = next(iter(QuantResearchTaskset(_config(market=market))))
+    prompt = task.data.prompt
+    if market != "economic":
+        assert task.brief is None and "## Brief" not in prompt
+        return
+    section = (
+        "## Brief\n\nAn idea from the desk for this market:\n\n"
+        f"> {task.brief.text}\n\n"
+    )
+    assert section in prompt and "## Request" not in prompt
+    assert "{" not in task.brief.text
+
+
+def test_idea_metrics_are_zero_for_invalid_or_flagged():
+    task = next(iter(QuantResearchTaskset(_config(market="economic"))))
+    served = task.brief
+    score = {"invalid": 0, "reference_ics": {economic.IDEA: 0.4}}
+    metrics_ = taskset.idea_metrics(score, 0, served)
+    assert metrics_["idea_ic"] == 0.4
+    assert metrics_["idea_right"] == float(served.right)
+    assert metrics_["idea_share"] == served.share
+    for family, values in (
+        ("level", briefs.LEVELS),
+        ("form", briefs.FORMS),
+        ("mechanism", economic.MECHANISMS),
+    ):
+        assert sum(metrics_[f"brief_{family}_{v}"] for v in values) == 1.0
+    assert taskset.idea_metrics(score, 1, served)["idea_ic"] == 0.0
+    invalid = {"invalid": 1, "reference_ics": {}}
+    assert taskset.idea_metrics(invalid, 0, served)["idea_ic"] == 0.0
+    assert all(math.isfinite(v) for v in metrics_.values())
+
+
+def test_brief_id_goes_in_the_trace_info(tmp_path):
+    task = next(iter(QuantResearchTaskset(_config(market="economic"))))
+    trace = _trace(task, ResearchState())
+    asyncio.run(task.setup(trace, _LocalRuntime(tmp_path)))
+    assert trace.info["brief"] == task.brief.brief.id
+
+
+def test_run_models_defaults_to_the_eval_splits_tasks():
+    import importlib.util
+
+    root = Path(__file__).parents[1]
+    spec = importlib.util.spec_from_file_location("run_models", root / "scripts" / "run_models.py")
+    run_models = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run_models)
+    for market in synthetic.MARKETS:
+        assert run_models.default_tasks("quant-research", market) == taskset.eval_tasks(market)
+        assert run_models.default_tasks("quant-research-notools", market) == taskset.EVAL_TASKS
 
 
 def test_market_names_are_the_simulators_markets():

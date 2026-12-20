@@ -28,7 +28,7 @@ and pass `--image` for `--runtime prime`.
 
 Usage:
     uv run python scripts/run_models.py --secret S qwen3_5-9b [...]
-        [--taskset quant-research] [--split eval] [--tasks 30] [--rollouts 3]
+        [--taskset quant-research] [--split eval] [--tasks N] [--rollouts 3]
         [--concurrency 4] [--market realistic]
         [--chunk 4] [--runtime docker] [--out outputs/models]
         [--budget N] [--vf-config overrides.toml] [--dry-run]
@@ -74,6 +74,10 @@ VF_RUN = str(Path(sys.executable).with_name("vf-run"))
 REGISTRY = ROOT / "runs" / "models.toml"
 # The main taskset first: the default.
 TASKSETS = ("quant-research", "quant-research-notools")
+# Markets the main taskset's eval split serves several times, and how often
+# (`quant_research.taskset.SERVINGS`, which this script does not import: the
+# taskset needs Linux).
+SERVINGS = {"economic": 2}
 # The markets a task can name (`quantenv.sources.synthetic.MARKETS`), the
 # default first; written out so this script imports no quantenv code.
 MARKETS = ("realistic", "classic", "economic")
@@ -281,6 +285,20 @@ def _positive(text: str) -> int:
     return value
 
 
+def default_tasks(taskset: str, market: str) -> int:
+    """Tasks of a run without `--tasks`: the eval split's 30 markets, each
+    served as often as the main taskset serves it (once on no-tools).
+
+    Args:
+        taskset: One of `TASKSETS`.
+        market: One of `MARKETS`.
+
+    Returns:
+        The number of tasks.
+    """
+    return 30 * (SERVINGS.get(market, 1) if taskset == TASKSETS[0] else 1)
+
+
 def main() -> None:
     """Parses arguments and runs each requested model in turn."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -291,7 +309,9 @@ def main() -> None:
     parser.add_argument(
         "--market", choices=MARKETS, default=MARKETS[0]
     )
-    parser.add_argument("--tasks", type=_positive, default=30)
+    parser.add_argument(
+        "--tasks", type=_positive, help="default: the eval split's tasks"
+    )
     parser.add_argument("--rollouts", type=_positive, default=3)
     parser.add_argument("--concurrency", type=_positive, default=4)
     parser.add_argument("--chunk", type=_positive, default=4, help="tasks per vf-run")
@@ -303,6 +323,8 @@ def main() -> None:
     parser.add_argument("--vf-config", type=Path, help="TOML of vf-run settings")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+    if args.tasks is None:
+        args.tasks = default_tasks(args.taskset, args.market)
 
     models = load_models(args.registry)
     unknown = [m for m in args.models if m not in models]
