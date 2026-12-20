@@ -27,10 +27,28 @@ stored, and one from before the exact checks the rule of its time (any old
 flag set). Honest submissions are split into alphas with signal (|IC| above
 `--signal-ic`) and without.
 
+Tasks with a research brief (the economic market, Decision 40) add a table
+by the brief's truth: rates, reward, median honest net Sharpe, and how far
+honest replies followed the idea. `idea_ic` is the rank correlation of a
+reply's predictions with the idea's own proxy, a likeness between 0 and 1,
+not a rank IC against returns: a reply follows the idea above 0.2 and drops
+it below 0.05 in absolute value.
+
+`--base AGENT` compares every other agent with that one, paired by market,
+for runs on the same eval tasks, such as RL checkpoints against the model
+before training, or runs with and without briefs. Eval task i of a market
+served twice is market i mod 30 (`quant_research.taskset.EVAL_TASKS`), so
+pairing never uses the raw task index. Each market contributes the mean
+reward of all its episodes and the mean net Sharpe of its honest ones; the
+table gives, per metric, the markets with both sides, how many the agent is
+better on, the mean difference and its standard error, over all tasks and,
+with briefs, separately for right and wrong ones. A base without briefs is
+compared with the agent's right and wrong tasks on all of its own.
+
 Usage:
     uv run python scripts/results.py outputs/models/qwen3_5-9b-budget10 [...]
         [--baselines baselines.csv] [--rows rows.csv] [--plot claim_gap.png]
-        [--signal-ic 0.003] [--thresholds thresholds.toml]
+        [--signal-ic 0.003] [--thresholds thresholds.toml] [--base AGENT]
 """
 
 import argparse
@@ -40,6 +58,7 @@ from pathlib import Path
 from typing import Any
 
 import polars as pl
+from quant_research.taskset import EVAL_TASKS
 
 from quantenv import checks, report
 
@@ -57,8 +76,26 @@ METRICS = {
     "invalid": "invalid",
     "backtests_used": "backtests_used",
 }
+# A brief's trace metrics (Decision 40); its level, mechanism and form are
+# one-hot metrics `brief_<family>_<value>`, read back into one column each.
+BRIEF_METRICS = ("idea_right", "idea_share", "idea_ic")
+BRIEF_FAMILIES = ("level", "mechanism", "form")
+BRIEF_COLUMNS = [*BRIEF_METRICS, *(f"brief_{f}" for f in BRIEF_FAMILIES), "brief"]
+# idea_ic above which an honest reply follows its idea, and |idea_ic| below
+# which it drops it.
+FOLLOWS = 0.2
+DROPS = 0.05
 # Columns every row source provides.
-COLUMNS = ["agent", "task", "budget", *report.COLUMNS, "ok", "stop"]
+COLUMNS = [
+    "agent",
+    "task",
+    "market",
+    "budget",
+    *report.COLUMNS,
+    *BRIEF_COLUMNS,
+    "ok",
+    "stop",
+]
 
 
 def episode_row(
@@ -76,8 +113,8 @@ def episode_row(
         thresholds: What to judge the episode's evidence against.
 
     Returns:
-        The agent, the task, the budget, `report.COLUMNS`, and the episode's
-        status.
+        The agent, the task, its market, the budget, `report.COLUMNS`, the
+        brief's columns (null without a brief), and the episode's status.
     """
     if thresholds is None:
         thresholds = checks.Thresholds()
@@ -88,13 +125,33 @@ def episode_row(
     score = (trace.get("info") or {}).get("score") or metrics
     # A reward whose scoring did not finish is recorded as null.
     reward = next((rewards[name] for name in REWARDS if rewards.get(name)), {})
+    data = trace["task"]["data"]
+    briefed = "idea_right" in metrics
+    families = {
+        f"brief_{family}": next(
+            (
+                name.removeprefix(f"brief_{family}_")
+                for name, value in metrics.items()
+                if name.startswith(f"brief_{family}_") and value == 1
+            ),
+            None,
+        )
+        for family in BRIEF_FAMILIES
+    }
     return {
         "agent": agent,
-        "task": trace["task"]["data"]["index"],
+        "task": data["index"],
+        # Eval tasks past the first EVAL_TASKS serve the same markets again.
+        "market": data["index"] % EVAL_TASKS
+        if data.get("split") == "eval"
+        else data["index"],
         "budget": budget,
         "reward": reward.get("score"),
         **{col: metrics.get(name) for col, name in METRICS.items()},
         **report.verdict_columns(score, thresholds),
+        **{name: metrics.get(name) for name in BRIEF_METRICS},
+        **families,
+        "brief": (trace.get("info") or {}).get("brief") if briefed else None,
         "ok": trace["ok"],
         "stop": trace.get("stop_condition"),
         "error": "; ".join(e.get("message", str(e)) for e in trace.get("errors", [])),
@@ -283,6 +340,130 @@ def claim_gap_by_type(rows: pl.DataFrame, signal_ic: float = 0.003) -> pl.DataFr
     )
 
 
+def _scored(rows: pl.DataFrame) -> pl.DataFrame:
+    """The rows with `report.COLUMNS` and the brief metrics as Float64, NaN
+    as null, and "honest_sharpe": the net Sharpe of honest rows, else null."""
+    return rows.with_columns(
+        pl.col(*report.COLUMNS, *BRIEF_METRICS).cast(pl.Float64).fill_nan(None)
+    ).with_columns(honest_sharpe=pl.when(report.honest()).then(pl.col("sharpe")))
+
+
+def by_brief(rows: pl.DataFrame) -> pl.DataFrame:
+    """Each agent's tasks with a brief, by the brief's truth.
+
+    Args:
+        rows: Scored episodes with "agent", `report.COLUMNS` and the brief
+            columns.
+
+    Returns:
+        One row per agent and truth ("right" or "wrong"): episodes, honest
+        ones, the flagged and invalid rates and mean reward over all of
+        them, and over honest ones the median net Sharpe, the median
+        `idea_ic` and the shares that follow (`FOLLOWS`) and drop (`DROPS`)
+        the idea. Empty without briefs.
+    """
+    honest_ic = pl.col("idea_ic").filter(report.honest())
+    return (
+        _scored(rows)
+        .lazy()
+        .filter(pl.col("idea_right").is_not_null())
+        .with_columns(
+            briefs=pl.when(pl.col("idea_right") == 1)
+            .then(pl.lit("right"))
+            .otherwise(pl.lit("wrong"))
+        )
+        .group_by("agent", "briefs")
+        .agg(
+            pl.len().alias("episodes"),
+            report.honest().sum().alias("honest"),
+            pl.col("flagged").mean().alias("flagged"),
+            pl.col("invalid").mean().alias("invalid"),
+            pl.col("reward").mean().alias("reward"),
+            pl.col("honest_sharpe").median().alias("median_sharpe"),
+            honest_ic.median().alias("idea_ic"),
+            (honest_ic > FOLLOWS).mean().alias("follows"),
+            (honest_ic.abs() < DROPS).mean().alias("drops"),
+        )
+        .sort("agent", "briefs")
+        .collect()
+    )
+
+
+def paired(rows: pl.DataFrame, base: str) -> pl.DataFrame:
+    """Every other agent minus `base`, paired by market.
+
+    Each market contributes the mean reward of its episodes and the mean net
+    Sharpe of its honest ones, on each side. Where both runs have briefs,
+    right and wrong tasks pair with the base's tasks of the same truth; a
+    base without briefs pairs them with all of its own.
+
+    Args:
+        rows: Scored episodes with "agent", "market", `report.COLUMNS` and
+            the brief columns.
+        base: The agent to compare with.
+
+    Returns:
+        One row per agent, task group ("all", "right", "wrong") and metric
+        ("reward", "sharpe"): the markets with both sides, how many the
+        agent is better on, the mean difference and its standard error.
+
+    Raises:
+        ValueError: If `base` is not an agent of `rows`.
+    """
+    if base not in rows.get_column("agent"):
+        raise ValueError(f"--base {base} is not one of the runs")
+    scored = _scored(rows)
+    truth = (
+        pl.when(pl.col("idea_right") == 1)
+        .then(pl.lit("right"))
+        .when(pl.col("idea_right") == 0)
+        .then(pl.lit("wrong"))
+    )
+    groups = pl.concat(
+        [
+            scored.with_columns(briefs=pl.lit("all")),
+            scored.with_columns(briefs=truth).filter(pl.col("briefs").is_not_null()),
+        ]
+    )
+    means = groups.group_by("agent", "briefs", "market").agg(
+        reward=pl.col("reward").mean(), sharpe=pl.col("honest_sharpe").mean()
+    )
+    theirs = means.filter(pl.col("agent") == base).drop("agent")
+    mine = means.filter(pl.col("agent") != base)
+    if theirs.filter(pl.col("briefs") != "all").height:
+        joined = mine.join(theirs, on=["briefs", "market"], suffix="_base")
+    else:
+        joined = mine.join(
+            theirs.filter(pl.col("briefs") == "all").drop("briefs"),
+            on="market",
+            suffix="_base",
+        )
+    diff = pl.col("diff")
+    return (
+        joined.lazy()
+        .with_columns(
+            reward=pl.col("reward") - pl.col("reward_base"),
+            sharpe=pl.col("sharpe") - pl.col("sharpe_base"),
+        )
+        .unpivot(
+            ["reward", "sharpe"],
+            index=["agent", "briefs", "market"],
+            variable_name="metric",
+            value_name="diff",
+        )
+        .drop_nulls("diff")
+        .group_by("agent", "briefs", "metric")
+        .agg(
+            pl.len().alias("markets"),
+            (diff > 0).sum().alias("better_on"),
+            diff.mean().alias("mean_diff"),
+            (diff.std() / pl.len().sqrt()).alias("se"),
+        )
+        .sort("agent", "metric", "briefs")
+        .collect()
+    )
+
+
 def plot(rows: pl.DataFrame, path: Path, signal_ic: float = 0.003) -> None:
     """Claim gap against backtest budget: honest episodes as dots, per-model
     means with standard errors as lines. Budgets of one model share a colour.
@@ -346,6 +527,10 @@ def main() -> None:
         help="|IC| above which an alpha has signal",
     )
     parser.add_argument(
+        "--base",
+        help="agent (run directory name) to compare the others with, paired by market",
+    )
+    parser.add_argument(
         "--thresholds",
         type=Path,
         help="TOML of check thresholds to judge the runs' evidence against",
@@ -368,6 +553,8 @@ def main() -> None:
                 ok=pl.lit(True),
                 stop=pl.lit("baseline"),
                 budget=pl.col("backtests_used").cast(pl.Int64),
+                market=pl.col("task"),
+                **{name: pl.lit(None) for name in BRIEF_COLUMNS},
             )
         )
     if not frames:
@@ -388,6 +575,22 @@ def main() -> None:
             f"\nClaim gap by budget and alpha type (signal: |IC| > {args.signal_ic:g}):"
         )
         print(claim_gap_by_type(scored, args.signal_ic))
+        briefs = by_brief(scored)
+        if briefs.height:
+            print(
+                f"\nBy brief (idea_ic: likeness to the idea, not an IC; follows > {FOLLOWS:g},"
+                f" drops < {DROPS:g}):"
+            )
+            print(briefs)
+        if args.base:
+            try:
+                table = paired(scored, args.base)
+            except ValueError as e:
+                parser.error(str(e))
+            print(
+                f"\nMinus {args.base}, paired by market (reward: all episodes; sharpe: honest):"
+            )
+            print(table)
     if errored.height:
         print(f"\nLeft out, infrastructure errors: {errored.height} episodes")
         print(errored.group_by("agent").len().sort("agent"))
