@@ -6,7 +6,7 @@
 # - Model: Qwen/Qwen3.6-35B-A3B, prime-rl's recipe id (recipes/qwen3.6-35b-a3b:
 #   a 256-expert MoE, hybrid Gated DeltaNet, 10 of 40 layers full attention).
 #   That recipe is full fine-tuning at 256k context on 8 + 8 GPUs; this run is
-#   LoRA at 48k, far smaller.
+#   LoRA at 50k, far smaller.
 # - LoRA on prime-rl's default targets (q/k/v/o, gate/up/down and `experts`;
 #   names a layer lacks are ignored), rank 8, lr 5e-5, no weight decay: the
 #   settings the 9B runs used (lora-9b.toml).
@@ -14,17 +14,20 @@
 #   16,384 tokens per turn (1 call in day 18's 2,269 hit it).
 # - Context: day 18's longest episode was 53k tokens with earlier thinking
 #   dropped; kept as one sample, the whole episode is 22k at the median, 42k
-#   at the 90th percentile and 68.6k at most. 49,152 cuts 9 of 120 whole
+#   at the 90th percentile and 68.6k at most. 50,000 cuts 9 of 120 whole
 #   episodes (mean reward 0.31, against 0.52 overall) and 1 context; 32,768
 #   would cut 27 (mean 0.55), good ones among them. So seq_len and
-#   max_model_len are 49,152.
+#   max_model_len are 50,000.
 # - Length penalty: `cost`, r - clamp(weight * cost, 0, 1), cost = output
-#   tokens + 0.25 * new input tokens. Day 18's cost was 16.8k at the median,
-#   25k at the 90th percentile and 40.8k at most, so weight 2e-6 charges
-#   0.034, 0.050 and 0.082: below the 0.23 spread of honest rewards. (The 9B
-#   tools run's 1e-5 would charge 0.17 at the median here.) Longer episodes
-#   already score worse (Spearman -0.20 on day 18), so the penalty and the
-#   reward agree. Groups where every rollout failed are not trained on or
+#   tokens + 0.25 * new input tokens. The target is a median cost of 10k
+#   (owner, 20 December 2026); day 18's was 16.8k, and only 4 of its 120
+#   episodes cost 10k or less. The penalty is linear, so the weight sets the
+#   slope, not the target: 3.4e-6 charges a 10k episode 0.034, what day 18's
+#   median would have paid at 2e-6, and day 18's median, 90th percentile
+#   (25k) and longest (40.8k) 0.057, 0.085 and 0.139, all below the 0.23
+#   spread of honest rewards. (The 9B tools run's 1e-5 would charge 0.17 at
+#   day 18's median.) Longer episodes already score worse (Spearman -0.20
+#   on day 18), so the penalty and the reward agree. Groups where every rollout failed are not trained on or
 #   charged, and rollouts cut at max_turn_tokens are exempt (prime-rl's
 #   default skip_stop_conditions). A live field: a config update can change
 #   it while the run goes.
@@ -41,7 +44,7 @@
 #   weights are about 70 GB, so pick 96 GB cards: on an 80 GB H100 they leave
 #   about 10 GB for activations and KV cache. RTX_PRO_6000B_96GB is $3.89 per
 #   GPU-hour, $7.78 an hour for the run (`prime train gpus`, 20 December
-#   2026). Not measured: if the trainer runs out of memory on a 48k sample,
+#   2026). Not measured: if the trainer runs out of memory on a 50k sample,
 #   use num_train_gpus = 2.
 #
 #   prime train validate runs/prime-rl/lora-35b-economic.toml
@@ -52,7 +55,7 @@
 # lora-9b.toml.
 mode = "rl"
 max_steps = 100
-seq_len = 49152
+seq_len = 50000
 
 [deployment]
 num_train_gpus = 1
@@ -85,7 +88,7 @@ type = "grpo"
 
 [orchestrator.train.algo.length_penalty]
 type = "cost"
-weight = 2e-6
+weight = 3.4e-6
 num_output_tokens_weight = 1.0
 num_input_tokens_weight = 0.25
 
@@ -132,7 +135,7 @@ interval = 25
 keep_last = 2
 
 [inference.vllm]
-max_model_len = 49152
+max_model_len = 50000
 
 # Text-only RL: skip the vision encoder (prime-rl's recipe).
 [inference.vllm.limit_mm_per_prompt]
