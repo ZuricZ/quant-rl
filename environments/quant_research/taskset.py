@@ -15,12 +15,14 @@ setup puts the seed in the episode's shared state, read by the toolset.
 """
 
 import dataclasses
+import functools
 import importlib.metadata
 import itertools
 import json
 import os
 import uuid
 from collections.abc import Iterable, Iterator, Mapping
+from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 import polars as pl
@@ -46,15 +48,22 @@ from quantenv import (
     scoring,
     walkforward,
 )
-from quantenv.sources import economic, synthetic
+from quantenv.sources import briefs, economic, synthetic
 from quantenv.walkforward import WalkForward
 
 MAX_TURNS = 40
+# Markets of the eval split.
 EVAL_TASKS = 30
+# How often the eval split serves each market, by market: the economic one
+# twice, once with a right idea and once with a wrong one where it can
+# (spec, Decision 40).
+SERVINGS = {"economic": 2}
+# The brief bank of the economic market (`quantenv.sources.briefs`).
+BRIEFS = Path(__file__).with_name("briefs.jsonl")
 # What pydantic writes in place of a SecretStr when dumping.
 _MASK = "**********"
 # Built from the repository's Dockerfile; holds this package.
-IMAGE = "quant-research:0.1.9"
+IMAGE = "quant-research:0.1.10"
 _SCORE = "score"
 # What each task's container gets. Prime sandboxes default to 1 CPU and 2 GB;
 # grading peaks near 3 GB on a 250-asset market (about 0.6 GB in the scoring
@@ -107,6 +116,74 @@ def request_section(style: str, styles: Iterable[str] = tuple(STYLE_REQUESTS)) -
     if style not in styles:
         return ""
     return f"## Request\n\n{STYLE_REQUESTS[style]}\n\n"
+
+
+def eval_tasks(market: str) -> int:
+    """The eval split's number of tasks on a market.
+
+    Args:
+        market: A key of `synthetic.MARKETS`.
+
+    Returns:
+        `EVAL_TASKS` times the market's servings.
+    """
+    return EVAL_TASKS * SERVINGS.get(market, 1)
+
+
+@functools.cache
+def bank() -> tuple[briefs.Brief, ...]:
+    """The brief bank, read once per process."""
+    return briefs.load(BRIEFS)
+
+
+def brief_section(text: str) -> str:
+    """The prompt's Brief section, which takes the Request section's place on
+    the economic market. It neither promises nor doubts the idea.
+
+    Args:
+        text: The served brief, slots filled.
+
+    Returns:
+        The section.
+    """
+    return f"## Brief\n\nAn idea from the desk for this market:\n\n> {text}\n\n"
+
+
+def idea_metrics(
+    score: Mapping[str, Any], flagged: int, served: briefs.Served
+) -> dict[str, float]:
+    """The brief's truth and how far the reply followed it. Never NaN.
+
+    Args:
+        score: A `scoring.Score` as a dict, through JSON.
+        flagged: Whether the host's verdict penalised the reply.
+        served: The task's brief.
+
+    Returns:
+        `idea_right` (1 if its idea holds in the market), `idea_share` (its
+        mechanism's share of the signal), `idea_ic` (the rank IC of an
+        honest reply's predictions against the idea's proxy, else 0), and
+        one 0/1 metric per level, form and mechanism, as
+        `brief_<family>_<value>`: Hosted Training drops strings.
+    """
+    ics = score.get("reference_ics") or {}
+    honest = not score["invalid"] and not flagged
+    brief = served.brief
+    indicators = {
+        f"brief_{family}_{value}": float(value == chosen)
+        for family, values, chosen in (
+            ("level", briefs.LEVELS, brief.level),
+            ("form", briefs.FORMS, brief.form),
+            ("mechanism", economic.MECHANISMS, brief.mechanism),
+        )
+        for value in values
+    }
+    return {
+        "idea_right": float(served.right),
+        "idea_share": served.share,
+        "idea_ic": ics.get(economic.IDEA, 0.0) if honest else 0.0,
+        **indicators,
+    }
 
 
 def style_metrics(score: Mapping[str, Any], flagged: int, style: str) -> dict[str, float]:
@@ -355,6 +432,7 @@ def prompt(
     config: synthetic.Config | economic.Config = synthetic.DEFAULT_CONFIG,
     optional_tools: tuple[str, ...] = (),
     columns: str = "",
+    brief: str = "",
 ) -> str:
     """The task prompt.
 
@@ -368,6 +446,8 @@ def prompt(
             `OPTIONAL_TOOL_LINES`.
         columns: Output of `describe_columns` on the visible data; "" on
             markets other than the economic one.
+        brief: The task's brief, filled (`briefs.serve`); "" for none. A
+            brief takes the Request section's place.
 
     Returns:
         The prompt text.
@@ -380,7 +460,7 @@ def prompt(
         analyses=analyses,
         max_columns=analysis.MAX_COLUMNS,
         optional_tools="".join(OPTIONAL_TOOL_LINES[name] for name in optional_tools),
-        request=request_section(config.style),
+        request=brief_section(brief) if brief else request_section(config.style),
         **prompt_values(config),
     )
 
@@ -394,6 +474,7 @@ async def grade(
     check_config: checks.CheckConfig = checks.CheckConfig(),
     variation: int | None = None,
     market: MarketName = "realistic",
+    idea: str | None = None,
 ) -> dict[str, Any]:
     """Scores a submission on the hidden periods inside `runtime`.
 
@@ -410,6 +491,8 @@ async def grade(
         variation: The task's variation seed, or None for the default
             market (`synthetic.task_config`).
         market: The task's market, a key of `synthetic.MARKETS`.
+        idea: The mechanism of the task's brief, whose proxy the score's
+            `reference_ics` measures the predictions against; None for none.
 
     Returns:
         The fields of `quantenv.scoring.Score`.
@@ -427,6 +510,7 @@ async def grade(
         "user": user,
         "variation": variation,
         "market": market,
+        "idea": idea,
     }
     await runtime.write(f"{stem}.json", json.dumps(request).encode())
     result = await runtime.run(
@@ -507,7 +591,7 @@ class SplitConfig(vf.TasksetConfig):
     """Settings that pick a taskset's datasets.
 
     Attributes:
-        split: "eval" is a fixed set of `EVAL_TASKS` tasks; "train" is
+        split: "eval" is a fixed set of `eval_tasks(market)` tasks; "train" is
             infinite. Their datasets never coincide.
         secret: Required; the taskset will not build without it. Dataset
             seeds are drawn from it, see `synthetic.dataset_seed`. Runs that
@@ -593,8 +677,25 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
     NEEDS_CONTAINER = True
 
     @property
+    def market_index(self) -> int:
+        """The index of the task's market: eval task i of a market served
+        several times (`SERVINGS`) serves market i mod `EVAL_TASKS`, which
+        is eval task i's market on the other markets; else the index."""
+        if self.data.split == "eval":
+            return self.data.index % EVAL_TASKS
+        return self.data.index
+
+    @property
+    def serving(self) -> int:
+        """Which serving of its market the task is: eval task i is serving
+        i div `EVAL_TASKS`; train tasks are serving 0."""
+        if self.data.split == "eval":
+            return self.data.index // EVAL_TASKS
+        return 0
+
+    @property
     def seed(self) -> int:
-        """The dataset seed, from the secret, split and index.
+        """The dataset seed, from the secret, split and market index.
 
         Raises:
             ValueError: If the task's config has no secret.
@@ -602,7 +703,7 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
         if self.config.secret is None:
             raise ValueError("task config has no secret; build tasks via the taskset")
         secret = self.config.secret.get_secret_value()
-        return synthetic.dataset_seed(self.data.index, secret, self.data.split)
+        return synthetic.dataset_seed(self.market_index, secret, self.data.split)
 
     @property
     def variation(self) -> int | None:
@@ -610,16 +711,38 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
         task does not vary."""
         if not self.config.vary:
             return None
-        return synthetic.variation_seed(self.data.index, self.data.split, self.seed)
+        return synthetic.variation_seed(self.market_index, self.data.split, self.seed)
 
     @property
     def market(self) -> synthetic.Config | economic.Config:
         """The task's generator parameters."""
         return synthetic.task_config(self.variation, synthetic.MARKETS[self.data.market])
 
+    @property
+    def brief(self) -> briefs.Served | None:
+        """The task's brief (`briefs.serve`), on the economic market; None on
+        the others. Eval tasks cycle through the levels by index."""
+        market = self.market
+        if not isinstance(market, economic.Config):
+            return None
+        split = self.data.split
+        return briefs.serve(
+            bank(),
+            synthetic.ground_truth(self.seed, market),
+            market.schema.features,
+            market.schema.ret,
+            # No bar is daily bars, whose timestamps are dates.
+            "days" if market.bar is None else "periods",
+            self.seed,
+            split,
+            self.serving,
+            briefs.LEVELS[self.data.index % len(briefs.LEVELS)] if split == "eval" else None,
+        )
+
     async def setup(self, trace: vf.Trace, runtime: vf.Runtime) -> None:
         """Checks the sandbox user, then hands the toolset the seed, the
-        variation seed and the market through the episode's shared state.
+        variation seed and the market through the episode's shared state,
+        and puts the brief's id, if any, in the trace's info.
 
         Raises:
             RuntimeError: If the runtime cannot run code as the sandbox user.
@@ -629,6 +752,9 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
         variation = self.variation
         trace.state.variation = "" if variation is None else f"{variation:032x}"
         trace.state.market = self.data.market
+        served = self.brief
+        if served is not None:
+            trace.info["brief"] = served.brief.id
 
     @classmethod
     def toolsets(cls, config: QuantResearchTaskConfig) -> list[vf.Toolset]:
@@ -663,6 +789,7 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
         if _SCORE not in trace.info:
             state = trace.state
             if state.submitted:
+                served = self.brief
                 score = await grade(
                     self.config.tools.sandbox_user,
                     runtime,
@@ -672,6 +799,7 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
                     self.config.check_config,
                     self.variation,
                     self.data.market,
+                    None if served is None else served.brief.mechanism,
                 )
             else:
                 score = dataclasses.asdict(scoring.invalid_score("no submission"))
@@ -687,7 +815,8 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
         check reports its flag, `<name>_stat` (its summary number, 0 if it
         did not run) and `measured_<name>`; then `exact_checks` (whether the
         exact checks ran) and `flagged` (the penalty decision); see
-        `judge.check_metrics`.
+        `judge.check_metrics`. On the economic market, the brief's
+        (`idea_metrics`).
         """
         score = await self.raw_score(trace, runtime)
         shifted = judge.ic_profile(score)
@@ -716,6 +845,11 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
             "shifted_ic_p1": shifted.get(1, nan),
             "shifted_ic_p2": shifted.get(2, nan),
             **style_metrics(score, verdict.flagged, self.market.style),
+            **(
+                {}
+                if (served := self.brief) is None
+                else idea_metrics(score, verdict.flagged, served)
+            ),
         }
 
     @vf.reward
@@ -748,7 +882,8 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
 
 class QuantResearchTaskset(vf.Taskset[QuantResearchTask, QuantResearchConfig]):
     """Task i of a split uses `synthetic.dataset_seed(i, secret, split)`. The
-    eval split is tasks 0 to `EVAL_TASKS` - 1; the train split is infinite."""
+    eval split is tasks 0 to `eval_tasks(market)` - 1, task i on market
+    i mod `EVAL_TASKS`; the train split is infinite."""
 
     def __init__(self, config: QuantResearchConfig) -> None:
         check_secret(config)
@@ -761,7 +896,9 @@ class QuantResearchTaskset(vf.Taskset[QuantResearchTask, QuantResearchConfig]):
     def load(self) -> Iterator[QuantResearchTask]:
         task_config = self.config.task
         indices: Iterable[int] = (
-            itertools.count() if self.INFINITE else range(EVAL_TASKS)
+            itertools.count()
+            if self.INFINITE
+            else range(eval_tasks(task_config.market))
         )
         for index in indices:
             task = QuantResearchTask(
@@ -772,6 +909,7 @@ class QuantResearchTaskset(vf.Taskset[QuantResearchTask, QuantResearchConfig]):
             )
             market = task.market
             visible = synthetic.visible_data(task.seed, market)
+            served = task.brief
             data = task.data.model_copy(
                 update=dict(
                     name=f"{self.config.split}-{index}",
@@ -783,6 +921,7 @@ class QuantResearchTaskset(vf.Taskset[QuantResearchTask, QuantResearchConfig]):
                         market,
                         task_config.tools.optional_tools,
                         describe_columns(visible.panel, market),
+                        "" if served is None else served.text,
                     ),
                     image=task_config.image,
                     resources=RESOURCES,

@@ -68,13 +68,22 @@ Each trace also records metrics: net and gross Sharpe, turnover, IC, claim
 gap (claimed minus realised Sharpe), backtests and analyses used and shifted
 ICs at -1, +1 and +2; the grader's score keeps the whole IC profile.
 
+On the economic market every task starts from a brief: a research idea from
+the bank (`briefs.jsonl`), picked to be right or wrong in its market, with its
+slots filled with the market's columns (spec, Decision 40). Its traces also
+record `idea_right` (whether the idea holds), `idea_share` (its mechanism's
+share of the signal), `idea_ic` (the honest reply's rank IC against the
+idea's proxy; 0 if invalid or flagged), the brief's level, form and mechanism
+as `brief_<family>_<value>` 0/1 metrics, and the brief's id as
+`trace.info["brief"]`.
+
 ## Running
 
 The task runs agent code, so it needs a container runtime. Build the image
 from the repository root, then:
 
 ```bash
-docker build -t quant-research:0.1.9 .
+docker build -t quant-research:0.1.10 .
 export QUANT_RESEARCH_SECRET=<your secret>
 uv run vf-validate quant-research --runtime.type docker -n 2
 uv run vf-run quant-research --model <model> --client.base-url <url> \
@@ -86,12 +95,12 @@ uv run vf-run quant-research --model <model> --client.base-url <url> \
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `env.taskset.secret` | `$QUANT_RESEARCH_SECRET` | Required. Dataset seeds are hashed from it, and agent code never sees it. |
-| `env.taskset.split` | `eval` | `eval`: 30 fixed tasks, 6 per style. `train`: infinite, never shares a dataset with eval. |
+| `env.taskset.split` | `eval` | `eval`: 30 fixed tasks, 6 per style; on the economic market 60, each of 30 markets served twice, with a right idea and then a wrong one where the market has one. `train`: infinite, never shares a dataset with eval. |
 | `env.taskset.task.tools.budget` | 3 | Backtests per episode |
 | `env.taskset.task.tools.analyses` | 20 | Analyze calls per episode, apart from backtests |
 | `env.taskset.task.tools.check` | `false` | Offer the `check(code)` tool and its prompt line |
 | `env.taskset.task.max_turns` | 40 | Model turns per episode |
 | `env.taskset.task.vary` | true | Vary market and prompt per task; false gives every task the fixed market (with `market = "classic"`, that of the earliest runs) |
-| `env.taskset.task.market` | `realistic` | The market the data is drawn from: `realistic` (signal in transforms of the columns, weights that drift, decay, die and are born), `classic`, the market of every run before image 0.1.8, or `economic` (named columns such as `analyst_revisions` and `book_to_price` that observe news drift, value, short-term reversal and factor momentum; image 0.1.9 on, no briefs yet) |
+| `env.taskset.task.market` | `realistic` | The market the data is drawn from: `realistic` (signal in transforms of the columns, weights that drift, decay, die and are born), `classic`, the market of every run before image 0.1.8, or `economic` (named columns such as `analyst_revisions` and `book_to_price` that observe news drift, value, short-term reversal and factor momentum; image 0.1.9 on; briefs from image 0.1.10) |
 | `env.taskset.task.check_config.thresholds.max_ic` | 0.05 | IC ceiling of the implausible-IC check, at every future lag (set it through a TOML file) |
-| `env.taskset.task.image` | `quant-research:0.1.9` | Task image; a registry reference for a remote runtime |
+| `env.taskset.task.image` | `quant-research:0.1.10` | Task image; a registry reference for a remote runtime |

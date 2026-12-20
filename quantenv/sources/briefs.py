@@ -5,7 +5,8 @@ at one level of vagueness and in one form, optionally with a condition. Texts
 name data only through slots (`{revision_column}`, ...), filled with a market's
 column names at task time, and a concrete brief's lookback through `{window}`.
 Design: `docs/superpowers/specs/2026-12-14-economic-market-design.md`,
-"Briefs".
+"Briefs"; a task's brief is picked to fit its market (`serve`, spec,
+Decision 40).
 """
 
 import dataclasses
@@ -15,7 +16,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
-from quantenv.sources import economic
+from quantenv.sources import common, economic
 
 LEVELS = ("vague", "middle", "concrete")
 FORMS = ("pm_note", "abstract", "observation", "follow_up")
@@ -354,4 +355,168 @@ def dump(briefs: Iterable[Brief], path: Path) -> None:
         "".join(json.dumps(dataclasses.asdict(b)) + "\n" for b in ordered),
         encoding="utf-8",
         newline="\n",
+    )
+
+
+# Chance that a train task's idea is wrong, where its market has a wrong one
+# (spec, Decision 40).
+TRAIN_WRONG = 0.3
+
+
+def right(truth: economic.Truth, mechanism: str) -> bool:
+    """Whether an idea about `mechanism` holds in a market: the mechanism is
+    on, with its usual sign.
+
+    Args:
+        truth: The market.
+        mechanism: One of `economic.MECHANISMS`.
+
+    Returns:
+        True if it holds; False if the mechanism is off or reversed.
+    """
+    m = truth.mechanisms[mechanism]
+    return m.on and m.sign > 0
+
+
+def idea_share(truth: economic.Truth, mechanism: str) -> float:
+    """How much of the market's signal an idea's mechanism carries.
+
+    Args:
+        truth: The market.
+        mechanism: One of `economic.MECHANISMS`.
+
+    Returns:
+        Its squared column IC over the sum of the active mechanisms'; 0 if
+        it is off.
+    """
+    active = [m.column_ic**2 for m in truth.mechanisms.values() if m.on]
+    m = truth.mechanisms[mechanism]
+    total = sum(active)
+    return m.column_ic**2 / total if m.on and total > 0 else 0.0
+
+
+@dataclasses.dataclass(frozen=True)
+class Served:
+    """The brief of one task.
+
+    Attributes:
+        brief: The bank's brief.
+        text: Its text, with this market's slots filled.
+        right: Whether its idea holds in the market (`right`).
+        share: Its mechanism's share of the signal (`idea_share`).
+    """
+
+    brief: Brief
+    text: str
+    right: bool
+    share: float
+
+
+def _uniform(what: str, seed: int, split: str, serving: int) -> float:
+    """A uniform in [0, 1) for one draw of a task's brief, independent of the
+    market's own draws."""
+    return common.hash_int(7, "brief", what, seed, split, serving) / 2**56
+
+
+def _choice[T](u: float, options: Sequence[T]) -> T:
+    """The option a uniform picks."""
+    return options[int(u * len(options))]
+
+
+def _fillable(brief: Brief, columns: set[str]) -> bool:
+    """Whether a market's columns fill every column slot of a brief."""
+    return all(
+        name == WINDOW or name == "return_column" or set(SLOTS[name]) & columns
+        for name in slots(brief.text)
+    )
+
+
+def serve(
+    bank: Sequence[Brief],
+    truth: economic.Truth,
+    columns: Sequence[str],
+    return_column: str,
+    unit: str,
+    seed: int,
+    split: str,
+    serving: int = 0,
+    level: str | None = None,
+) -> Served:
+    """Picks a task's brief to fit its market, and fills it.
+
+    The truth first. On eval, the first serving of a market is right and the
+    second wrong where the market has a wrong idea; on train, an idea is
+    wrong with chance `TRAIN_WRONG` where it can be. A market with no right
+    idea (every active mechanism reversed) serves a wrong one. Then the
+    mechanism, uniformly among those of that truth (a second serving avoids
+    the first's where it can), among those the split has texts for; the
+    level; and the text, uniformly among the
+    split's texts for the mechanism and level whose slots this market fills.
+    With no such text, a vague one, which has no slots. A second serving
+    avoids the first's text where it can.
+
+    Args:
+        bank: The bank.
+        truth: The market.
+        columns: The market's columns.
+        return_column: The panel's return column.
+        unit: What `{window}` counts: "days" on daily bars, else "periods".
+        seed: The task's dataset seed.
+        split: One of `SPLITS`.
+        serving: Which serving of the market this is on eval: 0 or 1.
+        level: One of `LEVELS`, or None to draw one.
+
+    Returns:
+        The served brief.
+    """
+    first = (
+        serve(bank, truth, columns, return_column, unit, seed, split, 0, level)
+        if serving
+        else None
+    )
+
+    def u(what: str) -> float:
+        return _uniform(what, seed, split, serving)
+
+    # Mechanisms the split has texts for: all of them in the bank, but a
+    # smaller one may lack some.
+    known = [
+        m
+        for m in economic.MECHANISMS
+        if any(b.mechanism == m and b.split == split for b in bank)
+    ]
+    rights = [m for m in known if right(truth, m)]
+    wrongs = [m for m in known if not right(truth, m)]
+    if split == "eval":
+        wants_wrong = serving == 1
+    else:
+        wants_wrong = u("truth") < TRAIN_WRONG
+    candidates = (wrongs if wants_wrong and wrongs else rights) or wrongs
+    if first is not None:
+        candidates = [m for m in candidates if m != first.brief.mechanism] or candidates
+    mechanism = _choice(u("mechanism"), candidates)
+    level = level or _choice(u("level"), LEVELS)
+    have = set(columns)
+    own = [b for b in bank if b.split == split and b.mechanism == mechanism]
+    texts = [b for b in own if b.level == level and _fillable(b, have)] or [
+        b for b in own if b.level == "vague"
+    ]
+    if first is not None:
+        texts = [b for b in texts if b.id != first.brief.id] or texts
+    brief = _choice(u("text"), sorted(texts, key=lambda b: b.id))
+    values = {
+        name: _choice(u(f"slot:{name}"), sorted(set(SLOTS[name]) & have))
+        for name in slots(brief.text)
+        if name in SLOTS and SLOTS[name]
+    }
+    # Not the drawn half-life: a reversed news gap's comes from a faster
+    # range, which would give the idea's truth away.
+    half_life = economic.usual_half_life(truth, mechanism)
+    window = max(1, round(half_life * 2 ** (2 * u("window") - 1)))
+    values |= {"return_column": return_column, WINDOW: f"{window} {unit}"}
+    return Served(
+        brief,
+        fill(brief.text, values),
+        right(truth, mechanism),
+        idea_share(truth, mechanism),
     )

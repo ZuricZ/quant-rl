@@ -298,7 +298,7 @@ uv run python scripts/run_baselines.py --secret my-secret --tasks 5 --market cla
 uv run python scripts/run_baselines.py --secret my-secret --tasks 5 --market economic
 
 # Build the task image and validate both tasksets in Docker.
-docker build -t quant-research:0.1.9 .
+docker build -t quant-research:0.1.10 .
 export QUANT_RESEARCH_SECRET=my-secret
 uv run vf-validate quant-research --runtime.type docker -n 2
 uv run vf-validate quant-research-notools --runtime.type docker -n 2
@@ -327,9 +327,9 @@ pass one with `--env.taskset.task.image`.
 with `PRIME_API_KEY` set:
 
 ```bash
-prime images push quant-research:0.1.9 --context .
+prime images push quant-research:0.1.10 --context .
 uv run python scripts/run_models.py --secret my-secret stub --tasks 1 --rollouts 1 \
-    --runtime prime --image prime/zuricz/quant-research:0.1.9
+    --runtime prime --image prime/zuricz/quant-research:0.1.10
 ```
 
 ### Evaluating a training run

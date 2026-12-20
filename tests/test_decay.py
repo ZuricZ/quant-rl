@@ -288,3 +288,25 @@ def test_style_ics_sign_follows_the_alphas_direction(sign):
     ics = checks.style_ics(data.panel, run, {"momentum": 60})
     assert set(ics) == {"momentum"}
     assert sign * ics["momentum"] > 0.3
+
+
+def test_reference_ics_score_the_predictions_against_each_reference():
+    from quantenv.sources import synthetic
+
+    data = synthetic.visible_data(0, synthetic.Config(n_assets=50, n_visible=600))
+    wf = walkforward.WalkForward(refit_every=50, window=250)
+    code = (
+        "class S(Alpha):\n"
+        "    def features(self, df):\n"
+        "        return df.with_columns(r=pl.col('ret').rolling_sum(5).over('asset'))\n"
+        "    def predict(self, df):\n"
+        "        return pl.col('r')\n"
+    )
+    run = walkforward.run(walkforward.Local(compile_alpha(code)), data.panel, wf, data.start)
+    same = data.panel.frame.select(
+        pl.col("ret").rolling_sum(5).over("asset").alias("same")
+    ).with_columns(opposed=-pl.col("same"))
+    ics = checks.reference_ics(data.panel, run, same)
+    assert ics["same"] == pytest.approx(1.0)
+    assert ics["opposed"] == pytest.approx(-1.0)
+    assert checks.reference_ics(data.panel, run, None) == {}

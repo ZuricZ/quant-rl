@@ -162,6 +162,10 @@ class EvalData:
             known at or before `cut` is unchanged. Synthetic sources only;
             None when unknown. Never handed to agent code, and `seed` must
             not be learnable by it (derive it like `check_seed`).
+        references: Reference signals to measure the predictions against
+            (`checks.reference_ics`): one Float column each, named for the
+            reference, one row per panel row, in panel order. None when
+            there are none. Never handed to agent code.
     """
 
     panel: Panel
@@ -172,6 +176,7 @@ class EvalData:
     periods_per_year: float = 252.0
     innovation: pl.DataFrame | None = None
     redraw: Callable[[Any, int], Panel] | None = None
+    references: pl.DataFrame | None = None
 
 
 def scrambled(panel: Panel, seed: int) -> Panel:

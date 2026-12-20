@@ -1519,3 +1519,42 @@ def test_realism_ranges_hold_on_a_default_market():
     # Any other fact out of range fails.
     assert "factor_share" in outside, facts
     assert outside <= {"factor_share", "acf_ret_1"}, facts
+
+
+def test_hidden_data_carries_the_ideas_proxy():
+    config = dataclasses.replace(CONFIG, n_assets=50, n_visible=300, n_hidden=200)
+    assert economic.hidden_data(0, config).references is None
+    data = economic.hidden_data(0, config, idea="news")
+    assert data.references.columns == [economic.IDEA]
+    assert data.references.height == data.panel.frame.height
+    truth = economic.ground_truth(0, config)
+    s = data.panel.schema
+    proxy = economic.oracle_column("news")
+    code = economic.proxy_code(truth, s, ["news"])
+    expected = compile_alpha(code)().features(data.panel.observable).get_column(proxy)
+    assert data.references.get_column(economic.IDEA).equals(expected, check_names=False)
+
+
+def test_usual_half_life_hides_a_reversed_news_mechanisms_range():
+    # A reversed news gap closes faster (`wrong_news_half_life`); the half-life
+    # it would have had the usual way round is in `news_half_life`, at the
+    # same point of the range, so it says nothing of the sign.
+    seeds = [
+        s
+        for s in range(400)
+        if (m := economic.ground_truth(s, CONFIG).mechanisms["news"]).on and m.sign < 0
+    ]
+    assert seeds
+    lo, hi = CONFIG.news_half_life
+    wlo, whi = CONFIG.wrong_news_half_life
+    for seed in seeds[:5]:
+        truth = economic.ground_truth(seed, CONFIG)
+        h = truth.mechanisms["news"].half_life
+        usual = economic.usual_half_life(truth, "news")
+        assert usual == pytest.approx(lo + (h - wlo) / (whi - wlo) * (hi - lo))
+    right = next(
+        economic.ground_truth(s, CONFIG)
+        for s in range(400)
+        if economic.ground_truth(s, CONFIG).mechanisms["news"].sign > 0
+    )
+    assert economic.usual_half_life(right, "news") == right.mechanisms["news"].half_life

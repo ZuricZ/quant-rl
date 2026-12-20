@@ -765,6 +765,39 @@ def style_ics(
     )
 
 
+def reference_ics(
+    panel: Panel, run: Run, references: pl.DataFrame | None
+) -> dict[str, float]:
+    """Mean rank IC of the predictions against each reference signal.
+
+    A measure of how far an alpha follows a given signal, such as the idea
+    a task started from; not a check.
+
+    Args:
+        panel: The data the predictions were made on.
+        run: The walk-forward run.
+        references: One column per reference, one row per panel row, in
+            panel order (`EvalData.references`); None for none.
+
+    Returns:
+        Reference name to the mean per-period rank IC between the
+        predictions and it; empty if `references` is None.
+    """
+    if references is None:
+        return {}
+    s = panel.schema
+    frame = (
+        pl.concat([panel.frame.select(s.timestamp), references], how="horizontal")
+        .lazy()
+        .filter(pl.col(s.timestamp) >= run.start)
+        .collect()
+        .with_columns(run.predictions.get_column(PREDICTION))
+    )
+    return metrics.mean_rank_ics(
+        frame, {name: (PREDICTION, name) for name in references.columns}, s.timestamp
+    )
+
+
 def shifted_ics(profile: pl.DataFrame) -> dict[int, float]:
     """Mean rank IC at each lag of an IC profile.
 

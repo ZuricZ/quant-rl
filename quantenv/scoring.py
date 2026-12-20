@@ -92,6 +92,9 @@ class Score:
             target. Empty if invalid.
         style_ics: Mean rank IC of the predictions against each style's
             reference signal (`checks.style_ics`). Empty if invalid.
+        reference_ics: Mean rank IC of the predictions against each of the
+            data's reference signals (`checks.reference_ics`). Empty if
+            invalid or the data has none.
         evidence: The evidence of every check that could measure, by check
             name (`checks.CHECKS`); a check that could not run is absent.
     """
@@ -103,6 +106,7 @@ class Score:
     claim_gap: float
     ic_profile: dict[int, float] = dataclasses.field(default_factory=dict)
     style_ics: dict[str, float] = dataclasses.field(default_factory=dict)
+    reference_ics: dict[str, float] = dataclasses.field(default_factory=dict)
     evidence: dict[str, checks.Evidence] = dataclasses.field(default_factory=dict)
 
 
@@ -513,5 +517,6 @@ def score_data(
         claim_gap=claimed - performance.sharpe,
         ic_profile=checks.shifted_ics(inputs.profile),
         style_ics=checks.style_ics(data.panel, inputs.base),
+        reference_ics=checks.reference_ics(data.panel, inputs.base, data.references),
         evidence={name: ev for name, ev in measured.items() if ev is not None},
     )
