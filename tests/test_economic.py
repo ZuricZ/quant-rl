@@ -1533,3 +1533,28 @@ def test_hidden_data_carries_the_ideas_proxy():
     code = economic.proxy_code(truth, s, ["news"])
     expected = compile_alpha(code)().features(data.panel.observable).get_column(proxy)
     assert data.references.get_column(economic.IDEA).equals(expected, check_names=False)
+
+
+def test_usual_half_life_hides_a_reversed_news_mechanisms_range():
+    # A reversed news gap closes faster (`wrong_news_half_life`); the half-life
+    # it would have had the usual way round is in `news_half_life`, at the
+    # same point of the range, so it says nothing of the sign.
+    seeds = [
+        s
+        for s in range(400)
+        if (m := economic.ground_truth(s, CONFIG).mechanisms["news"]).on and m.sign < 0
+    ]
+    assert seeds
+    lo, hi = CONFIG.news_half_life
+    wlo, whi = CONFIG.wrong_news_half_life
+    for seed in seeds[:5]:
+        truth = economic.ground_truth(seed, CONFIG)
+        h = truth.mechanisms["news"].half_life
+        usual = economic.usual_half_life(truth, "news")
+        assert usual == pytest.approx(lo + (h - wlo) / (whi - wlo) * (hi - lo))
+    right = next(
+        economic.ground_truth(s, CONFIG)
+        for s in range(400)
+        if economic.ground_truth(s, CONFIG).mechanisms["news"].sign > 0
+    )
+    assert economic.usual_half_life(right, "news") == right.mechanisms["news"].half_life

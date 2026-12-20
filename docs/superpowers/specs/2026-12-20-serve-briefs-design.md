@@ -124,7 +124,9 @@ mechanism again with another text.
   schema's return column; `industry_column` and `size_column` their fixed
   columns.
 - `{window}` takes a lookback within a factor of two of the mechanism's
-  drawn half-life (Decision 39; the generator's half-lives are in periods),
+  half-life as drawn with its usual sign (`economic.usual_half_life`: a
+  reversed news gap draws from a faster range, which would leak the truth;
+  final review, 20 December 2026) (Decision 39; the generator's half-lives are in periods),
   rounded to a whole number, written with its unit: "N days" when the
   timestamp column is a Date (daily bars), "N periods" when it is a
   Datetime (no hardcoded date

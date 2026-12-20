@@ -478,7 +478,8 @@ def serve(
     def u(what: str) -> float:
         return _uniform(what, seed, split, serving)
 
-    # Mechanisms the split has texts for: all of them in the bank.
+    # Mechanisms the split has texts for: all of them in the bank, but a
+    # smaller one may lack some.
     known = [
         m
         for m in economic.MECHANISMS
@@ -508,7 +509,9 @@ def serve(
         for name in slots(brief.text)
         if name in SLOTS and SLOTS[name]
     }
-    half_life = truth.mechanisms[mechanism].half_life
+    # Not the drawn half-life: a reversed news gap's comes from a faster
+    # range, which would give the idea's truth away.
+    half_life = economic.usual_half_life(truth, mechanism)
     window = max(1, round(half_life * 2 ** (2 * u("window") - 1)))
     values |= {"return_column": return_column, WINDOW: f"{window} {unit}"}
     return Served(

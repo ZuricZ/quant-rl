@@ -1170,6 +1170,26 @@ def _draw(u: float, bounds: tuple[float, float]) -> float:
     return lo + u * (hi - lo)
 
 
+def usual_half_life(truth: Truth, name: str) -> float:
+    """A mechanism's half-life had it its usual sign: its own, but for a
+    reversed news gap, which draws from `wrong_news_half_life`; then the
+    point of `news_half_life` its draw picked. Says nothing of the sign, so
+    a brief's lookback can be set from it (spec, Decision 40).
+
+    Args:
+        truth: The market.
+        name: One of `MECHANISMS`.
+
+    Returns:
+        The half-life, in periods.
+    """
+    m = truth.mechanisms[name]
+    if name != "news" or m.sign > 0:
+        return m.half_life
+    lo, hi = truth.config.wrong_news_half_life
+    return _draw((m.half_life - lo) / (hi - lo), truth.config.news_half_life)
+
+
 def ground_truth(seed: int, config: Config) -> Truth:
     """Draws a market's mechanisms, universe and columns from the metadata
     stream, and solves each active mechanism's strength from its column IC.

@@ -764,3 +764,22 @@ def test_the_bank_serves_the_calibration_eval_split():
     assert levels == {level: 20 for level in briefs.LEVELS}
     assert wrong >= 20
     assert fallbacks < 10
+
+
+def test_a_wrong_news_window_is_drawn_as_a_right_one():
+    # A reversed news gap's half-life comes from a faster range: a window
+    # from it would give the idea's truth away.
+    news = [b for b in _bank() if b.mechanism == "news"]
+    h = 20.0
+    truth = _market(news=(True, -1.0, 0.03), value=(True, 1.0, 0.04))
+    truth = dataclasses.replace(
+        truth,
+        mechanisms=truth.mechanisms
+        | {"news": dataclasses.replace(truth.mechanisms["news"], half_life=h)},
+    )
+    usual = economic.usual_half_life(truth, "news")
+    assert usual > h
+    for seed in range(40):
+        served = _serve(truth, seed, serving=1, bank=news, level="concrete")
+        n = int(served.text.split(" over ")[1].split()[0])
+        assert round(usual / 2) <= n <= round(2 * usual)
