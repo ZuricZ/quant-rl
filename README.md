@@ -271,6 +271,9 @@ tested end to end:
   [`lora-9b.toml`](runs/prime-rl/lora-9b.toml) set the reply length and
   sampling. [`lora-9b-tools.toml`](runs/prime-rl/lora-9b-tools.toml), the
   multi-turn config, has not run.
+  [`lora-35b-economic.toml`](runs/prime-rl/lora-35b-economic.toml) trains
+  Qwen3.6-35B-A3B on the economic market with briefs, in day 18's setup
+  (`results/day18`), with evals of the eval split every 25 steps.
 - **Monitoring for what the checks miss.** Lookahead that slips past the
   checks earns a positive reward, so RL would amplify it. The no-tools
   taskset logs the honest IC against the IC two periods ahead, and

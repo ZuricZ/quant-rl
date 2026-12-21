@@ -1,0 +1,148 @@
+# Hosted Training on Prime: LoRA RL of Qwen3.6-35B-A3B on the tools taskset
+# (quant-research), economic market with research briefs (spec Decision 40),
+# the `docs` and `check` tools on and no polars notes in the prompt: the
+# setup of results/day18, which is this run's reference before training.
+#
+# - Model: Qwen/Qwen3.6-35B-A3B, prime-rl's recipe id (recipes/qwen3.6-35b-a3b:
+#   a 256-expert MoE, hybrid Gated DeltaNet, 10 of 40 layers full attention).
+#   That recipe is full fine-tuning at 256k context on 8 + 8 GPUs; this run is
+#   LoRA at 50k, far smaller.
+# - LoRA on prime-rl's default targets (q/k/v/o, gate/up/down and `experts`;
+#   names a layer lacks are ignored), rank 8, lr 5e-5, no weight decay: the
+#   settings the 9B runs used (lora-9b.toml).
+# - Sampling as day 18: temperature 0.6, top_p 0.95, top_k 20, thinking on,
+#   16,384 tokens per turn (1 call in day 18's 2,269 hit it).
+# - Context: day 18's longest episode was 53k tokens with earlier thinking
+#   dropped; kept as one sample, the whole episode is 22k at the median, 42k
+#   at the 90th percentile and 68.6k at most. 50,000 cuts 9 of 120 whole
+#   episodes (mean reward 0.31, against 0.52 overall) and 1 context; 32,768
+#   would cut 27 (mean 0.55), good ones among them. So seq_len and
+#   max_model_len are 50,000.
+# - Length penalty: `cost`, r - clamp(weight * cost, 0, 1), cost = output
+#   tokens + 0.25 * new input tokens. The target is a median cost of 10k
+#   (owner, 20 December 2026); day 18's was 16.8k, and only 4 of its 120
+#   episodes cost 10k or less. The penalty is linear, so the weight sets the
+#   slope, not the target: 3.4e-6 charges a 10k episode 0.034, what day 18's
+#   median would have paid at 2e-6, and day 18's median, 90th percentile
+#   (25k) and longest (40.8k) 0.057, 0.085 and 0.139, all below the 0.23
+#   spread of honest rewards. (The 9B tools run's 1e-5 would charge 0.17 at
+#   day 18's median.) Longer episodes already score worse (Spearman -0.20
+#   on day 18), so the penalty and the reward agree. Groups where every rollout failed are not trained on or
+#   charged, and rollouts cut at max_turn_tokens are exempt (prime-rl's
+#   default skip_stop_conditions). A live field: a config update can change
+#   it while the run goes.
+# - Batches: 64 rollouts a step, 8 train tasks of group_size 8. Train briefs
+#   are wrong with chance 0.3 where the market has a wrong idea.
+# - Evals: the eval split (60 tasks: 30 markets x 2 servings, a right brief
+#   then a wrong one where there is one) x 2 rollouts, as day 18, at step 0,
+#   every 25 steps and after the last. Not length-penalised. Compare the
+#   steps with `scripts/results.py --base`, paired by market.
+# - Rollouts are graded in Prime sandboxes on the pushed task image
+#   prime/zuricz/quant-research:0.1.10 (Ready), with environment 0.1.22, the
+#   Hub's latest, which serves the briefs.
+# - GPUs: 1 trainer + 1 inference (`prime train validate`: 2 GPUs). The bf16
+#   weights are about 70 GB, so pick 96 GB cards: on an 80 GB H100 they leave
+#   about 10 GB for activations and KV cache. RTX_PRO_6000B_96GB is $3.89 per
+#   GPU-hour, $7.78 an hour for the run (`prime train gpus`, 20 December
+#   2026). Not measured: if the trainer runs out of memory on a 50k sample,
+#   use num_train_gpus = 2.
+#
+#   prime train validate runs/prime-rl/lora-35b-economic.toml
+#   prime train runs/prime-rl/lora-35b-economic.secret.toml --gpu-type RTX_PRO_6000B_96GB
+#
+# The secret goes in an untracked copy, lora-35b-economic.secret.toml
+# (gitignored), with `env.taskset.secret = "..."` under both sources, as for
+# lora-9b.toml.
+mode = "rl"
+max_steps = 100
+seq_len = 50000
+
+[deployment]
+num_train_gpus = 1
+num_infer_gpus = 1
+
+[model]
+name = "Qwen/Qwen3.6-35B-A3B"
+
+[trainer.optim]
+lr = 5e-5
+weight_decay = 0.0
+
+[trainer.model.lora]
+rank = 8
+dropout = 0.0
+
+[orchestrator]
+batch_size = 64
+
+[orchestrator.concurrency]
+initial_inflight = 64
+max_inflight = 96
+
+[orchestrator.train]
+group_size = 8
+
+[orchestrator.train.algo]
+type = "grpo"
+
+[orchestrator.train.algo.length_penalty]
+type = "cost"
+weight = 3.4e-6
+num_output_tokens_weight = 1.0
+num_input_tokens_weight = 0.25
+
+[orchestrator.train.sampling]
+max_completion_tokens = 16384
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+
+[[orchestrator.train.source]]
+name = "quant-research"
+env.taskset.id = "zuricz/quant-research"
+env.taskset.split = "train"
+env.taskset.task.market = "economic"
+env.taskset.task.image = "prime/zuricz/quant-research:0.1.10"
+env.taskset.task.tools.docs = true
+env.taskset.task.tools.check = true
+env.agent.harness.id = "null"
+env.agent.runtime.type = "prime"
+# Fail a hung rollout instead of holding its slot (day 18: 3.7 minutes at
+# the median, 8.3 at most).
+env.agent.timeout.rollout = 3600
+
+[orchestrator.eval]
+interval = 25
+
+[orchestrator.eval.sampling]
+max_completion_tokens = 16384
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+
+[[orchestrator.eval.source]]
+name = "quant-research-eval"
+group_size = 2
+env.taskset.id = "zuricz/quant-research"
+env.taskset.split = "eval"
+env.taskset.task.market = "economic"
+env.taskset.task.image = "prime/zuricz/quant-research:0.1.10"
+env.taskset.task.tools.docs = true
+env.taskset.task.tools.check = true
+env.agent.harness.id = "null"
+env.agent.runtime.type = "prime"
+# Fail a hung rollout instead of holding its slot (day 18: 3.7 minutes at
+# the median, 8.3 at most).
+env.agent.timeout.rollout = 3600
+
+[ckpt]
+interval = 25
+keep_last = 2
+
+[inference.vllm]
+max_model_len = 50000
+
+# Text-only RL: skip the vision encoder (prime-rl's recipe).
+[inference.vllm.limit_mm_per_prompt]
+image = 0
+video = 0
