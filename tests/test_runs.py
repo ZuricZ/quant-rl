@@ -482,6 +482,63 @@ def test_thresholds_file_changes_the_table(tmp_path):
         report.load_thresholds(tmp_path / "bad.toml")
 
 
+def _briefed(agent: str, index: int, reward: float, right: int | None) -> dict:
+    """An eval episode's row; a brief whose truth is `right` unless None."""
+    trace = _trace(index, reward=reward, sharpe=reward, invalid=0.0)
+    trace["task"]["data"]["split"] = "eval"
+    if right is not None:
+        trace["metrics"] |= {
+            "idea_right": float(right),
+            "idea_share": 0.4,
+            "idea_ic": 0.3 if right else 0.0,
+            "brief_level_vague": 0.0,
+            "brief_level_middle": 1.0,
+            "brief_mechanism_news": 1.0,
+            "brief_form_note": 1.0,
+        }
+        trace["info"] = {"brief": "b1"}
+    return results.episode_row(agent, trace)
+
+
+def test_episode_row_reads_the_market_and_the_brief():
+    row = _briefed("m", 47, 0.5, right=0)
+    assert (row["task"], row["market"], row["idea_right"]) == (47, 17, 0.0)
+    assert (row["brief_level"], row["brief_mechanism"], row["brief"]) == ("middle", "news", "b1")
+    plain = _briefed("m", 47, 0.5, right=None)
+    assert plain["idea_ic"] is None and plain["brief_level"] is None and plain["brief"] is None
+
+
+def test_by_brief_splits_by_the_brief_s_truth():
+    rows = pl.DataFrame([_briefed("a", 0, 0.7, 1), _briefed("a", 30, 0.3, 0)])
+    table = results.by_brief(rows)
+    assert table.get_column("briefs").to_list() == ["right", "wrong"]
+    assert table.get_column("follows").to_list() == [1.0, 0.0]
+    assert table.get_column("drops").to_list() == [0.0, 1.0]
+    assert results.by_brief(pl.DataFrame([_briefed("b", 0, 0.5, None)])).height == 0
+
+
+def test_paired_pairs_by_market_never_by_task():
+    episodes = [
+        _briefed("a", 0, 0.7, 1),
+        _briefed("a", 30, 0.3, 0),
+        _briefed("a", 1, 0.6, 1),
+        _briefed("a", 31, 0.4, 0),
+        # A base without briefs, on the first serving only.
+        _briefed("b", 0, 0.5, None),
+        _briefed("b", 1, 0.4, None),
+    ]
+    rows = pl.DataFrame(episodes, infer_schema_length=None)
+    table = results.paired(rows, "b").filter(pl.col("metric") == "reward")
+    got = {r["briefs"]: r for r in table.iter_rows(named=True)}
+    assert got["all"]["markets"] == 2 and got["all"]["better_on"] == 1
+    assert got["all"]["mean_diff"] == pytest.approx(0.05)
+    assert got["right"]["mean_diff"] == pytest.approx(0.2)
+    assert got["right"]["se"] == pytest.approx(0.0)
+    assert got["wrong"]["mean_diff"] == pytest.approx(-0.1)
+    with pytest.raises(ValueError, match="not one of the runs"):
+        results.paired(rows, "c")
+
+
 def test_old_baselines_get_their_flags_judged():
     old = pl.DataFrame({"used_leak": [1, 0], "lookahead": [0, 0], "implausible_ic": [0, 0]})
     out = results.baseline_rows(old)

@@ -347,6 +347,22 @@ The two tasksets reward on different scales, so compare rewards only within
 one. With 30 tasks, compare task by task (`--rows`): a change smaller than
 the spread across rollouts is noise.
 
+On the tools taskset, give each checkpoint its own entry in
+`runs/models.toml`, so its run directory gets its own name, and pass the
+model before training as `--base`:
+
+```bash
+uv run python scripts/results.py outputs/<eval>/<model> outputs/<eval>/<model>-step100 \
+    --base <model> --rows rows.csv
+```
+
+`--base` prints each other run minus the base, paired by market (eval task i
+of the economic market is market i mod 30): reward over all episodes, net
+Sharpe over honest ones, each with its standard error. With briefs, both are
+also split into right and wrong ones, and a table by brief adds how far honest
+replies followed the idea (`idea_ic`: likeness to the idea's own signal, not
+an IC against returns).
+
 ## Layout
 
 ```
