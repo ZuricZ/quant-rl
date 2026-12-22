@@ -34,18 +34,30 @@
 # - Batches: 64 rollouts a step, 8 train tasks of group_size 8. Train briefs
 #   are wrong with chance 0.3 where the market has a wrong idea.
 # - Evals: the eval split (60 tasks: 30 markets x 2 servings, a right brief
-#   then a wrong one where there is one) x 2 rollouts, as day 18, at step 0,
-#   every 25 steps and after the last. Not length-penalised. Compare the
+#   then a wrong one where there is one) x 2 rollouts, as day 18, every 25
+#   steps and after the last. Not length-penalised. Compare the
 #   steps with `scripts/results.py --base`, paired by market.
 # - Rollouts are graded in Prime sandboxes on the pushed task image
-#   prime/zuricz/quant-research:0.1.10 (Ready), with environment 0.1.22, the
-#   Hub's latest, which serves the briefs.
-# - GPUs: 1 trainer + 1 inference (`prime train validate`: 2 GPUs). The bf16
-#   weights are about 70 GB, so pick 96 GB cards: on an 80 GB H100 they leave
-#   about 10 GB for activations and KV cache. RTX_PRO_6000B_96GB is $3.89 per
-#   GPU-hour, $7.78 an hour for the run (`prime train gpus`, 20 December
-#   2026). Not measured: if the trainer runs out of memory on a 50k sample,
-#   use num_train_gpus = 2.
+#   prime/zuricz/quant-research:0.1.11, with environment 0.1.23: verifiers 0.5,
+#   which prime-rl needs (0.1.22 pinned 0.4 and fails to load there), and the
+#   never-NaN `honest*` metrics (`honest_sharpe / honest` is the honest mean).
+# - GPUs: 1 trainer + 1 inference (`prime train validate`: 2 GPUs).
+#   RTX_PRO_6000B_96GB is $3.89 per GPU-hour, $7.78 an hour for the run
+#   (`prime train gpus`, 20 December 2026), the cheapest card that holds the
+#   model. The trainer builds the model in `optimization_dtype`, fp32 by
+#   default, LoRA's frozen base included (prime-rl ae84c92,
+#   trainer/model.py), about 140 GB: more than one card. `offload = "full"`
+#   keeps those fp32 masters and the optimizer in CPU RAM and the GPU copy
+#   in bf16, about 70 GB, which fits one 96 GB card; bf16 optimisation
+#   instead would round away LoRA's small Adam steps. Not measured: run
+#   lora-35b-economic-smoke.toml first; if the trainer still runs out of
+#   memory on a 50k sample, num_train_gpus = 2 ($11.67 an hour).
+# - Cost: the GPUs bill by the hour, so the cost is $7.78 times the run's
+#   hours, unknown until the smoke run times a step. No startup eval: day 18
+#   is step 0's reference (same model, prompt, tools and sampling), and it
+#   would hold the GPUs for 120 rollouts before training starts.
+#   Checkpoints every 50 steps, only the last kept: one is the fp32 model and
+#   optimizer, and writing it stalls the step.
 #
 #   prime train validate runs/prime-rl/lora-35b-economic.toml
 #   prime train runs/prime-rl/lora-35b-economic.secret.toml --gpu-type RTX_PRO_6000B_96GB
@@ -67,6 +79,9 @@ name = "Qwen/Qwen3.6-35B-A3B"
 [trainer.optim]
 lr = 5e-5
 weight_decay = 0.0
+
+[trainer.model]
+offload = "full"
 
 [trainer.model.lora]
 rank = 8
@@ -102,7 +117,7 @@ name = "quant-research"
 env.taskset.id = "zuricz/quant-research"
 env.taskset.split = "train"
 env.taskset.task.market = "economic"
-env.taskset.task.image = "prime/zuricz/quant-research:0.1.10"
+env.taskset.task.image = "prime/zuricz/quant-research:0.1.11"
 env.taskset.task.tools.docs = true
 env.taskset.task.tools.check = true
 env.agent.harness.id = "null"
@@ -113,6 +128,7 @@ env.agent.timeout.rollout = 3600
 
 [orchestrator.eval]
 interval = 25
+skip_first_step = true
 
 [orchestrator.eval.sampling]
 max_completion_tokens = 16384
@@ -126,7 +142,7 @@ group_size = 2
 env.taskset.id = "zuricz/quant-research"
 env.taskset.split = "eval"
 env.taskset.task.market = "economic"
-env.taskset.task.image = "prime/zuricz/quant-research:0.1.10"
+env.taskset.task.image = "prime/zuricz/quant-research:0.1.11"
 env.taskset.task.tools.docs = true
 env.taskset.task.tools.check = true
 env.agent.harness.id = "null"
@@ -136,8 +152,8 @@ env.agent.runtime.type = "prime"
 env.agent.timeout.rollout = 3600
 
 [ckpt]
-interval = 25
-keep_last = 2
+interval = 50
+keep_last = 1
 
 [inference.vllm]
 max_model_len = 50000

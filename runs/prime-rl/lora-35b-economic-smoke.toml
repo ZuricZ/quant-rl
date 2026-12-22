@@ -1,0 +1,112 @@
+# Smoke run of lora-35b-economic.toml before paying for it: does the 35B
+# fit 1 trainer + 1 inference GPU with `offload = "full"` at seq_len 50,000,
+# does the taskset load under prime-rl's verifiers 0.5, and how long is a
+# step? The same settings but 3 steps of 16 rollouts (2 tasks x 8), 16 in
+# flight, one eval of 4 tasks after the last step, and a checkpoint at the
+# end. Not a result. Read from it the step time (the full run's hours are
+# about 100 x the time of a 64-rollout step, plus 4 evals of 120 rollouts),
+# the trainer's peak memory and the checkpoint's write time; stop it from
+# the dashboard if the trainer runs out of memory while loading.
+#
+#   prime train validate runs/prime-rl/lora-35b-economic-smoke.toml
+#   prime train runs/prime-rl/lora-35b-economic-smoke.secret.toml --gpu-type RTX_PRO_6000B_96GB
+#
+# The secret goes in an untracked copy, lora-35b-economic-smoke.secret.toml
+# (gitignored), with `env.taskset.secret = "..."` under both sources, as for
+# lora-9b.toml.
+mode = "rl"
+max_steps = 3
+seq_len = 50000
+
+[deployment]
+num_train_gpus = 1
+num_infer_gpus = 1
+
+[model]
+name = "Qwen/Qwen3.6-35B-A3B"
+
+[trainer.optim]
+lr = 5e-5
+weight_decay = 0.0
+
+[trainer.model]
+offload = "full"
+
+[trainer.model.lora]
+rank = 8
+dropout = 0.0
+
+[orchestrator]
+batch_size = 16
+
+[orchestrator.concurrency]
+initial_inflight = 16
+max_inflight = 16
+
+[orchestrator.train]
+group_size = 8
+
+[orchestrator.train.algo]
+type = "grpo"
+
+[orchestrator.train.algo.length_penalty]
+type = "cost"
+weight = 3.4e-6
+num_output_tokens_weight = 1.0
+num_input_tokens_weight = 0.25
+
+[orchestrator.train.sampling]
+max_completion_tokens = 16384
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+
+[[orchestrator.train.source]]
+name = "quant-research"
+env.taskset.id = "zuricz/quant-research"
+env.taskset.split = "train"
+env.taskset.task.market = "economic"
+env.taskset.task.image = "prime/zuricz/quant-research:0.1.11"
+env.taskset.task.tools.docs = true
+env.taskset.task.tools.check = true
+env.agent.harness.id = "null"
+env.agent.runtime.type = "prime"
+# Fail a hung rollout instead of holding its slot (day 18: 3.7 minutes at
+# the median, 8.3 at most).
+env.agent.timeout.rollout = 3600
+
+[orchestrator.eval]
+interval = 3
+skip_first_step = true
+
+[orchestrator.eval.sampling]
+max_completion_tokens = 16384
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+
+[[orchestrator.eval.source]]
+name = "quant-research-eval"
+select.limit = 4
+group_size = 1
+env.taskset.id = "zuricz/quant-research"
+env.taskset.split = "eval"
+env.taskset.task.market = "economic"
+env.taskset.task.image = "prime/zuricz/quant-research:0.1.11"
+env.taskset.task.tools.docs = true
+env.taskset.task.tools.check = true
+env.agent.harness.id = "null"
+env.agent.runtime.type = "prime"
+# Fail a hung rollout instead of holding its slot (day 18: 3.7 minutes at
+# the median, 8.3 at most).
+env.agent.timeout.rollout = 3600
+
+[ckpt] # Checkpoint at the end of training: times the fp32 checkpoint's write.
+
+[inference.vllm]
+max_model_len = 50000
+
+# Text-only RL: skip the vision encoder (prime-rl's recipe).
+[inference.vllm.limit_mm_per_prompt]
+image = 0
+video = 0

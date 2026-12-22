@@ -75,7 +75,7 @@ def test_splits_match_the_main_taskset():
 def test_secret_is_required(monkeypatch):
     monkeypatch.delenv(SECRET_VAR, raising=False)
     with pytest.raises(ValueError, match="secret"):
-        NoToolsTaskset(NoToolsConfig())
+        next(NoToolsTaskset(NoToolsConfig()).load())
 
 
 def test_prompt_names_the_panels_columns_and_scores_none(task):
