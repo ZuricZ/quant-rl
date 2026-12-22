@@ -56,8 +56,8 @@
 #   hours, unknown until the smoke run times a step. No startup eval: day 18
 #   is step 0's reference (same model, prompt, tools and sampling), and it
 #   would hold the GPUs for 120 rollouts before training starts.
-#   Checkpoints every 50 steps, only the last kept: one is the fp32 model and
-#   optimizer, and writing it stalls the step.
+#   Checkpoints every 10 steps, the last 2 kept: prime-rl stages one in host
+#   memory and writes it in the background, so training barely waits.
 #
 #   prime train validate runs/prime-rl/lora-35b-economic.toml
 #   prime train runs/prime-rl/lora-35b-economic.secret.toml --gpu-type RTX_PRO_6000B_96GB
@@ -152,8 +152,8 @@ env.agent.runtime.type = "prime"
 env.agent.timeout.rollout = 3600
 
 [ckpt]
-interval = 50
-keep_last = 1
+interval = 10
+keep_last = 2
 
 [inference.vllm]
 max_model_len = 50000
