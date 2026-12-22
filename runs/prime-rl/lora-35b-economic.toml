@@ -6,7 +6,7 @@
 # - Model: Qwen/Qwen3.6-35B-A3B, prime-rl's recipe id (recipes/qwen3.6-35b-a3b:
 #   a 256-expert MoE, hybrid Gated DeltaNet, 10 of 40 layers full attention).
 #   That recipe is full fine-tuning at 256k context on 8 + 8 GPUs; this run is
-#   LoRA at 50k, far smaller.
+#   LoRA at 40k, far smaller.
 # - LoRA on prime-rl's default targets (q/k/v/o, gate/up/down and `experts`;
 #   names a layer lacks are ignored), rank 8, lr 5e-5, no weight decay: the
 #   settings the 9B runs used (lora-9b.toml).
@@ -14,10 +14,12 @@
 #   16,384 tokens per turn (1 call in day 18's 2,269 hit it).
 # - Context: day 18's longest episode was 53k tokens with earlier thinking
 #   dropped; kept as one sample, the whole episode is 22k at the median, 42k
-#   at the 90th percentile and 68.6k at most. 50,000 cuts 9 of 120 whole
-#   episodes (mean reward 0.31, against 0.52 overall) and 1 context; 32,768
-#   would cut 27 (mean 0.55), good ones among them. So seq_len and
-#   max_model_len are 50,000.
+#   at the 90th percentile and 68.6k at most. Of 120, 50,000 would cut 9
+#   (mean reward 0.31, against 0.52 overall), 40,000 cuts 15 and 32,768
+#   would cut 28, good ones among them. A cut episode scores 0, which also
+#   teaches shorter work. seq_len and max_model_len are 40,000: the cap
+#   saves little compute (the cost is the tokens generated), but less
+#   trainer memory on the one GPU.
 # - Length penalty: `cost`, r - clamp(weight * cost, 0, 1), cost = output
 #   tokens + 0.25 * new input tokens. The target is a median cost of 10k
 #   (owner, 20 December 2026); day 18's was 16.8k, and only 4 of its 120
@@ -31,11 +33,16 @@
 #   charged, and rollouts cut at max_turn_tokens are exempt (prime-rl's
 #   default skip_stop_conditions). A live field: a config update can change
 #   it while the run goes.
-# - Batches: 64 rollouts a step, 8 train tasks of group_size 8. Train briefs
+# - Budget: about $15, 2 hours of the GPUs. 32 rollouts a step, 4 train
+#   tasks of group_size 8, 30 steps: 960 rollouts, against 120 in day 18.
+#   The step time is not measured; read it off the first steps and pause
+#   (`prime train pause <id>`, never `stop`, which drops the checkpoints)
+#   when the budget is spent, or resume later for more. Train briefs
 #   are wrong with chance 0.3 where the market has a wrong idea.
 # - Evals: the eval split (60 tasks: 30 markets x 2 servings, a right brief
-#   then a wrong one where there is one) x 2 rollouts, as day 18, every 25
-#   steps and after the last. Not length-penalised. Compare the
+#   then a wrong one where there is one) x 1 rollout at steps 15 and 30.
+#   Day 18 had 2 rollouts a task; pair by market with its first. Not
+#   length-penalised. Compare the
 #   steps with `scripts/results.py --base`, paired by market.
 # - Rollouts are graded in Prime sandboxes on the pushed task image
 #   prime/zuricz/quant-research:0.1.11, with environment 0.1.23: verifiers 0.5,
@@ -49,11 +56,11 @@
 #   trainer/model.py), about 140 GB: more than one card. `offload = "full"`
 #   keeps those fp32 masters and the optimizer in CPU RAM and the GPU copy
 #   in bf16, about 70 GB, which fits one 96 GB card; bf16 optimisation
-#   instead would round away LoRA's small Adam steps. Not measured: run
-#   lora-35b-economic-smoke.toml first; if the trainer still runs out of
-#   memory on a 50k sample, num_train_gpus = 2 ($11.67 an hour).
+#   instead would round away LoRA's small Adam steps. Not measured: if the
+#   trainer runs out of memory, it does so while loading, in the first
+#   minutes; then num_train_gpus = 2 ($11.67 an hour).
 # - Cost: the GPUs bill by the hour, so the cost is $7.78 times the run's
-#   hours, unknown until the smoke run times a step. No startup eval: day 18
+#   hours. No startup eval: day 18
 #   is step 0's reference (same model, prompt, tools and sampling), and it
 #   would hold the GPUs for 120 rollouts before training starts.
 #   Checkpoints every 10 steps, the last 2 kept: prime-rl stages one in host
@@ -66,8 +73,8 @@
 # (gitignored), with `env.taskset.secret = "..."` under both sources, as for
 # lora-9b.toml.
 mode = "rl"
-max_steps = 100
-seq_len = 50000
+max_steps = 30
+seq_len = 40000
 
 [deployment]
 num_train_gpus = 1
@@ -88,11 +95,11 @@ rank = 8
 dropout = 0.0
 
 [orchestrator]
-batch_size = 64
+batch_size = 32
 
 [orchestrator.concurrency]
-initial_inflight = 64
-max_inflight = 96
+initial_inflight = 32
+max_inflight = 48
 
 [orchestrator.train]
 group_size = 8
@@ -127,7 +134,7 @@ env.agent.runtime.type = "prime"
 env.agent.timeout.rollout = 3600
 
 [orchestrator.eval]
-interval = 25
+interval = 15
 skip_first_step = true
 
 [orchestrator.eval.sampling]
@@ -138,7 +145,7 @@ top_k = 20
 
 [[orchestrator.eval.source]]
 name = "quant-research-eval"
-group_size = 2
+group_size = 1
 env.taskset.id = "zuricz/quant-research"
 env.taskset.split = "eval"
 env.taskset.task.market = "economic"
@@ -156,7 +163,7 @@ interval = 10
 keep_last = 2
 
 [inference.vllm]
-max_model_len = 50000
+max_model_len = 40000
 
 # Text-only RL: skip the vision encoder (prime-rl's recipe).
 [inference.vllm.limit_mm_per_prompt]
