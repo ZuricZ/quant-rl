@@ -103,11 +103,12 @@ dropout = 0.0
 batch_size = 32
 
 [orchestrator.concurrency]
-# Most episodes wait on tools in their sandboxes, not on the GPU: at 48 in
-# flight vLLM ran 6 to 23 requests, queue empty, KV cache under half full
-# (run lx33huiip1k6mq7jv4nijfq8). Staleness stays far below max_staleness 16.
-initial_inflight = 96
-max_inflight = 128
+# Each rollout holds a Prime sandbox (about $0.14 an hour) while it lives,
+# waiting on the GPU included. At 96 in flight vLLM generated about 30
+# tokens/s per request (run r14ctuzpuji1fqgqyv6x2ca4); fewer at once return
+# each turn sooner and bill less sandbox time per rollout.
+initial_inflight = 48
+max_inflight = 48
 
 [orchestrator.train]
 group_size = 8
