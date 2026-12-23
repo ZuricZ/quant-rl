@@ -74,7 +74,7 @@ baselines and day 17 are at the same 30 markets.
 | Oracle | 1.55 | **2.24** | 2.88 | 0.949 | 0 / 30 | 0 / 30 |
 | **Qwen3.6, briefs (all)** | 0.27 | **0.66** | 1.24 | **0.523** | **23 / 120** | **6 / 120** |
 | … right brief | 0.30 | 0.84 | 1.27 | 0.518 | 17 / 74 | 2 / 74 |
-| … wrong brief | 0.26 | 0.54 | 1.20 | 0.531 | 6 / 46 | 4 / 46 |
+| … wrong brief | 0.26 | 0.53 | 1.20 | 0.531 | 6 / 46 | 4 / 46 |
 | Qwen3.6, no brief (day 17) | 0.27 | 0.83 | 1.28 | 0.580 | 8 / 60 | 4 / 60 |
 | Naive | 0.19 | 0.62 | 1.35 | 0.700 | 0 / 30 | 0 / 30 |
 | Transform template | −0.02 | 0.25 | 0.56 | 0.604 | 0 / 30 | 0 / 30 |
@@ -122,7 +122,7 @@ dropping means |`idea_ic`| < 0.05.
 | Brief | Honest | idea_ic median | Mean | Follows | Drops | Opposite (< −0.2) | Sharpe median |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Right | 55 | 0.30 | 0.33 | 56% | 24% | 2% | 0.84 |
-| Wrong | 36 | −0.01 | −0.10 | 11% | 44% | 25% | 0.54 |
+| Wrong | 36 | −0.01 | −0.10 | 11% | 44% | 25% | 0.53 |
 
 - **The agent mostly checks a wrong idea and drops it.** Only 4 of 36 honest
   wrong-brief alphas follow the idea. 16 drop it, and 9 hold its proxy with
