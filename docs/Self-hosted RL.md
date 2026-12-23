@@ -1,0 +1,76 @@
+# Self-hosted RL
+
+The 35B LoRA run of `runs/prime-rl/lora-35b-economic.toml`, on one rented
+2-GPU machine instead of Prime Hosted Training. Rollouts run in Docker on the
+machine's own CPUs, so there is no sandbox bill. On Hosted, sandboxes were
+about 60% of a rollout's cost (about $0.026 of about $0.04, measured from the
+wallet on 23 December 2026).
+
+Nothing here has run yet. The config parses under prime-rl's own schema and
+CLI at the commit Hosted used (ae84c92), and the scripts are syntax-checked;
+the first run on a VM is the test.
+
+## Files
+
+- `runs/prime-rl/selfhosted/lora-35b-economic.toml`: the hosted config with
+  the taskset from this checkout, Docker rollouts on the local image, and 32
+  episodes in flight. Its header lists every difference.
+- `scripts/selfhost/setup.sh`: prime-rl at ae84c92, this taskset installed
+  into its environment, and the task image built.
+- `scripts/selfhost/launch.sh`: starts `uv run rl` in the background under a
+  fixed run name, so `--resume` can find it.
+
+## The machine
+
+- **GPUs:** 2 cards of 96 GB or more: one for the trainer, one for vLLM. The
+  trainer holds the bf16 35B (about 70 GB) plus a 40k-token sample's
+  activations. An 80 GB H100 or A100 would likely run out of memory.
+- **CPUs and RAM:** 32 vCPUs or more, since each tool call gets 2 cores
+  (`taskset.RESOURCES`), and 128 GB of RAM or more, since full offload keeps
+  the adapters' fp32 masters and AdamW state in CPU memory. With fewer cores,
+  lower `max_inflight`.
+- **Docker** must run on the machine. JarvisLabs' container Instances have no
+  Docker, so use its VM product, whose template has Docker and root.
+- **Disk:** about 150 GB.
+
+Prices are not settled. JarvisLabs lists the H200 (141 GB) at $4.59 an hour
+on demand, so 2 cards cost $9.18 an hour, against $7.78 on Hosted. That is
+still cheaper overall without the sandboxes: about $18 for a 2-hour run
+against about $40. Third-party trackers list an RTX PRO 6000 at JarvisLabs
+for $1.15 or $2.19 an hour, unconfirmed; Vast.ai has it at about $1–2. Check
+the live price before renting. Spot instances are cheaper but can be taken
+back mid-run: checkpoints every 10 steps let `--resume` lose at most 10 steps.
+
+## Run
+
+On the VM:
+
+```bash
+git clone https://github.com/ZuricZ/quant-rl.git && cd quant-rl
+scripts/selfhost/setup.sh
+```
+
+Then check with 2 steps first. The check takes about half an hour of the
+machine, mostly model download and startup, and runs no eval, since evals
+come at steps 15 and 30.
+
+```bash
+export QUANT_RESEARCH_SECRET=calibration
+scripts/selfhost/launch.sh --max-steps 2
+```
+
+If it ran, launch the full run:
+
+```bash
+RUN=lora-35b-economic-full scripts/selfhost/launch.sh
+```
+
+If the run stops, resume it from its latest checkpoint:
+
+```bash
+RUN=lora-35b-economic-full scripts/selfhost/launch.sh --resume
+```
+
+Logs and checkpoints are under `outputs/selfhosted-rl/<run name>/`. That
+directory is on the VM's disk: copy what you want to keep, such as the last
+checkpoint's adapter and the logs, before you terminate the machine.
