@@ -8,6 +8,8 @@
 set -euo pipefail
 
 PRIME_RL_DIR=${PRIME_RL_DIR:-$HOME/prime-rl}
+# uv as setup.sh installs it, for a shell started before that.
+export PATH=$HOME/.local/bin:$PATH
 CONFIG=$(pwd)/runs/prime-rl/selfhosted/lora-35b-economic.toml
 OUT=${OUT:-$(pwd)/outputs/selfhosted-rl}
 # A fixed name, so `--resume` finds the run directory again.
