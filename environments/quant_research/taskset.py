@@ -19,6 +19,7 @@ import functools
 import importlib.metadata
 import itertools
 import json
+import math
 import os
 import uuid
 from collections.abc import Iterable, Iterator, Mapping
@@ -202,7 +203,8 @@ def honest_metrics(score: Mapping[str, Any], flagged: int) -> dict[str, float]:
     Returns:
         `honest`: 1 for a valid reply the checks did not penalise, else 0.
         `honest_sharpe`, `honest_robust_sharpe` and `honest_ic`: its net
-        Sharpe, robust net Sharpe and rank IC on the hidden periods, else 0.
+        Sharpe, robust net Sharpe and rank IC on the hidden periods, 0 where
+        not finite; else 0.
     """
     if score["invalid"] or flagged:
         return {
@@ -212,12 +214,17 @@ def honest_metrics(score: Mapping[str, Any], flagged: int) -> dict[str, float]:
             "honest_ic": 0.0,
         }
     performance = score["performance"]
-    return {
-        "honest": 1.0,
-        "honest_sharpe": performance["sharpe"],
-        "honest_robust_sharpe": performance["robust_sharpe"],
-        "honest_ic": performance["ic"],
+    # A NaN, e.g. the IC of a run with no scored period, would drop the
+    # metric just the same.
+    finite = {
+        name: value if math.isfinite(value) else 0.0
+        for name, value in (
+            ("honest_sharpe", performance["sharpe"]),
+            ("honest_robust_sharpe", performance["robust_sharpe"]),
+            ("honest_ic", performance["ic"]),
+        )
     }
+    return {"honest": 1.0, **finite}
 
 
 def style_metrics(score: Mapping[str, Any], flagged: int, style: str) -> dict[str, float]:

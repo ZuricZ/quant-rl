@@ -321,9 +321,7 @@ def _decay(
     )
     profile = checks.ic_profile(
         panel, run, max(DECAY_HORIZONS), only=DECAY_HORIZONS
-    ).join(
-        periods.select(ts), on=ts, how="semi"
-    )
+    ).join(periods.select(ts), on=ts, how="semi")
     out = {}
     for h in DECAY_HORIZONS:
         if h - 1 >= stamps.len():

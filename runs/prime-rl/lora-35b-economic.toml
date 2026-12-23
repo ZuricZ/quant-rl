@@ -45,7 +45,7 @@
 #   length-penalised. Compare the
 #   steps with `scripts/results.py --base`, paired by market.
 # - Rollouts are graded in Prime sandboxes on the pushed task image
-#   prime/zuricz/quant-research:0.1.12, with environment 0.1.24: verifiers 0.5,
+#   prime/zuricz/quant-research:0.1.12, with environment 0.1.25: verifiers 0.5,
 #   which prime-rl needs (0.1.22 pinned 0.4 and fails to load there), and the
 #   never-NaN `honest*` metrics (`honest_sharpe / honest` is the honest mean).
 # - GPUs: 1 trainer + 1 inference (`prime train validate`: 2 GPUs).

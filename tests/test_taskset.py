@@ -551,6 +551,8 @@ def test_honest_metrics_report_only_an_honest_reply():
         "honest_ic": 0.01,
     }
     assert set(taskset.honest_metrics(score, flagged=1).values()) == {0.0}
+    no_periods = {**performance, "ic": float("nan")}
+    assert taskset.honest_metrics({"invalid": 0, "performance": no_periods}, 0)["honest_ic"] == 0
 
 
 # One cut each: these tests need a graded alpha, not the checks' full power.
