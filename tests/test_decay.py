@@ -93,6 +93,14 @@ def _profile(panel, column):
     return checks.ic_profile(panel, _run(panel, column), 10)
 
 
+def test_ic_profile_computes_only_the_lags_asked_for(decay_panel):
+    run = _run(decay_panel, "leak")
+    full = checks.ic_profile(decay_panel, run, 10)
+    some = checks.ic_profile(decay_panel, run, 10, only=(1, 2, 5, -1))
+    assert some.columns == [full.columns[0], "-1", "1", "2", "5"]
+    assert some.equals(full.select(some.columns))
+
+
 def _flipped(panel):
     return panel.with_frame(panel.frame.with_columns(leak=-pl.col("leak")))
 

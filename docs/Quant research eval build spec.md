@@ -625,6 +625,7 @@ One plot: claim gap against backtests used. In practice the model uses its whole
    - Not done this round: the cross-task gap over sibling markets and code similarity (design, Metrics), before RL training.
    - Version 0.1.22 and task image `quant-research:0.1.10`: the grader computes `reference_ics`.
    - Version 0.1.23 and task image `quant-research:0.1.11` (22 December 2026), for Hosted Training: verifiers 0.5, which prime-rl needs since ae84c92 (0.5 refuses a taskset that overrides `Taskset.__init__`, so the secret is checked when `load` draws the first task), and `honest_metrics`, never NaN: `honest`, `honest_sharpe`, `honest_robust_sharpe` and `honest_ic`, 0 unless the reply is valid and not flagged. Hosted Training drops a metric that is NaN for any rollout, which removed `sharpe` and the other performance metrics from every step with an invalid reply.
+   - Version 0.1.24 and task image `quant-research:0.1.12` (23 December 2026): `analyze` computes the IC decay at its 5 horizons only (`checks.ic_profile(..., only=...)`), not all 40 lags of the profile, which made it about 30% faster with the same report (12.1 s to 8.6 s a call on 4 CPUs). On Prime each rollout holds a sandbox for its whole life, about 11 minutes and $0.026 in the first 35B runs, and day 18's episodes made 11.5 `analyze` calls each, half their tool time. The 35B training config also gives train tasks 8 analyses and 25 turns, the eval keeping 20 and 40.
 
 ## Open decisions
 
