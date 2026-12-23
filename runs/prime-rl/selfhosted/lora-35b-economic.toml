@@ -9,6 +9,7 @@
 # - Rollouts run in Docker on the local image quant-research:0.1.12, which
 #   setup.sh builds from this checkout's Dockerfile.
 # - 32 episodes in flight, for the machine's CPUs (below).
+# - vLLM may use 97% of its card, for a larger cache.
 # - The rollout transport's port, which the machine's GPU monitoring uses.
 # - The secret comes from QUANT_RESEARCH_SECRET in the environment, so this
 #   file holds none; use `calibration` to pair the evals with day 18.
@@ -123,6 +124,9 @@ keep_last = 2
 
 [inference.vllm]
 max_model_len = 40000
+# 0.9, the default, left 7.8 GB of the card unused: the 16.3 GB cache filled
+# at 32 rollouts (683k tokens), and vLLM evicted and recomputed them.
+gpu_memory_utilization = 0.97
 # vLLM's default of 1024 sequences exceeds the 783 Mamba cache blocks that
 # fit on one card (the second run, k853m5h183jn7wbnkbwbnnm5, failed at
 # startup); at most 48 train and 60 eval rollouts run at once.
