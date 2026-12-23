@@ -53,4 +53,6 @@ PY
 
 cd "$REPO"
 docker build -t "$IMAGE" .
+# boot.sh skips the setup while this matches.
+echo "$PRIME_RL_COMMIT" >"$PRIME_RL_DIR/.quant-rl-setup"
 echo "Setup done. Launch with scripts/selfhost/launch.sh"

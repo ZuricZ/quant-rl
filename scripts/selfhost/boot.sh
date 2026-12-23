@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # For a VM's startup script, on a spot machine that can be cut off: on each
-# boot, sets the machine up (quick once done) and resumes the run from its
+# boot, sets the machine up if that never finished and resumes the run from its
 # latest checkpoint. It resumes only a run that you have opted in with
 # `touch outputs/selfhosted-rl/<run name>.autoresume`, that has a checkpoint,
 # and that has not reached its last step. Logs to
@@ -24,7 +24,13 @@ for _ in $(seq 60); do
 done
 
 cd "$REPO"
-scripts/selfhost/setup.sh
+# The disk keeps the setup: redo it only if it never finished.
+MARK=${PRIME_RL_DIR:-$HOME/prime-rl}/.quant-rl-setup
+if [ -f "$MARK" ]; then
+  echo "setup already done"
+else
+  scripts/selfhost/setup.sh
+fi
 
 CKPT=$OUT/$RUN/checkpoints
 if [ ! -f "$OUT/$RUN.autoresume" ]; then
