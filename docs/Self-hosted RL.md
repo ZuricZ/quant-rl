@@ -19,6 +19,8 @@ the first run on a VM is the test.
   into its environment, and the task image built.
 - `scripts/selfhost/launch.sh`: starts `uv run rl` in the background under a
   fixed run name, so `--resume` can find it.
+- `scripts/selfhost/boot.sh`: for a spot VM's startup script, resumes the
+  run after the machine restarts.
 
 ## The machine
 
@@ -70,6 +72,23 @@ If the run stops, resume it from its latest checkpoint:
 ```bash
 RUN=lora-35b-economic-full scripts/selfhost/launch.sh --resume
 ```
+
+On a spot machine, `scripts/selfhost/boot.sh` resumes the run after the
+machine is cut off and started again. Set the VM's startup script to
+
+```bash
+/home/<user>/quant-rl/scripts/selfhost/boot.sh /home/<user>/quant-rl
+```
+
+and opt the run in once it has started:
+
+```bash
+touch outputs/selfhosted-rl/lora-35b-economic-full.autoresume
+```
+
+It resumes only an opted-in run that has a checkpoint and has not reached
+step 30, and logs to `outputs/selfhosted-rl/boot.log`. Prime-rl saves no
+checkpoint before step 10, so a cut before then means launching again.
 
 Logs and checkpoints are under `outputs/selfhosted-rl/<run name>/`. That
 directory is on the VM's disk: copy what you want to keep, such as the last
