@@ -319,9 +319,9 @@ def _decay(
         engineered=frame,
         predictions=frame.select(ts, pl.col(name).alias(PREDICTION)),
     )
-    profile = checks.ic_profile(panel, run, max(DECAY_HORIZONS)).join(
-        periods.select(ts), on=ts, how="semi"
-    )
+    profile = checks.ic_profile(
+        panel, run, max(DECAY_HORIZONS), only=DECAY_HORIZONS
+    ).join(periods.select(ts), on=ts, how="semi")
     out = {}
     for h in DECAY_HORIZONS:
         if h - 1 >= stamps.len():

@@ -1,6 +1,6 @@
 [project]
 name = "quant-research"
-version = "0.1.22"
+version = "0.1.25"
 description = "Agentic quant research: find an alpha with limited backtests, scored on hidden data with lookahead checks."
 readme = "README.md"
 # Not a standard field: `prime env push` reads it for the Hub listing.
@@ -12,7 +12,7 @@ dependencies = [
     "polars-ds==0.14.0",
     "scikit-learn==1.9.1",
     "scipy==1.18.1",
-    "verifiers>=0.4.1,<0.5",
+    "verifiers>=0.5.1,<0.6",
 ]
 
 [dependency-groups]

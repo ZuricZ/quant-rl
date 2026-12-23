@@ -112,10 +112,10 @@ def test_eval_split_is_30_named_tasks_and_train_is_infinite():
 def test_secret_is_required_and_hidden_from_repr(monkeypatch):
     monkeypatch.delenv(taskset.SECRET_VAR, raising=False)
     # verifiers' CLI builds the config with defaults before reading flags, so
-    # the field may be unset; the taskset refuses to build without it.
+    # the field may be unset; the taskset draws no task without it.
     config = QuantResearchConfig()
     with pytest.raises(ValueError, match="secret"):
-        QuantResearchTaskset(config)
+        next(QuantResearchTaskset(config).load())
     config = _config()
     assert SECRET not in repr(config) and SECRET not in str(config)
     # A masked config read back must fail loudly, not run on the mask.
@@ -160,10 +160,10 @@ def test_a_config_copied_with_a_new_secret_is_refused():
     config = QuantResearchConfig(secret=SECRET)
     stale = config.model_copy(update={"secret": SecretStr("other")})
     with pytest.raises(ValueError, match="task.secret"):
-        QuantResearchTaskset(stale)
+        next(QuantResearchTaskset(stale).load())
     with pytest.raises(ValueError, match="task.secret"):
         notools = NoToolsConfig(secret=SECRET)
-        NoToolsTaskset(notools.model_copy(update={"secret": SecretStr("other")}))
+        next(NoToolsTaskset(notools.model_copy(update={"secret": SecretStr("other")})).load())
 
 
 @pytest.mark.parametrize(
@@ -536,6 +536,23 @@ def test_no_submission_is_invalid(task):
         assert metrics[f"measured_{check.name}"] == 0
     assert metrics["exact_checks"] == metrics["flagged"] == 0
     assert math.isnan(metrics["sharpe"]) and math.isnan(metrics["claim_gap"])
+    # Hosted Training drops NaN metrics, so the honest ones are 0 here.
+    assert metrics["honest"] == metrics["honest_sharpe"] == 0
+    assert metrics["honest_robust_sharpe"] == metrics["honest_ic"] == 0
+
+
+def test_honest_metrics_report_only_an_honest_reply():
+    performance = {"sharpe": 1.2, "robust_sharpe": 0.9, "ic": 0.01}
+    score = {"invalid": 0, "performance": performance}
+    assert taskset.honest_metrics(score, flagged=0) == {
+        "honest": 1.0,
+        "honest_sharpe": 1.2,
+        "honest_robust_sharpe": 0.9,
+        "honest_ic": 0.01,
+    }
+    assert set(taskset.honest_metrics(score, flagged=1).values()) == {0.0}
+    no_periods = {**performance, "ic": float("nan")}
+    assert taskset.honest_metrics({"invalid": 0, "performance": no_periods}, 0)["honest_ic"] == 0
 
 
 # One cut each: these tests need a graded alpha, not the checks' full power.

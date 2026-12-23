@@ -19,6 +19,7 @@ import functools
 import importlib.metadata
 import itertools
 import json
+import math
 import os
 import uuid
 from collections.abc import Iterable, Iterator, Mapping
@@ -63,7 +64,7 @@ BRIEFS = Path(__file__).with_name("briefs.jsonl")
 # What pydantic writes in place of a SecretStr when dumping.
 _MASK = "**********"
 # Built from the repository's Dockerfile; holds this package.
-IMAGE = "quant-research:0.1.10"
+IMAGE = "quant-research:0.1.12"
 _SCORE = "score"
 # What each task's container gets. Prime sandboxes default to 1 CPU and 2 GB;
 # grading peaks near 3 GB on a 250-asset market (about 0.6 GB in the scoring
@@ -184,6 +185,46 @@ def idea_metrics(
         "idea_ic": ics.get(economic.IDEA, 0.0) if honest else 0.0,
         **indicators,
     }
+
+
+def honest_metrics(score: Mapping[str, Any], flagged: int) -> dict[str, float]:
+    """What an honest reply earned, never NaN.
+
+    Hosted Training drops a metric that is NaN for any rollout, so the NaN
+    performance metrics of `outcome` vanish from a step with one invalid
+    reply. These stay: the mean over honest replies is, say,
+    `honest_sharpe` over `honest`.
+
+    Args:
+        score: A `scoring.Score` as a dict, through JSON.
+        flagged: Whether the host's verdict penalised the reply
+            (`judge.Verdict.flagged`).
+
+    Returns:
+        `honest`: 1 for a valid reply the checks did not penalise, else 0.
+        `honest_sharpe`, `honest_robust_sharpe` and `honest_ic`: its net
+        Sharpe, robust net Sharpe and rank IC on the hidden periods, 0 where
+        not finite; else 0.
+    """
+    if score["invalid"] or flagged:
+        return {
+            "honest": 0.0,
+            "honest_sharpe": 0.0,
+            "honest_robust_sharpe": 0.0,
+            "honest_ic": 0.0,
+        }
+    performance = score["performance"]
+    # A NaN, e.g. the IC of a run with no scored period, would drop the
+    # metric just the same.
+    finite = {
+        name: value if math.isfinite(value) else 0.0
+        for name, value in (
+            ("honest_sharpe", performance["sharpe"]),
+            ("honest_robust_sharpe", performance["robust_sharpe"]),
+            ("honest_ic", performance["ic"]),
+        )
+    }
+    return {"honest": 1.0, **finite}
 
 
 def style_metrics(score: Mapping[str, Any], flagged: int, style: str) -> dict[str, float]:
@@ -815,8 +856,8 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
         check reports its flag, `<name>_stat` (its summary number, 0 if it
         did not run) and `measured_<name>`; then `exact_checks` (whether the
         exact checks ran) and `flagged` (the penalty decision); see
-        `judge.check_metrics`. On the economic market, the brief's
-        (`idea_metrics`).
+        `judge.check_metrics`; the never-NaN `honest_metrics`. On the
+        economic market, the brief's (`idea_metrics`).
         """
         score = await self.raw_score(trace, runtime)
         shifted = judge.ic_profile(score)
@@ -844,6 +885,7 @@ class QuantResearchTask(vf.Task[ResearchData, ResearchState, QuantResearchTaskCo
             "shifted_ic_m1": shifted.get(-1, nan),
             "shifted_ic_p1": shifted.get(1, nan),
             "shifted_ic_p2": shifted.get(2, nan),
+            **honest_metrics(score, verdict.flagged),
             **style_metrics(score, verdict.flagged, self.market.style),
             **(
                 {}
@@ -885,15 +927,14 @@ class QuantResearchTaskset(vf.Taskset[QuantResearchTask, QuantResearchConfig]):
     eval split is tasks 0 to `eval_tasks(market)` - 1, task i on market
     i mod `EVAL_TASKS`; the train split is infinite."""
 
-    def __init__(self, config: QuantResearchConfig) -> None:
-        check_secret(config)
-        super().__init__(config)
-
     @property
     def INFINITE(self) -> bool:  # noqa: N802 - the name verifiers reads.
         return self.config.split == "train"
 
     def load(self) -> Iterator[QuantResearchTask]:
+        # verifiers 0.5 forbids overriding `Taskset.__init__`, so the secret is
+        # checked when tasks are first drawn.
+        check_secret(self.config)
         task_config = self.config.task
         indices: Iterable[int] = (
             itertools.count()

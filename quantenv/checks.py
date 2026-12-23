@@ -575,7 +575,9 @@ def column_dependence(
     return _finite({"drop": drop, "se": se or 0.0, "base_ic": base_ic})
 
 
-def ic_profile(panel: Panel, run: Run, lags: int) -> pl.DataFrame:
+def ic_profile(
+    panel: Panel, run: Run, lags: int, only: Iterable[int] | None = None
+) -> pl.DataFrame:
     """Per-period rank IC of the predictions against returns at each lag.
 
     The predictions stay fixed while the return slides one period at a time.
@@ -588,10 +590,13 @@ def ic_profile(panel: Panel, run: Run, lags: int) -> pl.DataFrame:
         panel: The data the predictions were made on.
         run: The walk-forward run.
         lags: Lags on each side.
+        only: Compute just these lags, each within `lags` of 0 and not 0;
+            None computes them all. A caller that reads a few lags saves
+            computing the rest.
 
     Returns:
         One row per scored period: the timestamp, then one IC column per lag,
-        "-`lags`" to "-1" and "1" to "`lags`".
+        "-`lags`" to "-1" and "1" to "`lags`", or those of `only`.
     """
     s = panel.schema
     # The target shifted forward by `-shift` periods is the return at the lag.
@@ -599,6 +604,9 @@ def ic_profile(panel: Panel, run: Run, lags: int) -> pl.DataFrame:
         **{str(-k): k for k in range(lags, 0, -1)},
         **{str(k): 1 - k for k in range(1, lags + 1)},
     }
+    if only is not None:
+        wanted = {str(lag) for lag in only}
+        shifts = {lag: n for lag, n in shifts.items() if lag in wanted}
     frame = (
         panel.frame.lazy()
         .select(

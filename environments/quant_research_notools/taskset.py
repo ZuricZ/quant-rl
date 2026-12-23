@@ -305,15 +305,14 @@ class NoToolsTaskset(vf.Taskset[NoToolsTask, NoToolsConfig]):
     """Task i of a split uses `synthetic.dataset_seed(i, secret, split)`, the
     same dataset as task i of the main taskset with the same secret."""
 
-    def __init__(self, config: NoToolsConfig) -> None:
-        check_secret(config)
-        super().__init__(config)
-
     @property
     def INFINITE(self) -> bool:  # noqa: N802 - the name verifiers reads.
         return self.config.split == "train"
 
     def load(self) -> Iterator[NoToolsTask]:
+        # verifiers 0.5 forbids overriding `Taskset.__init__`, so the secret is
+        # checked when tasks are first drawn.
+        check_secret(self.config)
         task_config = self.config.task
         indices: Iterable[int] = (
             itertools.count() if self.INFINITE else range(EVAL_TASKS)
