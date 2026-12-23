@@ -103,8 +103,11 @@ dropout = 0.0
 batch_size = 32
 
 [orchestrator.concurrency]
-initial_inflight = 32
-max_inflight = 48
+# Most episodes wait on tools in their sandboxes, not on the GPU: at 48 in
+# flight vLLM ran 6 to 23 requests, queue empty, KV cache under half full
+# (run lx33huiip1k6mq7jv4nijfq8). Staleness stays far below max_staleness 16.
+initial_inflight = 96
+max_inflight = 128
 
 [orchestrator.train]
 group_size = 8
