@@ -9,6 +9,7 @@
 # - Rollouts run in Docker on the local image quant-research:0.1.12, which
 #   setup.sh builds from this checkout's Dockerfile.
 # - 32 episodes in flight, for the machine's CPUs (below).
+# - The rollout transport's port, which the machine's GPU monitoring uses.
 # - The secret comes from QUANT_RESEARCH_SECRET in the environment, so this
 #   file holds none; use `calibration` to pair the evals with day 18.
 #
@@ -19,6 +20,11 @@
 mode = "rl"
 max_steps = 30
 seq_len = 40000
+
+# Not the default 5555: NVIDIA's DCGM host engine (nv-hostengine) listens
+# there on JarvisLabs' VMs, and the orchestrator then fails at startup.
+[rollout_transport]
+port = 29655
 
 [deployment]
 num_train_gpus = 1
