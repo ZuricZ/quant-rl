@@ -169,6 +169,10 @@ keep_last = 2
 
 [inference.vllm]
 max_model_len = 40000
+# vLLM's default of 1024 sequences exceeds the 783 Mamba cache blocks that
+# fit on one card (the second run, k853m5h183jn7wbnkbwbnnm5, failed at
+# startup); at most 48 train and 60 eval rollouts run at once.
+max_num_seqs = 128
 
 # Text-only RL: skip the vision encoder (prime-rl's recipe).
 [inference.vllm.limit_mm_per_prompt]
