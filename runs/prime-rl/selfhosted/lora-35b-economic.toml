@@ -8,7 +8,7 @@
 #   (`quant-research`), not the Hub's.
 # - Rollouts run in Docker on the local image quant-research:0.1.12, which
 #   setup.sh builds from this checkout's Dockerfile.
-# - 32 episodes in flight, for the machine's CPUs (below).
+# - 40 episodes in flight, for vLLM's cache (below).
 # - vLLM may use 97% of its card, for a larger cache.
 # - The rollout transport's port, which the machine's GPU monitoring uses.
 # - The secret comes from QUANT_RESEARCH_SECRET in the environment, so this
@@ -50,11 +50,11 @@ dropout = 0.0
 batch_size = 32
 
 [orchestrator.concurrency]
-# Tool calls run in Docker on this machine's CPUs: about 2 cores each
-# (`taskset.RESOURCES`), and an episode is in a tool call about half its
-# life. 32 in flight suits a VM of 32 or more vCPUs; scale it with the cores.
-initial_inflight = 32
-max_inflight = 32
+# vLLM's cache is the limit, not the CPUs: 32 in flight filled it to about
+# 70% (961k tokens) and used under 10 of 56 vCPUs. Past full, vLLM evicts
+# rollouts and recomputes them, which is much slower.
+initial_inflight = 40
+max_inflight = 40
 
 [orchestrator.train]
 group_size = 8

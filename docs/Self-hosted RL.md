@@ -12,7 +12,7 @@ and 56 vCPUs. The trainer peaked at 86 GB, and a checkpoint takes 73 GB.
 ## Files
 
 - `runs/prime-rl/selfhosted/lora-35b-economic.toml`: the hosted config with
-  the taskset from this checkout, Docker rollouts on the local image, and 32
+  the taskset from this checkout, Docker rollouts on the local image, and 40
   episodes in flight. Its header lists every difference.
 - `scripts/selfhost/setup.sh`: prime-rl at ae84c92, this taskset installed
   into its environment, and the task image built.
