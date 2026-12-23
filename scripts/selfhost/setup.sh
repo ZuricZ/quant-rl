@@ -22,6 +22,11 @@ nvidia-smi --query-gpu=name,memory.total --format=csv
 docker info --format 'docker {{.ServerVersion}}'
 echo "vCPUs: $(nproc)"
 
+# Python.h and a compiler: prime-rl builds its CPU optimizer kernel at startup
+# (the trainer fails without them), and Triton its driver.
+sudo apt-get update -q
+sudo apt-get install -y python3.12-dev g++
+
 if ! command -v uv >/dev/null; then
   curl -LsSf https://astral.sh/uv/install.sh | sh
   source "$HOME/.local/bin/env"
