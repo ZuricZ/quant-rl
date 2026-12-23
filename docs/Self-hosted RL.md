@@ -6,9 +6,8 @@ machine's own CPUs, so there is no sandbox bill. On Hosted, sandboxes were
 about 60% of a rollout's cost (about $0.026 of about $0.04, measured from the
 wallet on 23 December 2026).
 
-Nothing here has run yet. The config parses under prime-rl's own schema and
-CLI at the commit Hosted used (ae84c92), and the scripts are syntax-checked;
-the first run on a VM is the test.
+First run on 23 December 2026, on a JarvisLabs VM with 2 RTX PRO 6000 (96 GB)
+and 56 vCPUs. The trainer peaked at 86 GB, and a checkpoint takes 73 GB.
 
 ## Files
 
@@ -53,8 +52,10 @@ scripts/selfhost/setup.sh
 ```
 
 Then check with 2 steps first. The check takes about half an hour of the
-machine, mostly model download and startup, and runs no eval, since evals
-come at steps 15 and 30.
+machine, mostly model download and startup. prime-rl also runs the 60-rollout
+eval after the last step, whatever `interval` says; stop the run then to
+skip it. Before the full run, read a few rollouts under
+`monitors/file/traces/` and check that the tools return results, not errors.
 
 ```bash
 export QUANT_RESEARCH_SECRET=calibration
