@@ -51,14 +51,18 @@
 # - GPUs: 1 trainer + 1 inference (`prime train validate`: 2 GPUs).
 #   RTX_PRO_6000B_96GB is $3.89 per GPU-hour, $7.78 an hour for the run
 #   (`prime train gpus`, 20 December 2026), the cheapest card that holds the
-#   model. The trainer builds the model in `optimization_dtype`, fp32 by
-#   default, LoRA's frozen base included (prime-rl ae84c92,
-#   trainer/model.py), about 140 GB: more than one card. `offload = "full"`
-#   keeps those fp32 masters and the optimizer in CPU RAM and the GPU copy
-#   in bf16, about 70 GB, which fits one 96 GB card; bf16 optimisation
-#   instead would round away LoRA's small Adam steps. Not measured: if the
-#   trainer runs out of memory, it does so while loading, in the first
-#   minutes; then num_train_gpus = 2 ($11.67 an hour).
+#   model. The trainer materialises the model on the GPU in
+#   `optimization_dtype` before anything is offloaded (prime-rl ae84c92,
+#   trainer/model.py, load_dcp_from_hf): in fp32, the default, that is about
+#   140 GB, and the first run (s4a55fujp3wfhusgo5wsc9q5, 23 December 2026)
+#   ran out of memory loading it. So the model is bf16, about 70 GB, and
+#   `offload = "full"` gives the trainable parameters, LoRA's adapters only,
+#   fp32 masters and AdamW state in CPU RAM (optim/offload.py,
+#   _create_cpu_master_weights): the update is in fp32 and only the frozen
+#   base, which never changes, is bf16. Full offload turns off gradient
+#   clipping. Not measured: the activations of a 40k sample next to the
+#   70 GB; if the trainer runs out of memory, num_train_gpus = 2 ($11.67 an
+#   hour).
 # - Cost: the GPUs bill by the hour, so the cost is $7.78 times the run's
 #   hours. No startup eval: day 18
 #   is step 0's reference (same model, prompt, tools and sampling), and it
@@ -89,6 +93,7 @@ weight_decay = 0.0
 
 [trainer.model]
 offload = "full"
+optimization_dtype = "bfloat16"
 
 [trainer.model.lora]
 rank = 8
