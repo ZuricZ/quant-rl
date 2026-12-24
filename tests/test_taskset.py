@@ -707,6 +707,49 @@ class _LocalRuntime:
         return Path(path).read_bytes()
 
 
+class _Container:
+    """A container runtime that records how the tool server is started."""
+
+    type = "docker"
+
+    def __init__(self, exit_code: int = 0):
+        self.started: list[tuple[list[str], dict[str, str]]] = []
+        self._exit_code = exit_code
+
+    def host_url(self, url: str) -> str:
+        return url.replace("127.0.0.1", "proxy")
+
+    async def run_background(self, argv: list[str], env: dict[str, str], log: str):
+        self.started.append((argv, env))
+
+    async def run(self, argv: list[str], env: dict[str, str]):
+        stdout = "a crash" if argv[0] == "tail" else "4321\n"
+        return vf.ProgramResult(exit_code=self._exit_code, stdout=stdout, stderr="")
+
+
+async def _served_url(runtime: _Container) -> str:
+    tools = ResearchToolset(ResearchConfig())
+    state = {"state_base": "http://127.0.0.1:9/r/", "state_secret": "s"}
+    async with tools.serve(runtime, **state) as url:
+        return url
+
+
+def test_the_tools_run_inside_the_rollouts_container():
+    # On the evaluator's host the sandbox user cannot be used without root.
+    runtime = _Container()
+    assert asyncio.run(_served_url(runtime)) == "http://127.0.0.1:4321/mcp"
+    [(argv, env)] = runtime.started
+    assert argv == ["python", "-m", "quant_research.servers.research"]
+    assert env["VF_STATE_URL"] == "http://proxy:9/r/state"
+    assert env["VF_STATE_SECRET"] == "s"
+    assert ResearchConfig.model_validate_json(env["VF_CONFIG"]) == ResearchConfig()
+
+
+def test_a_tool_server_that_does_not_start_fails_the_rollout():
+    with pytest.raises(RuntimeError, match="did not start: a crash"):
+        asyncio.run(_served_url(_Container(exit_code=1)))
+
+
 @pytest.mark.slow
 def test_grade_runs_the_images_python(tmp_path):
     runtime = _LocalRuntime(tmp_path)

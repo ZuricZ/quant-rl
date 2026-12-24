@@ -1,0 +1,138 @@
+# Self-hosted copy of lora-35b-economic.toml: the same run on one rented
+# 2-GPU machine, with prime-rl launched by hand (`uv run rl`) and rollouts
+# in local Docker containers instead of Prime sandboxes, so no sandbox bill.
+# Setup and launch: docs/Self-hosted RL.md and scripts/selfhost/.
+#
+# Differences from the hosted config, nothing else:
+# - env.taskset.id is the package installed from this checkout
+#   (`quant-research`), not the Hub's.
+# - Rollouts run in Docker on the local image quant-research:0.1.12, which
+#   setup.sh builds from this checkout's Dockerfile.
+# - 40 episodes in flight, for vLLM's cache (below).
+# - vLLM may use 97% of its card, for a larger cache.
+# - The rollout transport's port, which the machine's GPU monitoring uses.
+# - The secret comes from QUANT_RESEARCH_SECRET in the environment, so this
+#   file holds none; use `calibration` to pair the evals with day 18.
+#
+# GPUs: the trainer holds the bf16 35B (about 70 GB) plus a 40k sample's
+# activations, so it needs a 96 GB card or larger (RTX PRO 6000, H200); on
+# an 80 GB H100 or A100 it would likely run out of memory. vLLM holds
+# another copy and its cache on the second card.
+mode = "rl"
+max_steps = 30
+seq_len = 40000
+
+# Not the default 5555: NVIDIA's DCGM host engine (nv-hostengine) listens
+# there on JarvisLabs' VMs, and the orchestrator then fails at startup.
+[rollout_transport]
+port = 29655
+
+[deployment]
+num_train_gpus = 1
+num_infer_gpus = 1
+
+[model]
+name = "Qwen/Qwen3.6-35B-A3B"
+
+[trainer.optim]
+lr = 5e-5
+weight_decay = 0.0
+
+[trainer.model]
+offload = "full"
+optimization_dtype = "bfloat16"
+
+[trainer.model.lora]
+rank = 8
+dropout = 0.0
+
+[orchestrator]
+batch_size = 32
+
+[orchestrator.concurrency]
+# vLLM's cache is the limit, not the CPUs: 32 in flight filled it to about
+# 70% (961k tokens) and used under 10 of 56 vCPUs. Past full, vLLM evicts
+# rollouts and recomputes them, which is much slower.
+initial_inflight = 40
+max_inflight = 40
+
+[orchestrator.train]
+group_size = 8
+
+[orchestrator.train.algo]
+type = "grpo"
+
+[orchestrator.train.algo.length_penalty]
+type = "cost"
+weight = 3.4e-6
+num_output_tokens_weight = 1.0
+num_input_tokens_weight = 0.25
+
+[orchestrator.train.sampling]
+max_completion_tokens = 16384
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+
+[[orchestrator.train.source]]
+name = "quant-research"
+env.taskset.id = "quant-research"
+env.taskset.split = "train"
+env.taskset.task.market = "economic"
+# Smaller budgets than the eval's (20 analyses, 40 turns) to cut sandbox
+# time, which bills about $0.14 an hour while the rollout lives: day 18
+# averaged 11.5 analyses at 13 s each, half the tool time.
+env.taskset.task.tools.analyses = 8
+env.taskset.task.max_turns = 25
+env.taskset.task.image = "quant-research:0.1.12"
+env.taskset.task.tools.docs = true
+env.taskset.task.tools.check = true
+env.agent.harness.id = "null"
+env.agent.runtime.type = "docker"
+# Fail a hung rollout instead of holding its slot (day 18: 3.7 minutes at
+# the median, 8.3 at most).
+env.agent.timeout.rollout = 3600
+
+[orchestrator.eval]
+interval = 15
+skip_first_step = true
+
+[orchestrator.eval.sampling]
+max_completion_tokens = 16384
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+
+[[orchestrator.eval.source]]
+name = "quant-research-eval"
+group_size = 1
+env.taskset.id = "quant-research"
+env.taskset.split = "eval"
+env.taskset.task.market = "economic"
+env.taskset.task.image = "quant-research:0.1.12"
+env.taskset.task.tools.docs = true
+env.taskset.task.tools.check = true
+env.agent.harness.id = "null"
+env.agent.runtime.type = "docker"
+# Fail a hung rollout instead of holding its slot (day 18: 3.7 minutes at
+# the median, 8.3 at most).
+env.agent.timeout.rollout = 3600
+
+[ckpt]
+interval = 10
+keep_last = 2
+
+[inference.vllm]
+max_model_len = 40000
+# 0.9, the default, left 7.8 GB of the card unused: the 16.3 GB cache filled
+# at 32 rollouts (683k tokens), and vLLM evicted and recomputed them.
+gpu_memory_utilization = 0.97
+# vLLM's default of 1024 sequences exceeds the 783 Mamba cache blocks that
+# fit on one card (the second run, k853m5h183jn7wbnkbwbnnm5, failed at
+# startup); at most 48 train and 60 eval rollouts run at once.
+max_num_seqs = 128
+
+# Text-only RL: skip the vision encoder (prime-rl's recipe).
+[inference.vllm.limit_mm_per_prompt]
+image = 0
+video = 0
