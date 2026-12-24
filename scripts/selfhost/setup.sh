@@ -37,7 +37,11 @@ if [ ! -d "$PRIME_RL_DIR" ]; then
 fi
 cd "$PRIME_RL_DIR"
 git fetch -q origin
-git checkout -q "$PRIME_RL_COMMIT"
+git checkout -q -f "$PRIME_RL_COMMIT"
+# With offload = "full", this commit copies the LoRA adapter into the
+# optimizer before initialising it, so the adapter stays near zero and
+# nothing trains.
+git apply "$REPO/scripts/selfhost/prime-rl-lora-init.patch"
 # Over HTTPS: .gitmodules names SSH URLs, which need a GitHub key.
 git config --global url."https://github.com/".insteadOf git@github.com:
 git submodule update --init -- deps/verifiers deps/renderers deps/prime-envs deps/pydantic-config

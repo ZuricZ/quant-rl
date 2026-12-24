@@ -1,0 +1,30 @@
+diff --git a/src/prime_rl/trainer/rl/train.py b/src/prime_rl/trainer/rl/train.py
+index 95d03050f..debbdb78a 100644
+--- a/src/prime_rl/trainer/rl/train.py
++++ b/src/prime_rl/trainer/rl/train.py
+@@ -295,6 +295,13 @@ def train(config: TrainerConfig):
+     logger.info(f"Initializing loss function ({config.loss})")
+     rl_loss_fn = setup_rl_loss_fn(config.loss)
+ 
++    # Fresh adapter init after FSDP materialization (the pretrained checkpoint
++    # carries no adapter weights); a checkpoint resume below overwrites it.
++    # Before the optimizer: full offload copies the parameters into its CPU
++    # masters, and the first step writes those back over the GPU's.
++    if config.model.lora is not None:
++        get_lora_state().reset_adapter_parameters()
++
+     # Set up the optimizer
+     controller.progress.report("initializing_optimizer")
+     logger.info(f"Initializing optimizer ({config.optim})")
+@@ -319,11 +326,6 @@ def train(config: TrainerConfig):
+     staleness_bin_edges = torch.tensor(STALENESS_BIN_EDGES, dtype=torch.int16, device="cuda")
+     ep_group = parallel_dims.get_mesh("ep").get_group() if parallel_dims.ep_enabled else None
+ 
+-    # Fresh adapter init after FSDP materialization (the pretrained checkpoint
+-    # carries no adapter weights); a checkpoint resume below overwrites it.
+-    if config.model.lora is not None:
+-        get_lora_state().reset_adapter_parameters()
+-
+     # Optionally, resume training from a checkpoint
+     progress = Progress()
+     if checkpoint_step is not None:
