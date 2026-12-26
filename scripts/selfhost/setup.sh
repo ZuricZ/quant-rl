@@ -32,6 +32,13 @@ if ! command -v uv >/dev/null; then
   source "$HOME/.local/bin/env"
 fi
 
+# guard.py pauses the VM through this. Checked before the long part, so that
+# the setup is not paid for on a machine that cannot be paused.
+if [ "${GUARD:-on}" != off ]; then
+  uv tool install -q jarvislabs==0.2.22
+  PATH=$HOME/.local/bin:$PATH python3 "$REPO/scripts/selfhost/guard.py" check
+fi
+
 if [ ! -d "$PRIME_RL_DIR" ]; then
   git clone https://github.com/PrimeIntellect-ai/prime-rl.git "$PRIME_RL_DIR"
 fi

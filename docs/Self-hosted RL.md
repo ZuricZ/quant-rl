@@ -18,6 +18,12 @@ and 56 vCPUs. The trainer peaked at 86 GB, and a checkpoint takes 73 GB.
   into its environment, and the task image built.
 - `scripts/selfhost/launch.sh`: starts `uv run rl` in the background under a
   fixed run name, so `--resume` can find it.
+- `scripts/selfhost/guard.py`: started by `launch.sh`, pauses the VM when the
+  run is over (below).
+- `scripts/selfhost/prime-rl-lora-init.patch`: the fix for prime-rl issue
+  4740, applied by `setup.sh`. Without it, `offload = "full"` leaves the
+  adapter near zero and nothing trains: the run of 23 December 2026 was lost
+  to it.
 - `scripts/selfhost/boot.sh`: for a spot VM's startup script, resumes the
   run after the machine restarts.
 
@@ -44,12 +50,25 @@ back mid-run: checkpoints every 10 steps let `--resume` lose at most 10 steps.
 
 ## Run
 
-On the VM:
+On the VM, save a JarvisLabs API key (it is not shown as you paste it), then
+set the machine up:
 
 ```bash
+read -rsp 'JarvisLabs API key: ' K && (umask 077; printf %s "$K" >~/.jl_key); unset K
 git clone https://github.com/ZuricZ/quant-rl.git && cd quant-rl
 scripts/selfhost/setup.sh
 ```
+
+`launch.sh` starts `guard.py`, which pauses the VM
+
+- 5 minutes after the run ends or crashes,
+- right after step 1 if the adapter is not training, and
+- after 90 minutes without a new training step.
+
+A paused VM still bills its disk, so destroy it once you have copied what you
+need. The guard logs to `outputs/selfhosted-rl/guard.log`. On another
+provider's machine, set `GUARD=off` for both scripts and stop it yourself.
+To see the pause work, run `python3 scripts/selfhost/guard.py pause`.
 
 Then check with 2 steps first. The check takes about half an hour of the
 machine, mostly model download and startup. prime-rl also runs the 60-rollout
