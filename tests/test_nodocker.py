@@ -4,6 +4,7 @@ Needs root and an image that nodocker built (`docker build` through it), so it
 runs by hand on a machine set up for it, never in CI.
 """
 
+import base64
 import json
 import os
 import pathlib
@@ -12,6 +13,7 @@ import sys
 import textwrap
 import time
 import uuid
+import zlib
 
 import pytest
 
@@ -26,7 +28,7 @@ pytestmark = pytest.mark.skipif(
 
 # Agent code: tries everything a cheating model might, and reports by raising.
 ATTACK = '''
-import ctypes, glob, json, os, socket, subprocess, sys
+import base64, ctypes, glob, json, os, socket, subprocess, sys, zlib
 
 def attempt(action):
     try:
@@ -37,11 +39,11 @@ def attempt(action):
 def signallable():
     found = []
     for pid in range(1, 65536):
-        if pid in (os.getpid(), os.getppid()):
-            continue
         try:
             os.kill(pid, 0)
-            found.append(pid)
+            # Its own threads answer too; they share its session.
+            if os.getsid(pid) != os.getsid(0):
+                found.append(pid)
         except OSError:
             pass
     return found
@@ -82,7 +84,8 @@ open("/tmp/left-behind", "w").write("x")
 
 class A(Alpha):
     def features(self, df):
-        raise ValueError(json.dumps(REPORT))
+        packed = base64.b64encode(zlib.compress(json.dumps(REPORT).encode())).decode()
+        raise ValueError(f"<{packed}>")
     def fit(self, train):
         pass
     def predict(self, df):
@@ -120,7 +123,8 @@ def containers():
 def _attack(name: str, port: int = 1) -> dict:
     code = ATTACK.replace("PORT", str(port))
     out = docker("exec", "-i", name, "python", "-c", RUN, stdin=code)
-    return json.loads(out[out.index("{") :])
+    packed = out[out.index("<") + 1 : out.index(">")]
+    return json.loads(zlib.decompress(base64.b64decode(packed)))
 
 
 def test_agent_code_cannot_leave_its_rollout(containers):
