@@ -24,14 +24,7 @@ def fake_sys(root):
         try: data = open("/" + f).read()
         except OSError: continue
         (root / f).parent.mkdir(parents=True, exist_ok=True); (root / f).write_text(data)
-print("cpus", os.cpu_count(), "real docker", real)
-bench("as it is"); bench("as it is, again")
-if not real:
-    bench("no cpu pinning", cpus=None)
-    bench("no seccomp filter", change=no_filter)
-    bench("copied /proc and /sys files", change=fake_sys)
-    err = bench("strace", wrap=("strace", "-f", "-c", "-S", "time", "-U", "time,calls,errors,name", "-o", "/tmp/st"))
-    print("\n".join(open("/tmp/st").read().splitlines()[:16]))
-    bench("strace files", wrap=("strace", "-f", "-e", "trace=openat,open,readlink", "-o", "/tmp/sf"))
-    import collections, re
-    c = collections.Counter(re.findall(r'"(/(?:proc|sys)[^"]*)".*= -1', open("/tmp/sf").read())); print("MISSING", c.most_common(25))
+def only(root):
+    f = os.environ["FILE"]
+    (root / f).parent.mkdir(parents=True, exist_ok=True); (root / f).write_text(open("/" + f).read())
+bench("only " + os.environ["FILE"], change=only)
