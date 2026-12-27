@@ -1,0 +1,517 @@
+#!/usr/bin/env python3
+"""A stand-in for `docker` on machines that cannot run it, such as Vast.ai's.
+
+Vast.ai instances are unprivileged containers themselves, so they have no
+Docker. This implements the few commands that verifiers' Docker runtime and
+setup.sh call. It needs root and `chroot`, which such containers allow, and
+only the standard library. Put its directory first on PATH.
+
+A "container" here is a chroot into a hard-linked copy of the image:
+
+- Its `nobody`, the user that runs agent code, has a uid of its own, so agent
+  code cannot touch, read or signal another rollout.
+- It has no /proc, so agent code sees no other process.
+- Agent code cannot open sockets or shared memory: `SITECUSTOMIZE` installs a
+  seccomp filter in every Python process that is not root. The machine's
+  network, shared by all rollouts, holds the model and the tool servers.
+
+Not covered, unlike Docker: root processes (the tools and the grader, which
+are ours) share the machine's network and processes, and memory has no limit
+per container.
+"""
+
+import contextlib
+import fcntl
+import json
+import math
+import os
+import pathlib
+import platform
+import re
+import secrets
+import shlex
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+from collections.abc import Iterator
+
+HOME = pathlib.Path(os.environ.get("NODOCKER_HOME", "/var/lib/nodocker"))
+IMAGES, CONTAINERS = HOME / "images", HOME / "containers"
+# Below 65,536, in case the machine maps no higher ids into its container.
+FIRST_UID = 20_000
+MAX_CONTAINERS = 4096
+MANIFESTS = (
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+)
+PATH = "/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# In the image's site-packages. Python runs it at start-up, before any agent
+# code, also under -I. The filter cannot be removed and children inherit it.
+SITECUSTOMIZE = '''\
+"""Blocks sockets and shared memory for every user but root (nodocker)."""
+
+import os
+
+
+def _confine():
+    import ctypes
+    import struct
+
+    def op(code, jt, jf, k):
+        return struct.pack("<HBBI", code, jt, jf, k)
+
+    # socket, shmget, semget, msgget, mq_open, io_uring_setup.
+    blocked = (41, 29, 64, 68, 240, 425)
+    load, equal, at_least, ret = 0x20, 0x15, 0x35, 0x06
+    kill, refuse, allow = 0x80000000, 0x00050000 | 1, 0x7FFF0000
+    n = len(blocked)
+    program = [
+        op(load, 0, 0, 4),
+        op(equal, 1, 0, 0xC000003E),  # Only native x86-64 calls,
+        op(ret, 0, 0, kill),
+        op(load, 0, 0, 0),
+        op(at_least, 0, 1, 0x40000000),  # and not their x32 numbers.
+        op(ret, 0, 0, kill),
+        *(op(equal, n - i, 0, nr) for i, nr in enumerate(blocked)),
+        op(ret, 0, 0, allow),
+        op(ret, 0, 0, refuse),
+    ]
+    code = ctypes.create_string_buffer(b"".join(program))
+    fprog = struct.pack("@HP", len(program), ctypes.addressof(code))
+    prctl = ctypes.CDLL(None, use_errno=True).prctl
+    prctl.argtypes = [ctypes.c_int, *[ctypes.c_ulong] * 4]
+    holder = ctypes.create_string_buffer(fprog)
+    if prctl(38, 1, 0, 0, 0) or prctl(22, 2, ctypes.addressof(holder), 0, 0):
+        raise OSError(ctypes.get_errno(), "cannot install the seccomp filter")
+
+
+if os.geteuid() != 0:
+    try:
+        _confine()
+    except BaseException:
+        os._exit(97)  # Never run agent code unconfined.
+'''
+
+
+class DockerError(Exception):
+    """A failure to report the way docker does: a message and exit code 1."""
+
+
+# --- Images ---------------------------------------------------------------
+
+
+def _get(url: str, headers: dict[str, str]) -> bytes:
+    for attempt in range(4):
+        try:
+            request = urllib.request.Request(url)
+            for name, value in headers.items():
+                # Not sent on to the storage that a layer's URL redirects to.
+                request.add_unredirected_header(name, value)
+            with urllib.request.urlopen(request, timeout=120) as reply:
+                return reply.read()
+        except OSError:
+            if attempt == 3:
+                raise
+            time.sleep(2**attempt)
+    raise AssertionError
+
+
+def _unpack(layer: pathlib.Path, root: pathlib.Path) -> None:
+    """Applies one image layer, including its deletions."""
+    with tarfile.open(layer) as tar:
+        members = []
+        for member in tar:
+            path = pathlib.PurePosixPath(member.name)
+            if path.name == ".wh..wh..opq":
+                shutil.rmtree(root / path.parent, ignore_errors=True)
+            elif path.name.startswith(".wh."):
+                gone = root / path.parent / path.name.removeprefix(".wh.")
+                if gone.is_dir() and not gone.is_symlink():
+                    shutil.rmtree(gone)
+                else:
+                    gone.unlink(missing_ok=True)
+            elif not member.isdev():
+                members.append(member)
+        for member in members:
+            target = root / member.name
+            if not member.isdir() and (target.is_symlink() or target.is_file()):
+                target.unlink()
+            tar.extract(member, root, numeric_owner=True, filter=lambda m, _: m)
+
+
+def _pull(image: str, root: pathlib.Path) -> dict:
+    """Unpacks a public Docker Hub image and returns its config."""
+    name, _, tag = image.removeprefix("docker.io/").partition(":")
+    name = name if "/" in name else f"library/{name}"
+    token = json.loads(
+        _get(f"https://auth.docker.io/token?service=registry.docker.io&scope=repository:{name}:pull", {})
+    )["token"]
+    headers = {"Authorization": f"Bearer {token}", "Accept": ", ".join(MANIFESTS)}
+    base = f"https://registry-1.docker.io/v2/{name}"
+    manifest = json.loads(_get(f"{base}/manifests/{tag or 'latest'}", headers))
+    if "manifests" in manifest:
+        digest = next(
+            m["digest"]
+            for m in manifest["manifests"]
+            if m["platform"]["architecture"] == "amd64" and m["platform"]["os"] == "linux"
+        )
+        manifest = json.loads(_get(f"{base}/manifests/{digest}", headers))
+    for layer in manifest["layers"]:
+        with tempfile.NamedTemporaryFile() as file:
+            file.write(_get(f"{base}/blobs/{layer['digest']}", headers))
+            file.flush()
+            _unpack(pathlib.Path(file.name), root)
+    return json.loads(_get(f"{base}/blobs/{manifest['config']['digest']}", headers))["config"]
+
+
+def _instructions(text: str) -> Iterator[tuple[str, str]]:
+    lines = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    for line in re.sub(r"\\\n", " ", "\n".join(lines)).splitlines():
+        if line.strip():
+            word, _, rest = line.strip().partition(" ")
+            yield word.upper(), rest.strip()
+
+
+def _copy(context: pathlib.Path, root: pathlib.Path, workdir: str, args: str) -> None:
+    *sources, target = shlex.split(args)
+    destination = root / os.path.normpath(os.path.join(workdir, target)).lstrip("/")
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc", ".git", ".venv")
+    for source in sources:
+        path = context / source
+        if path.is_dir():
+            shutil.copytree(path, destination, dirs_exist_ok=True, ignore=ignore)
+        else:
+            into = destination / path.name if target.endswith("/") or destination.is_dir() else destination
+            into.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(path, into)
+
+
+def _finish(root: pathlib.Path) -> None:
+    """Makes an unpacked image usable, and safe, as a chroot."""
+    dev = root / "dev"
+    shutil.rmtree(dev, ignore_errors=True)
+    dev.mkdir()
+    for name, minor in {"null": 3, "zero": 5, "full": 7, "random": 8, "urandom": 9}.items():
+        os.mknod(dev / name, stat.S_IFCHR | 0o666, os.makedev(1, minor))
+        os.chmod(dev / name, 0o666)
+    for name in ("dev/shm", "tmp", "var/tmp"):
+        (root / name).mkdir(parents=True, exist_ok=True)
+        os.chmod(root / name, 0o1777)
+    os.chmod(root / "root", 0o700)
+    (root / "etc/hosts").write_text("127.0.0.1 localhost\n")
+    for folder, _, files in os.walk(root):
+        for name in files:
+            path = os.path.join(folder, name)
+            mode = os.lstat(path).st_mode
+            if stat.S_ISREG(mode) and mode & (stat.S_ISUID | stat.S_ISGID):
+                os.chmod(path, stat.S_IMODE(mode) & 0o777)
+    packages = list(root.glob("usr/local/lib/python3.*/site-packages"))
+    if len(packages) != 1:
+        raise DockerError("nodocker needs an image with exactly one /usr/local Python")
+    site = packages[0] / "sitecustomize.py"
+    site.write_text(SITECUSTOMIZE)
+    os.chmod(site, 0o644)
+
+
+def build(args: list[str]) -> None:
+    """`docker build -t IMAGE CONTEXT`, for Dockerfiles as simple as ours."""
+    if platform.machine() != "x86_64":
+        raise DockerError("nodocker supports x86-64 only")
+    options, rest = _options(args, {"-t": True, "--tag": True, "--quiet": False})
+    tag = (options.get("-t") or options["--tag"])[-1]
+    context = pathlib.Path(rest[0]).resolve()
+    IMAGES.mkdir(parents=True, exist_ok=True)
+    os.chmod(HOME, 0o700)
+    folder = pathlib.Path(tempfile.mkdtemp(prefix=".build-", dir=IMAGES))
+    root = folder / "rootfs"
+    root.mkdir()
+    variables, config, workdir = {}, {}, "/"
+    try:
+        for word, rest_ in _instructions((context / "Dockerfile").read_text()):
+            print(f"{word} {rest_[:100]}", flush=True)
+            if word == "ARG":
+                name, _, value = rest_.partition("=")
+                variables[name] = value
+            elif word == "FROM":
+                image = re.sub(r"\$\{?(\w+)\}?", lambda m: variables[m[1]], rest_)
+                config = _pull(image, root)
+                shutil.copy("/etc/resolv.conf", root / "etc/resolv.conf")
+                (root / "dev").mkdir(exist_ok=True)
+                with contextlib.suppress(FileExistsError):
+                    os.mknod(root / "dev/null", stat.S_IFCHR | 0o666, os.makedev(1, 3))
+                with contextlib.suppress(FileExistsError):
+                    os.mknod(root / "dev/urandom", stat.S_IFCHR | 0o666, os.makedev(1, 9))
+            elif word == "WORKDIR":
+                workdir = os.path.join(workdir, rest_)
+                (root / workdir.lstrip("/")).mkdir(parents=True, exist_ok=True)
+            elif word == "COPY":
+                _copy(context, root, workdir, rest_)
+            elif word == "RUN":
+                environment = _environment(config) | {"HOME": "/root"}
+                done = subprocess.run(
+                    ["/bin/sh", "-c", rest_],
+                    env=environment,
+                    preexec_fn=lambda: (os.chroot(root), os.chdir(workdir)),
+                    check=False,
+                )
+                if done.returncode:
+                    raise DockerError(f"RUN failed with exit code {done.returncode}: {rest_[:200]}")
+            else:
+                raise DockerError(f"nodocker does not support {word} in a Dockerfile")
+        _finish(root)
+        (folder / "config.json").write_text(
+            json.dumps({"Env": config.get("Env") or [], "WorkingDir": workdir, "User": "", "Image": tag})
+        )
+        final = IMAGES / tag.replace("/", "_")
+        shutil.rmtree(final, ignore_errors=True)
+        folder.rename(final)
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    print(f"built {tag}")
+
+
+def _environment(config: dict) -> dict[str, str]:
+    return {"PATH": PATH} | dict(entry.split("=", 1) for entry in config.get("Env") or [])
+
+
+# --- Containers -----------------------------------------------------------
+
+
+def _options(args: list[str], known: dict[str, bool]) -> tuple[dict[str, list[str]], list[str]]:
+    """Splits leading options from the rest.
+
+    Args:
+        args: The arguments.
+        known: Each accepted option, and whether it takes a value.
+
+    Returns:
+        The values per option, and what follows the options.
+
+    Raises:
+        DockerError: On an option this stand-in does not implement.
+    """
+    found, i = {}, 0
+    while i < len(args) and args[i].startswith("-"):
+        name, equals, value = args[i].partition("=")
+        if name not in known:
+            raise DockerError(f"nodocker does not support {name}")
+        if known[name] and not equals:
+            i += 1
+            value = args[i]
+        found.setdefault(name, []).append(value)
+        i += 1
+    return found, args[i:]
+
+
+@contextlib.contextmanager
+def _lock() -> Iterator[None]:
+    with (HOME / "lock").open("w") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        yield
+
+
+def _container(name: str) -> tuple[pathlib.Path, dict]:
+    folder = CONTAINERS / name
+    try:
+        return folder, json.loads((folder / "meta.json").read_text())
+    except FileNotFoundError:
+        raise DockerError(f"Error: No such container: {name}") from None
+
+
+def _reserve(name: str) -> tuple[pathlib.Path, int]:
+    """Creates a container's folder and takes a uid no other one has."""
+    CONTAINERS.mkdir(parents=True, exist_ok=True)
+    folder = CONTAINERS / name
+    with _lock():
+        taken = {int(p.read_text()) for p in CONTAINERS.glob("*/uid")}
+        uid = next(u for u in range(FIRST_UID, FIRST_UID + MAX_CONTAINERS) if u not in taken)
+        folder.mkdir(mode=0o700)
+        (folder / "uid").write_text(str(uid))
+    return folder, uid
+
+
+def _own_nobody(root: pathlib.Path, uid: int) -> None:
+    """Gives the container's `nobody` its own uid and group."""
+    for file, group in (("etc/passwd", False), ("etc/group", True)):
+        path = root / file
+        lines = []
+        for line in path.read_text().splitlines():
+            fields = line.split(":")
+            if fields[0] == ("nogroup" if group else "nobody"):
+                fields[2] = str(uid)
+                if not group:
+                    fields[3] = str(uid)
+            lines.append(":".join(fields))
+        new = path.with_name(path.name + ".new")  # The original is hard-linked.
+        new.write_text("\n".join(lines) + "\n")
+        os.chmod(new, 0o644)
+        new.replace(path)
+
+
+def run(args: list[str]) -> None:
+    """`docker run`: detached containers, and verifiers' listener helper."""
+    valued = ("label", "network", "publish", "cpus", "memory", "env", "entrypoint", "name",
+              "user", "cap-drop", "cap-add", "security-opt", "volume")
+    known = {f"--{name}": True for name in valued} | {"--detach": False, "--rm": False}
+    options, (image, *command) = _options(args, known)
+    if "--volume" in options:
+        # The helper that opens a socket in the container's network, which
+        # here is the machine's. Its code only needs the shared directory.
+        source, target, *_ = options["--volume"][0].split(":")
+        command = [part.replace(target, source) for part in command]
+        os.execv(sys.executable, [sys.executable, *command])
+    if "--detach" not in options:
+        raise DockerError("nodocker only runs detached containers")
+    source = IMAGES / image.replace("/", "_")
+    if not (source / "config.json").is_file():
+        raise DockerError(f"Unable to find image '{image}' locally")
+    name = options.get("--name", [f"c{secrets.token_hex(8)}"])[0]
+    try:
+        folder, uid = _reserve(name)
+    except FileExistsError:
+        raise DockerError(f"container name {name} is already in use") from None
+    try:
+        root = folder / "rootfs"
+        subprocess.run(["cp", "-al", str(source / "rootfs"), str(root)], check=True)
+        _own_nobody(root, uid)
+        config = json.loads((source / "config.json").read_text())
+        config["Env"] = config["Env"] + options.get("--env", [])
+        meta = {"config": config, "uid": uid, "cpus": float(options.get("--cpus", ["0"])[0])}
+        (folder / "meta.json").write_text(json.dumps(meta))
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    print(secrets.token_hex(32))
+
+
+def _pin(uid: int, cpus: float) -> None:
+    """Keeps a container on its own few CPUs, as `--cpus` would limit it."""
+    if cpus:
+        available, n = sorted(os.sched_getaffinity(0)), math.ceil(cpus)
+        start = (uid - FIRST_UID) * n
+        os.sched_setaffinity(0, {available[(start + i) % len(available)] for i in range(n)})
+
+
+def execute(args: list[str]) -> None:
+    """`docker exec`: replaces this process with the command."""
+    known = {"--env": True, "--user": True, "--workdir": True, "--detach": False, "-i": False}
+    options, (name, *command) = _options(args, known)
+    folder, meta = _container(name)
+    environment = _environment(meta["config"]) | {"HOME": "/root"}
+    environment |= dict(entry.split("=", 1) for entry in options.get("--env", []))
+    _pin(meta["uid"], meta["cpus"])
+    if "--detach" in options:
+        if os.fork():
+            os._exit(0)
+        os.setsid()
+    if "-i" not in options:
+        null = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2) if "--detach" in options else (0,):
+            os.dup2(null, fd)
+    os.closerange(3, 1024)
+    os.chroot(folder / "rootfs")
+    os.chdir(options.get("--workdir", [meta["config"]["WorkingDir"]])[0])
+    user = options.get("--user", ["0"])[0]
+    if user not in ("0", "root"):
+        uid = meta["uid"] if user == "nobody" else int(user)
+        os.setgroups([])
+        os.setgid(uid)
+        os.setuid(uid)
+    try:
+        os.execvpe(command[0], command, environment)
+    except OSError as error:
+        print(f"exec {command[0]}: {error}", file=sys.stderr)
+        os._exit(127)
+
+
+def _processes(root: pathlib.Path, uid: int) -> list[int]:
+    """Every process in a container: chrooted into it, or of its uid."""
+    found = []
+    for entry in pathlib.Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if entry.stat().st_uid == uid or os.readlink(entry / "root") == str(root):
+                found.append(int(entry.name))
+        except OSError:
+            continue  # Gone, or another container's agent code.
+    return found
+
+
+def remove(args: list[str]) -> None:
+    """`docker rm --force`: kills everything in the containers, deletes them."""
+    _, names = _options(args, {"--force": False, "-f": False})
+    for name in names:
+        folder = CONTAINERS / name
+        if not folder.is_dir():
+            print(f"Error: No such container: {name}", file=sys.stderr)
+            continue
+        uid, root = int((folder / "uid").read_text()), folder / "rootfs"
+        # Hides it from `exec` first, so nothing new starts in it.
+        (folder / "meta.json").unlink(missing_ok=True)
+        for _ in range(100):
+            pids = _processes(root, uid)
+            if not pids:
+                break
+            for pid in pids:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+            time.sleep(0.05)
+        else:
+            raise DockerError(f"cannot stop container {name}")
+        shutil.rmtree(root, ignore_errors=True)
+        shutil.rmtree(folder)
+        print(name)
+
+
+def inspect(args: list[str]) -> None:
+    """`docker inspect` and `docker container inspect`."""
+    options, (name,) = _options(args, {"--format": True})
+    _, meta = _container(name)
+    print(json.dumps(meta["config"] if "--format" in options else [{"Config": meta["config"]}]))
+
+
+def port(args: list[str]) -> None:
+    """`docker port`: verifiers needs a number, but we expose no service."""
+    _container(args[0])
+    print("127.0.0.1:1")
+
+
+def ps(args: list[str]) -> None:
+    """`docker ps -aq --filter ...`: every container."""
+    print("\n".join(p.parent.name for p in CONTAINERS.glob("*/uid")))
+
+
+def main(argv: list[str]) -> None:
+    """Runs one docker command."""
+    if argv[:1] == ["container"]:
+        argv = argv[1:]
+    commands = {
+        "build": build, "run": run, "exec": execute, "rm": remove,
+        "inspect": inspect, "port": port, "ps": ps,
+    }
+    if argv[:1] in (["version"], ["info"]):
+        print("nodocker (chroot)")
+        return
+    if not argv or argv[0] not in commands:
+        sys.exit(f"nodocker does not support: docker {' '.join(argv)}")
+    if os.geteuid() != 0:
+        sys.exit("nodocker needs root")
+    try:
+        commands[argv[0]](argv[1:])
+    except DockerError as error:
+        sys.exit(str(error))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
