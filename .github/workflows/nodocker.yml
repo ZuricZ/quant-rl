@@ -6,13 +6,22 @@ on:
 permissions:
   contents: read
 jobs:
-  bench:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 bash /src/.github/nodocker/test.sh
+  rollouts:
     strategy:
       fail-fast: false
       matrix:
-        file: [sys/fs/cgroup/cpu.max, proc/self/cgroup, proc/cpuinfo, proc/meminfo, proc/self/status, proc/stat, proc/self/maps, sys/devices/system/cpu/online, sys/devices/system/cpu/possible]
+        where: [nodocker, docker]
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: docker run --rm -e FILE=${{ matrix.file }} -v "$PWD:/src:ro" ubuntu:24.04 bash /src/.github/nodocker/bench.sh
+      - if: matrix.where == 'nodocker'
+        run: docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 bash /src/.github/nodocker/rollouts.sh
+      - if: matrix.where == 'docker'
+        run: sudo ln -s "$PWD" /src && sudo env "PATH=$PATH" bash /src/.github/nodocker/rollouts.sh

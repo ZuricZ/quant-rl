@@ -10,7 +10,7 @@ A "container" here is a chroot into a hard-linked copy of the image:
 
 - Its `nobody`, the user that runs agent code, has a uid of its own, so agent
   code cannot touch, read or signal another rollout.
-- Its /proc holds one harmless setting, so agent code sees no other process.
+- Its /proc holds only `meminfo`, so agent code sees no other process.
 - Agent code cannot open sockets or shared memory: `SITECUSTOMIZE` installs a
   seccomp filter in every Python process that is not root. The machine's
   network, shared by all rollouts, holds the model and the tool servers.
@@ -53,11 +53,6 @@ MANIFESTS = (
     "application/vnd.docker.distribution.manifest.v2+json",
 )
 PATH = "/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin"
-
-SETTINGS = {
-    "proc/sys/vm/overcommit_memory": "1\n",
-    "sys/kernel/mm/transparent_hugepage/enabled": "always [madvise] never\n",
-}
 
 # In the image's site-packages. Python runs it at start-up, before any agent
 # code, also under -I. The filter cannot be removed and children inherit it.
@@ -212,11 +207,6 @@ def _finish(root: pathlib.Path) -> None:
         (root / name).mkdir(parents=True, exist_ok=True)
         os.chmod(root / name, 0o1777)
     os.chmod(root / "root", 0o700)
-    # There is no /proc. jemalloc, which polars uses, reads these settings at
-    # start-up, and without the first unmaps memory at every free.
-    for name, value in SETTINGS.items():
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(value)
     (root / "etc/hosts").write_text("127.0.0.1 localhost\n")
     for folder, _, files in os.walk(root):
         for name in files:
@@ -396,6 +386,9 @@ def run(args: list[str]) -> None:
         root = folder / "rootfs"
         subprocess.run(["cp", "-al", str(source / "rootfs"), str(root)], check=True)
         _own_nobody(root, uid)
+        # polars reads it, and without it runs a grading about 4 times slower,
+        # past its time limit.
+        shutil.copyfile("/proc/meminfo", root / "proc/meminfo")
         config = json.loads((source / "config.json").read_text())
         config["Env"] = config["Env"] + options.get("--env", [])
         meta = {"config": config, "uid": uid, "cpus": float(options.get("--cpus", ["0"])[0])}

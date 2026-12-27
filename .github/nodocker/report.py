@@ -2,7 +2,8 @@ import collections, hashlib, json, sys
 calls, rows = collections.Counter(), []
 for line in open(sys.argv[1]):
     e = json.loads(line); t = (e.get("traces") or [e])[0]; d = (e.get("task") or {}).get("data", {})
-    print("METRICS", d.get("index"), json.dumps(t.get("metrics"))[:500], json.dumps(t.get("info"))[:600])
+    score = (t.get("info") or {}).get("score") or {}
+    print("SCORE", d.get("index"), score.get("error"), hashlib.sha256(json.dumps(score, sort_keys=True).encode()).hexdigest()[:12])
     texts = []
     for n in t["nodes"]:
         m = n.get("message", n)
