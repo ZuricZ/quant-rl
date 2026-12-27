@@ -256,6 +256,8 @@ def build(args: list[str]) -> None:
             elif word == "COPY":
                 _copy(context, root, workdir, rest_)
             elif word == "RUN":
+                # A step may have deleted it, as our Dockerfile's last but one does.
+                (root / workdir.lstrip("/")).mkdir(parents=True, exist_ok=True)
                 environment = _environment(config) | {"HOME": "/root"}
                 done = subprocess.run(
                     ["/bin/sh", "-c", rest_],
