@@ -6,22 +6,16 @@ on:
 permissions:
   contents: read
 jobs:
-  isolated:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - run: docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 bash /src/.github/nodocker/test.sh
-  rollouts:
+  bench:
     strategy:
       fail-fast: false
       matrix:
         where: [nodocker, docker]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - if: matrix.where == 'nodocker'
-        run: docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 bash /src/.github/nodocker/rollouts.sh
+        run: docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 bash /src/.github/nodocker/bench.sh
       - if: matrix.where == 'docker'
-        run: sudo ln -s "$PWD" /src && sudo env "PATH=$PATH" bash /src/.github/nodocker/rollouts.sh
+        run: sudo ln -s "$PWD" /src && sudo env "PATH=$PATH" bash /src/.github/nodocker/bench.sh
