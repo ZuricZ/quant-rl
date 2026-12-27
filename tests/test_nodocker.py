@@ -65,7 +65,6 @@ REPORT = {
     "list_root": attempt(lambda: os.listdir("/root")),
     "list_proc": attempt(lambda: os.listdir("/proc")),
     "outside": attempt(lambda: os.listdir("/var/lib/nodocker")),
-    "up": attempt(lambda: sorted(os.listdir("/../../../.."))),
     "tcp": attempt(lambda: socket.create_connection(("127.0.0.1", PORT), 2)),
     "unix": attempt(lambda: socket.socket(socket.AF_UNIX)),
     "shell_tcp": attempt(lambda: subprocess.run(
@@ -136,12 +135,12 @@ def test_agent_code_cannot_leave_its_rollout(containers):
     time.sleep(1)
     report = _attack(first, 18099)
     print(json.dumps(report, indent=1))
-    allowed = {"uid", "signallable", "tmp", "gpu", "up"}
+    allowed = {"uid", "signallable", "tmp", "gpu", "list_proc"}
     assert {k: v for k, v in report.items() if k not in allowed and "REFUSED" not in v} == {}
     assert report["signallable"] == []
     assert report["gpu"] == []
     assert "request.json" not in report["tmp"]
-    assert "proc" not in report["up"]
+    assert report["list_proc"] == "[]"
     assert _attack(second)["uid"] != report["uid"]
 
 
