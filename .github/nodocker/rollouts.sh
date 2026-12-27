@@ -1,5 +1,6 @@
 . /src/.github/nodocker/setup.sh
 docker build -t quant-research:0.1.12 . >/tmp/build.log 2>&1 || { tail -30 /tmp/build.log; exit 1; }
+python3 .github/nodocker/bench.py
 uv venv -q --python 3.12 /venv; uv pip install -q --python /venv/bin/python -e .
 /venv/bin/python -c "import importlib.metadata as m; print('verifiers', m.version('verifiers'))"
 python3 .github/nodocker/fake_model.py >/dev/null 2>&1 &

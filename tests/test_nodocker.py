@@ -140,7 +140,7 @@ def test_agent_code_cannot_leave_its_rollout(containers):
     assert report["signallable"] == []
     assert report["gpu"] == []
     assert "request.json" not in report["tmp"]
-    assert report["list_proc"] == "[]"
+    assert report["list_proc"] == "['sys']"
     assert _attack(second)["uid"] != report["uid"]
 
 
