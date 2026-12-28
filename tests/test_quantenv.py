@@ -1088,6 +1088,28 @@ def test_check_errors_say_nothing_about_the_data():
         scoring.check(_TARGET_PROBE, load, SMALL_WF)
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("over", "uses_later_rows"),
+    [(".over('asset')", True), (".over('timestamp')", False)],
+)
+def test_check_reports_statistics_that_use_later_rows(over, uses_later_rows):
+    load = functools.partial(synthetic.visible_data, 2, SMALL)
+    code = (
+        "class Centred(Alpha):\n"
+        "    def features(self, df):\n"
+        f"        centred = pl.col('f00') - pl.col('f00').mean(){over}\n"
+        "        return df.with_columns(centred.alias('centred'))\n"
+        "    def predict(self, df):\n"
+        "        return pl.col('centred')\n"
+    )
+    if uses_later_rows:
+        with pytest.raises(AlphaError, match="use the future"):
+            scoring.check(code, load, SMALL_WF)
+    else:
+        scoring.check(code, load, SMALL_WF)
+
+
 def _peek_except(dates: list[str]) -> str:
     """Alpha code that reads the next period's return on every date but `dates`."""
     return (

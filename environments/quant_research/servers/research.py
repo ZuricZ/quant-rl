@@ -424,7 +424,8 @@ class ResearchToolset(vf.Toolset[ResearchConfig, ResearchState]):
     async def check(self, code: str) -> str:
         """Runs alpha code walk-forward, as `backtest` does, on scrambled
         visible data: every column shuffled across rows on its own, so it
-        has the real columns, values and size but no signal.
+        has the real columns, values and size but no signal. Also says if
+        predictions use later rows.
 
         Does not count against the backtest budget and reports no scores.
         Refused after `submit`.
@@ -433,7 +434,7 @@ class ResearchToolset(vf.Toolset[ResearchConfig, ResearchState]):
             code: Python source defining one subclass of `Alpha`.
 
         Returns:
-            That the code ran, or why it failed.
+            That the code ran without using later rows, or what is wrong.
 
         Raises:
             ValueError: If the call is refused.
@@ -449,7 +450,7 @@ class ResearchToolset(vf.Toolset[ResearchConfig, ResearchState]):
                 )
         except AlphaError as e:
             return f"error: {e}"
-        return "ok: the alpha ran on every block"
+        return "ok: the alpha ran on every block and uses no later rows"
 
     @vf.tool
     async def analyze(self, code: str, columns: list[str]) -> str:

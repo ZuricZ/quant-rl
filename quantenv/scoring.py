@@ -147,6 +147,18 @@ def backtest(
     )
 
 
+# Cuts of `check`, each one more pipeline run at most. Lookahead through a
+# statistic over all dates changes predictions at almost any cut.
+CHECK_CUTS = 4
+
+LATER_ROWS = (
+    "the code ran, but its predictions change when later rows are removed, so "
+    "they use the future. Look for a rank, mean or other statistic taken over "
+    'all timestamps at once: `x.over("timestamp").mean()` is one, '
+    '`x.mean().over("timestamp")` is not'
+)
+
+
 def check(
     code: str,
     load: Loader,
@@ -162,15 +174,20 @@ def check(
     columns and size, within the same time limit, but nothing it computes,
     nor any error it raises, says anything about the data's signal.
 
+    The same scrambled data is then cut at `CHECK_CUTS` random timestamps and
+    rerun (`checks.truncation`): a prediction that changes when later rows are
+    removed was made with them.
+
     Args:
         code: Alpha code.
         load: Picklable callable returning the data.
         wf: Walk-forward settings.
-        limit: Time limit of the pipeline run.
+        limit: Time limit of each pipeline run.
         user: Run the alpha as this dedicated user; see `Sandbox`.
 
     Raises:
-        AlphaError: If the code fails or runs past the limit.
+        AlphaError: If the code fails, runs past the limit or uses later
+            rows.
         SandboxError: If the run itself fails, e.g. the sandbox user is
             unusable.
     """
@@ -425,9 +442,20 @@ def _check_worker(
     allow: Allow, pipeline: _Pipeline, load: Loader, wf: WalkForward
 ) -> None:
     data = load()
-    sandbox = pipeline.sandbox(allow, data, wf, runs=1)
+    sandbox = pipeline.sandbox(allow, data, wf, runs=1 + CHECK_CUTS)
     panel = scrambled(data.panel, secrets.randbits(64))
-    walkforward.run(sandbox, panel, wf, data.start)
+    run = walkforward.run(sandbox, panel, wf, data.start)
+    evidence = checks.truncation(
+        sandbox,
+        panel,
+        wf,
+        data.start,
+        run,
+        seed=secrets.randbits(63),
+        measurement=checks.Measurement(n_cuts=CHECK_CUTS),
+    )
+    if any(n for key, n in evidence.items() if key.startswith("changed_")):
+        raise AlphaError(LATER_ROWS)
 
 
 def _analyze_worker(
