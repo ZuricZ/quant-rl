@@ -56,6 +56,8 @@ git checkout -q -f "$PRIME_RL_COMMIT"
 # optimizer before initialising it, so the adapter stays near zero and
 # nothing trains.
 git apply "$REPO/scripts/selfhost/prime-rl-lora-init.patch"
+# Lets a run start from a saved adapter: PRIME_RL_START_ADAPTER=<directory>.
+git apply "$REPO/scripts/selfhost/prime-rl-start-adapter.patch"
 # Over HTTPS: .gitmodules names SSH URLs, which need a GitHub key.
 git config --global url."https://github.com/".insteadOf git@github.com:
 git submodule update --init -- deps/verifiers deps/renderers deps/prime-envs deps/pydantic-config

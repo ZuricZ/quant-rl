@@ -24,6 +24,10 @@ and 56 vCPUs. The trainer peaked at 86 GB, and a checkpoint takes 73 GB.
   4740, applied by `setup.sh`. Without it, `offload = "full"` leaves the
   adapter near zero and nothing trains: the run of 23 December 2026 was lost
   to it.
+- `scripts/selfhost/prime-rl-start-adapter.patch`: with
+  `PRIME_RL_START_ADAPTER=<directory>`, a new run starts from a saved adapter
+  (`broadcasts/step_N`, 1.3 GB) with a fresh optimizer, so moving to another
+  machine does not need the 73 GB checkpoint. One trainer GPU only.
 - `scripts/selfhost/boot.sh`: for a spot VM's startup script, resumes the
   run after the machine restarts.
 
