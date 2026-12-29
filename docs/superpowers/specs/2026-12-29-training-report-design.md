@@ -1,5 +1,8 @@
 # 35B training report: design
 
+Status: the format (separate report, README summary) is chosen; the rest awaits
+the owner's approval.
+
 ## Intent
 
 Show potential interviewers and interested technical readers that this project
@@ -21,18 +24,24 @@ able to check every number.
 
 - **Headline:** the eval score of step 17 against the untrained model, whatever
   it turns out to be. Written after the eval below.
-- **Two stages, one step axis.** Steps 1-6 used 32 rollouts a step (40 at
-  step 5), steps 7-17 used 48. At step 7 the optimizer started fresh, and
-  `check` and the prompt changed. Plots run from 1 to 17 with a thin labelled
-  line at step 7, and the methods say so in one sentence. The report never
-  calls the run uninterrupted. Machine losses and restarts are left out of the
-  story: one line says that it ran on spot machines and resumed from saves.
+- **One 17-step run, one step axis.** The same weights carry through from step
+  1 to 17. A small marker at step 7 reads "`check` fixed, batch 48", and the
+  text gives the three changes made there: `check` and the prompt, 32 to 48
+  rollouts a step (step 5 had 40), and a fresh optimizer. An appendix line says
+  that the run used spot machines and resumed from saves. The report never
+  says "uninterrupted".
 - **The jump at step 7 is credited to the environment change, not to RL.**
   Mean training reward was 0.46 over steps 1-6 and 0.60 over steps 7-17, and
   rollouts using future data fell from about 18% to 2%, at the step where
   `check` began to warn about it. Within each stage the reward does not rise,
   and each step has new tasks, so the training curve alone is not evidence of
   learning. The eval is.
+- **Where the gain came from.** On the 46 tasks trained on both before and after
+  step 7: all rollouts 0.47 to 0.61, +0.14 +- 0.03; without the rollouts that
+  used future data 0.58 to 0.62, +0.04 +- 0.02; valid and honest only 0.66 to
+  0.68, +0.02 +- 0.02. The reward rule is the same throughout, so no reward is
+  recomputed. The chart shows both lines, all rollouts and without future data,
+  each labelled as such, never the second alone.
 - **Room to improve:** 17 small steps, one run, one seed. More budget is the
   next experiment, not a promised gain.
 
@@ -67,8 +76,9 @@ able to check every number.
 
 ## Files
 
-- `results/training-35b/`: a per-step table and a per-rollout table (no raw
-  traces), and the eval traces, as the other results folders hold them.
+- `results/training-35b/` (already here): `steps.csv`, `rollouts.csv`, the
+  traces of the two earlier evals, and `decisions.md`, the source notes for the
+  decision log.
 - `scripts/plot_training.py`: polars in, PNGs out to `assets/`. Every number in
   the report comes from these tables.
 - The README's Training section, which now says that no model has been trained,
