@@ -79,7 +79,7 @@ name = "quant-research"
 env.taskset.id = "quant-research"
 env.taskset.split = "train"
 env.taskset.task.market = "economic"
-# Smaller budgets than the eval's (20 analyses, 40 turns) to cut sandbox
+# Smaller budgets than the defaults (20 analyses, 40 turns) to cut sandbox
 # time, which bills about $0.14 an hour while the rollout lives: day 18
 # averaged 11.5 analyses at 13 s each, half the tool time.
 env.taskset.task.tools.analyses = 8
@@ -109,6 +109,10 @@ group_size = 1
 env.taskset.id = "quant-research"
 env.taskset.split = "eval"
 env.taskset.task.market = "economic"
+# The training budgets. With the defaults, 16 of 60 eval rollouts (27%) never
+# submitted, against 6% in training: 14 filled the 40,000-token context.
+env.taskset.task.tools.analyses = 8
+env.taskset.task.max_turns = 25
 env.taskset.task.image = "quant-research:0.1.12"
 env.taskset.task.tools.docs = true
 env.taskset.task.tools.check = true
