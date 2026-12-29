@@ -273,7 +273,11 @@ tested end to end:
   multi-turn config, has not run.
   [`lora-35b-economic.toml`](runs/prime-rl/lora-35b-economic.toml) trains
   Qwen3.6-35B-A3B on the economic market with briefs, in day 18's setup
-  (`results/day18`), with evals of the eval split every 25 steps.
+  (`results/day18`), with evals of the eval split at steps 15 and 30.
+  [`selfhosted/`](runs/prime-rl/selfhosted) is the same run on one rented
+  2-GPU machine with rollouts in local Docker, which saves the sandbox
+  bill ([`docs/Self-hosted RL.md`](docs/Self-hosted%20RL.md)); it has not
+  run.
 - **Monitoring for what the checks miss.** Lookahead that slips past the
   checks earns a positive reward, so RL would amplify it. The no-tools
   taskset logs the honest IC against the IC two periods ahead, and

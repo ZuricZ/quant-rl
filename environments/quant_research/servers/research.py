@@ -11,8 +11,10 @@ Run as `python -m quant_research.servers.research`; verifiers launches it.
 """
 
 import asyncio
+import contextlib
 import functools
-from typing import Literal
+from collections.abc import AsyncIterator
+from typing import Any, Literal
 
 import verifiers.v1 as vf
 from mcp.server.mcpserver import MCPServer
@@ -105,11 +107,39 @@ _EPISODE_FIELDS = (
 )
 
 
+# Where a colocated server reports its port and logs: root's home, which the
+# sandbox user cannot read.
+_PORT_FILE = "/root/research-tools.port"
+_LOG_FILE = "/root/research-tools.log"
+# Run inside the container: waits until the server answers, prints its port.
+_WAIT_FOR_SERVER = """
+import pathlib, sys, time, urllib.error, urllib.request
+port_file = pathlib.Path(sys.argv[1])
+deadline = time.monotonic() + float(sys.argv[2])
+while time.monotonic() < deadline:
+    try:
+        port = int(port_file.read_text())
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/mcp", timeout=2)
+    except urllib.error.HTTPError:
+        pass
+    except (OSError, ValueError):
+        time.sleep(0.2)
+        continue
+    print(port)
+    sys.exit(0)
+sys.exit(1)
+"""
+
+
 class ResearchConfig(vf.ToolsetConfig):
     """Toolset settings.
 
     Attributes:
-        colocated: Serve the tools inside the harness's runtime.
+        colocated: Serve the tools inside the harness's runtime, with the
+            task image's own Python (`ResearchToolset.serve`). Off, verifiers
+            places the server by `runtime`, by default on the evaluator's
+            host, where the sandbox user needs root and is shared by every
+            rollout.
         budget: Backtest calls allowed per episode.
         analyses: Analyze calls allowed per episode, apart from `budget`.
         sandbox_user: User that runs the agent's code, in backtests and in
@@ -271,6 +301,49 @@ class ResearchToolset(vf.Toolset[ResearchConfig, ResearchState]):
         # What describe and the backtest scope say about the visible data,
         # built once and off the event loop.
         self._summary: tuple[str, str] | None = None
+
+    @contextlib.asynccontextmanager
+    async def serve(self, runtime: vf.Runtime, **kwargs: Any) -> AsyncIterator[str]:
+        """Serves the tools to one rollout.
+
+        verifiers 0.5 has no colocated placement of its own. Its container
+        placement reinstalls this package for every rollout, readable by the
+        sandbox user, where the image's copy hides the checks from it.
+
+        Args:
+            runtime: The harness's runtime, a container of the task image.
+            **kwargs: The rollout's state channel (`state_base` and
+                `state_secret`) and verifiers' own placement options.
+
+        Yields:
+            The server's URL, as the harness reaches it.
+
+        Raises:
+            RuntimeError: If the server does not start in time.
+        """
+        if not self.config.colocated or runtime.type == "subprocess":
+            async with super().serve(runtime, **kwargs) as url:
+                yield url
+            return
+        base = kwargs.get("state_base")
+        env = {
+            "VF_CONFIG": self.config.model_dump_json(),
+            "VF_STATE_URL": runtime.host_url(f"{base.rstrip('/')}/state") if base else "",
+            "VF_STATE_SECRET": kwargs.get("state_secret", ""),
+            "MCP_PORT_FILE": _PORT_FILE,
+        }
+        await runtime.run_background(
+            ["python", "-m", "quant_research.servers.research"], env, _LOG_FILE
+        )
+        timeout = self.config.timeout.startup or 600.0
+        ready = await runtime.run(
+            ["python", "-c", _WAIT_FOR_SERVER, _PORT_FILE, str(timeout)], {}
+        )
+        if ready.exit_code != 0:
+            log = await runtime.run(["tail", "-c", "2000", _LOG_FILE], {})
+            raise RuntimeError(f"the research tools did not start: {log.stdout}")
+        # Nothing to stop: the server ends with the rollout's container.
+        yield f"http://127.0.0.1:{ready.stdout.strip()}/mcp"
 
     def _market(self) -> synthetic.Config | economic.Config:
         """The task's market, from the variation and market in the state."""
