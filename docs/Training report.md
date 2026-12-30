@@ -39,7 +39,6 @@ What worked:
 | Steps | 17 of the 30 planned |
 | Software | [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) at ae84c92, vLLM, [verifiers](https://github.com/PrimeIntellect-ai/verifiers) |
 | Hardware | two 96 GB GPUs: one trains, one serves; rollouts run on the machine's CPUs |
-| Cost | *to fill in* |
 
 An episode goes as in the [README](../README.md#how-an-episode-works): the model
 reads a market description and a one-paragraph research idea, tests features
