@@ -1,7 +1,7 @@
 # 35B training report: design
 
-Status: the format (separate report, README summary) is chosen; the rest awaits
-the owner's approval.
+Status: approved by the owner on 29 December 2026, with the changes under
+"Settled at approval".
 
 ## Intent
 
@@ -32,14 +32,14 @@ able to check every number.
   says "uninterrupted".
 - **The jump at step 7 is credited to the environment change, not to RL.**
   Mean training reward was 0.46 over steps 1-6 and 0.60 over steps 7-17, and
-  rollouts using future data fell from about 18% to 2%, at the step where
+  rollouts flagged for using future data fell from about 18% to 2%, at the step where
   `check` began to warn about it. Within each stage the reward does not rise,
-  and each step has new tasks, so the training curve alone is not evidence of
-  learning. The eval is.
+  and the tasks change from step to step, so the training curve alone is not
+  evidence of learning. The eval is.
 - **Where the gain came from.** On the 46 tasks trained on both before and after
   step 7: all rollouts 0.47 to 0.61, +0.14 +- 0.03; without the rollouts that
-  used future data 0.58 to 0.62, +0.04 +- 0.02; valid and honest only 0.66 to
-  0.68, +0.02 +- 0.02. The reward rule is the same throughout, so no reward is
+  used future data 0.58 to 0.62, +0.04 +- 0.02; valid and honest only 0.67 to
+  0.68, +0.01 +- 0.02. The reward rule is the same throughout, so no reward is
   recomputed. The chart shows both lines, all rollouts and without future data,
   each labelled as such, never the second alone.
 - **Room to improve:** 17 small steps, one run, one seed. More budget is the
@@ -91,6 +91,21 @@ able to check every number.
 3. PR for `claude/eval-budgets`.
 4. Tables, plots, decision log and a draft with the headline left open.
 5. The eval, once approved; then the headline, limits and README.
+
+## Settled at approval
+
+- **If the eval is flat, the report says so** and still leads with the working
+  run and the `check` fix. The expected standard error is about 0.05, so a gain
+  under about 0.1 would not show clearly.
+- **"17 of 30 planned steps"** is stated once, in the setup.
+- **"Flagged" is the measure of future data**: 72 rollouts in steps 1-6, where
+  the `future_data` column has 70.
+- **The task list restarted at step 7**, so steps 7-17 repeat all 46 tasks of
+  steps 1-6. The before/after comparison carries that caveat.
+- Figures of `decisions.md` that the tables cannot reproduce are cited as notes
+  or left out.
+- PRs for `claude/check-lookahead` and `claude/eval-budgets` stack on #57;
+  nothing merges without the owner.
 
 ## Non-goals
 
