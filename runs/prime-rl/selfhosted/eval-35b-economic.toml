@@ -1,0 +1,38 @@
+# The report's eval: the eval block of lora-35b-economic.toml, run on its own
+# against serve-35b-eval.toml. One epoch is the 60 eval tasks, 1 rollout each.
+# `scripts/selfhost/eval.sh` runs it twice for the untrained model and twice
+# for step 17, and gives the model, the run name and the output directory.
+#
+# The secret comes from QUANT_RESEARCH_SECRET in the environment; `calibration`
+# is the public one of day 18 and of the run's own evals.
+mode = "eval"
+group_size = 1
+
+[client]
+base_url = "http://localhost:8000/v1"
+api_key_var = "VLLM_API_KEY"
+
+# As in the run: past 40, vLLM's cache fills and it evicts rollouts.
+[concurrency]
+min_inflight = 40
+max_inflight = 40
+
+[sampling]
+max_completion_tokens = 16384
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+
+[[source]]
+name = "quant-research-eval"
+env.taskset.id = "quant-research"
+env.taskset.split = "eval"
+env.taskset.task.market = "economic"
+env.taskset.task.tools.analyses = 8
+env.taskset.task.max_turns = 25
+env.taskset.task.image = "quant-research:0.1.12"
+env.taskset.task.tools.docs = true
+env.taskset.task.tools.check = true
+env.agent.harness.id = "null"
+env.agent.runtime.type = "docker"
+env.agent.timeout.rollout = 3600
