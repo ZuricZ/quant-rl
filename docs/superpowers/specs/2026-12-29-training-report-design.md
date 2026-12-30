@@ -98,8 +98,9 @@ able to check every number.
   run and the `check` fix. The expected standard error is about 0.05, so a gain
   under about 0.1 would not show clearly.
 - **"17 of 30 planned steps"** is stated once, in the setup.
-- **"Flagged" is the measure of future data**: 72 rollouts in steps 1-6, where
-  the `future_data` column has 70.
+- **Two counts of future data.** `flagged` has 72 rollouts in steps 1-6, the
+  `future_data` column 70. Shares by step use `future_data`, the only one in
+  `steps.csv`; the report says which count it uses.
 - **The task list restarted at step 7**, so steps 7-17 repeat all 46 tasks of
   steps 1-6. The before/after comparison carries that caveat.
 - Figures of `decisions.md` that the tables cannot reproduce are cited as notes

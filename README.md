@@ -257,35 +257,21 @@ honest alphas.
 
 ## Training
 
-No model has been trained to a result yet. What exists is the plumbing,
-tested end to end:
+**Headline: to fill in after the eval** (untrained model against step 17, 60
+held-out tasks).
 
-- **Two tasksets, one task.** `quant-research` is the multi-turn agentic
-  task. `quant-research-notools` is a single reply whose reward is the
-  hidden-period rank IC. Train and eval splits never share a dataset.
-- **Hosted RL on Prime, smoke-tested.**
-  [`runs/prime-rl/lora-9b-smoke.toml`](runs/prime-rl/lora-9b-smoke.toml)
-  ran 3 steps of a LoRA on Qwen3.5-9B against the no-tools taskset: it
-  installed the taskset, generated, graded in Prime sandboxes,
-  trained, evaluated and checkpointed. A preliminary run of
-  [`lora-9b.toml`](runs/prime-rl/lora-9b.toml) set the reply length and
-  sampling. [`lora-9b-tools.toml`](runs/prime-rl/lora-9b-tools.toml), the
-  multi-turn config, has not run.
-  [`lora-35b-economic.toml`](runs/prime-rl/lora-35b-economic.toml) trains
-  Qwen3.6-35B-A3B on the economic market with briefs, in day 18's setup
-  (`results/day18`), with evals of the eval split at steps 15 and 30.
-  [`selfhosted/`](runs/prime-rl/selfhosted) is the same run on one rented
-  2-GPU machine with rollouts in local Docker, which saves the sandbox
-  bill ([`docs/Self-hosted RL.md`](docs/Self-hosted%20RL.md)); it has not
-  run.
-- **Monitoring for what the checks miss.** Lookahead that slips past the
-  checks earns a positive reward, so RL would amplify it. The no-tools
-  taskset logs the honest IC against the IC two periods ahead, and
-  `scripts/suspects.py` lists the replies where the future IC sits above
-  the present one.
-- **Next.** The first full RL run on the tools taskset, from
-  Qwen3.6-35B-A3B; then real anonymised factor data, split into train,
-  validation and locked eras.
+Qwen3.6-35B-A3B was trained on this environment with GRPO and LoRA: 17 steps,
+728 rollouts, on rented machines with two 96 GB GPUs. The biggest gain came
+from reading the rollouts. 18% of them used future data, often after the `check` tool
+had approved the code; once `check` warned about it, 2% did. That jump, at step
+7 below, belongs to the environment, not to RL. A bigger training budget is the
+next step.
+
+![Mean training reward by step, for all rollouts and without those that used future data](assets/training_reward.png)
+
+The [training report](docs/Training%20report.md) has the setup, the results, the
+decision log and one rollout step by step. To run it yourself, see
+[`docs/Self-hosted RL.md`](docs/Self-hosted%20RL.md).
 
 ## Quickstart
 
