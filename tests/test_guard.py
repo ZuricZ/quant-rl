@@ -198,8 +198,12 @@ def test_launch_replaces_the_guard_of_the_run_before(machine):
             assert not done.returncode, done.stderr
             runs.append(int(re.search(r"^pid (\d+);", done.stdout, re.MULTILINE)[1]))
             pids.append(int((machine / "out" / "guard.pid").read_text()))
-            _wait_for(machine / "out" / "guard.log", "watching pid")
-        assert not guard._alive(pids[0])
+            _wait_for(machine / "out" / "guard.log", f"watching pid {runs[-1]} on")
+        # launch.sh signals the old guard and does not wait for it to exit.
+        deadline = time.monotonic() + 20
+        while guard._alive(pids[0]):
+            assert time.monotonic() < deadline, "the first run's guard is still alive"
+            time.sleep(0.05)
         assert guard._alive(pids[1])
         _wait_for(machine / "launched", "--max-steps 2")
     finally:
