@@ -45,7 +45,7 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       # The dependency layer comes from the GitHub Actions cache unless
-      # pyproject.toml changed.
+      # pyproject.toml or uv.lock changed.
       - name: Build the task image
         uses: docker/build-push-action@v6
         with:
