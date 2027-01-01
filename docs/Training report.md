@@ -1,15 +1,14 @@
 # Training a 35B model to do quant research
 
-*Draft. The headline and the results section wait for the eval described in
-[Results](#results).*
-
 Qwen3.6-35B-A3B, a mixture-of-experts model, trained with GRPO and LoRA on this
 repository's environment: it researches a simulated market with tools, submits
 a trading alpha as code, and is paid only for what the alpha earns on data that
 did not exist while it worked.
 
-**Headline: to fill in after the eval.** Step 17 against the untrained model,
-on 60 held-out tasks.
+**Headline: step 17 scored 0.59 on 60 held-out tasks, the untrained model 0.56.
+The difference, +0.03 ± 0.03, is too small to say that training helped.** What
+did move is how often a rollout fails: 21% of the untrained model's rollouts
+ended without a valid submission, and 10% of step 17's.
 
 What worked:
 
@@ -50,24 +49,47 @@ Train and eval tasks never share a dataset.
 
 ## Results
 
-**To fill in after the eval.** The design was fixed before running it:
-
-- The untrained model against step 17, both with today's `check` and prompt, so
-  the comparison isolates RL from the change made at step 7.
-- 60 eval tasks, 2 rollouts each, with the training budgets and sampling. One
-  vLLM server holds both models.
-- Step 17 is the reported model whatever it scores. No other step is swapped in.
-- The main number is the mean reward difference over the 30 markets, with its
-  standard error, which should be about 0.05: a gain under about 0.1 would not
-  show clearly.
+Step 17 against the untrained model, 120 rollouts each. None of the 240 failed
+for technical reasons. The differences are averaged over the 30 markets, with
+their standard errors.
 
 | | Untrained | Step 17 | Difference |
 | --- | --- | --- | --- |
-| Mean reward | | | |
-| Reward of valid, honest submissions | | | |
-| Never submitted | | | |
-| Invalid | | | |
-| Used future data | | | |
+| **Mean reward** | **0.560** | **0.591** | **+0.031 ± 0.035** |
+| Reward of valid, honest submissions | 0.714 | 0.669 | −0.033 ± 0.026 |
+| Never submitted | 12.5% (15) | 7.5% (9) | −5.0 ± 3.7 points |
+| Submitted, but invalid | 8.3% (10) | 2.5% (3) | −5.8 ± 2.6 points |
+| Used future data | 0.8% (1) | 1.7% (2) | +0.8 ± 1.5 points |
+
+![Reward difference between step 17 and the untrained model on each of the 30 markets](../assets/training_eval.png)
+
+- **The gain is not established.** The 95% range is about −0.04 to +0.10. Step
+  17 is better on 19 markets and worse on 11.
+- **Step 17 fails less often.** Invalid submissions fell from 10 to 3, and
+  rollouts that never submit from 15 to 9. Of those 24 that never submitted, 14
+  had used at least 39,000 of the 40,000 tokens of context. Invalid submissions show the
+  clearest change, but it is one of five measures and rests on 13 rollouts.
+- **The alphas themselves are not better.** Among valid, honest submissions step
+  17 scores slightly lower, within the noise. The two groups also differ: step
+  17 gets a valid alpha out of more rollouts, perhaps the harder ones too.
+- **Both halves agree.** Each model ran the 60 tasks twice, in turn:
+
+| | Untrained | Step 17 |
+| --- | --- | --- |
+| First 60 rollouts: reward, never submitted | 0.549, 7 | 0.590, 4 |
+| Second 60 rollouts: reward, never submitted | 0.571, 8 | 0.592, 5 |
+
+The design was fixed before running it:
+
+- Both models got today's `check` and prompt, so the comparison isolates RL from
+  the change made at step 7.
+- 60 eval tasks, 2 rollouts each, with the training budgets and sampling. One
+  vLLM server held both models.
+- Step 17 was the reported model whatever it scored. No other step was swapped
+  in.
+- The main number was the mean reward difference over the 30 markets, with an
+  expected standard error of about 0.05: a gain under about 0.1 would not show
+  clearly.
 
 ## Training, steps 1–17
 
@@ -105,7 +127,7 @@ clean evidence of learning.
 **Within each stage the reward does not rise; it drifts down**, from 0.71 over
 steps 7–9 to 0.58 over steps 15–17. Each step draws other tasks, 4 to 6 of them,
 and tasks differ a lot in difficulty, so the curve is noisy and cannot settle
-whether the model learned. That is what the eval is for.
+whether the model learned. That is what the [eval](#results) is for.
 
 ![Future data, invalid submissions, output tokens, turns, entropy and mismatch KL by step](../assets/training_signals.png)
 
@@ -149,6 +171,12 @@ What we saw, what we changed, and what happened. Source notes:
    step 17, 16 of 60 rollouts never submitted, against 38 of 688 in training
    (steps 7–17): 14 had filled the context. The eval now uses the training
    budgets (0bfc6ae).
+8. **An image that broke overnight.** In the first try of the final eval every
+   rollout failed at startup. The task image installed its indirect dependencies
+   unpinned, and a release from the day before had removed a class that
+   verifiers imports. We pinned that package (`renderers` 0.4.1), tested one
+   sandbox before loading the model, and reran everything; no rollout of the
+   failed try is counted. *Build images from the lock file.*
 
 One finding was left alone on purpose. `submit` is final: submitting code that
 was never run in that exact form scores 0 if it breaks. The model has the tools
@@ -157,20 +185,20 @@ to check first, and learning to use them is part of the task.
 ## Limits and next steps
 
 - **17 small steps, one run, one seed.** That is little training for a 35B
-  model. A bigger training budget is the next experiment; this run does not
-  show how much it would bring.
+  model, and the eval does not show a clear gain from it. A bigger training
+  budget is the next experiment; this run does not show how much it would bring.
 - **Simulated data.** The market is built to be realistic, but it is a
   simulator.
 - **The step 7 change is not separable** into its three parts.
-- **The eval detects only large effects**, about 0.1 in reward. More rollouts
-  per market would sharpen it.
+- **The eval detects only large effects**, about 0.07 to 0.1 in reward. More
+  rollouts per market would sharpen it.
 
 ## Appendix
 
 ### Reproduce
 
-Every number about training comes from `results/training-35b/`, except those
-the decision log takes from the source notes. This prints the tables and draws
+Every number about training and the eval comes from `results/training-35b/`,
+except those the decision log takes from the source notes. This prints the tables and draws
 the plots:
 
 ```bash
@@ -183,6 +211,10 @@ uv run python scripts/plot_training.py
 - Eval configs: [`eval-35b-economic.toml`](../runs/prime-rl/selfhosted/eval-35b-economic.toml)
   and [`serve-35b-eval.toml`](../runs/prime-rl/selfhosted/serve-35b-eval.toml).
 - Setup and commands: [`Self-hosted RL.md`](Self-hosted%20RL.md).
+- Final eval: one row per rollout in
+  [`eval.csv`](../results/training-35b/eval.csv), the full rollouts in
+  [`traces/`](../results/training-35b/traces) (`eval-<run>.jsonl.gz`) and the run
+  logs in [`logs/`](../results/training-35b/logs).
 
 The run used spot machines and resumed from saves.
 

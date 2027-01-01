@@ -14,6 +14,12 @@ run.
   started for.
 - `traces/evals-20-analyses-40-turns.jsonl.gz`: the evals of step 6 (45 of 60
   tasks finished) and step 17 (60 of 60), at the taskset's default budgets.
+- `eval.csv`: one row per rollout of the final eval (1 January 2027), untrained
+  against step 17, with the columns of `rollouts.csv`. `invalid` is also 1 for
+  a rollout that never submitted.
+- `traces/eval-<run>.jsonl.gz`: the full rollouts of its four runs, 60 each.
+- `logs/`: the logs of those runs, and of `eval.sh` in `eval.log.gz`, without
+  terminal colours, home paths and the machine id.
 
 The raw logs and the adapters (steps 6 and 14-17) are on the owner's PC only.
 
@@ -54,6 +60,11 @@ The raw logs and the adapters (steps 6 and 14-17) are on the owner's PC only.
    had filled the context and 2 hit the 16,384-token limit of one turn. They
    had 20 analyses and used 11.9 on average, against 7.5 in training, with the
    same context. The prompt never mentions the context limit.
+10. **The task image pins `renderers`** (1 January 2027). The image's indirect
+   dependencies were unpinned, `renderers` 0.5.0 came out the day before, and
+   verifiers 0.5.2 could not import it, so every rollout of the eval's first try
+   failed at startup. The eval ran on an image with `renderers` 0.4.1, the
+   version in `uv.lock`; nothing of the failed try is counted.
 
 ## Findings not acted on
 
@@ -63,4 +74,4 @@ The raw logs and the adapters (steps 6 and 14-17) are on the owner's PC only.
 - Earlier evals, on the same 45 tasks: 0.39 at step 6, 0.53 at step 17, +0.14
   +- 0.08; averaged over the 30 markets +0.11 +- 0.08. Never submitted: 20
   against 13. On the 16 tasks clean in both, +0.02 +- 0.03. There is no eval of
-  the untrained model in this setup yet.
+  the untrained model in this setup.

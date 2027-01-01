@@ -257,15 +257,17 @@ honest alphas.
 
 ## Training
 
-**Headline: to fill in after the eval** (untrained model against step 17, 60
-held-out tasks).
-
 Qwen3.6-35B-A3B was trained on this environment with GRPO and LoRA: 17 steps,
-728 rollouts, on rented machines with two 96 GB GPUs. The biggest gain came
-from reading the rollouts. 18% of them used future data, often after the `check` tool
-had approved the code; once `check` warned about it, 2% did. That jump, at step
-7 below, belongs to the environment, not to RL. A bigger training budget is the
-next step.
+728 rollouts, on rented machines with two 96 GB GPUs.
+
+**On 60 held-out tasks, 2 rollouts each, step 17 scored 0.59 and the untrained
+model 0.56.** The difference, +0.03 ± 0.03, is too small to say that training
+helped. Fewer rollouts ended without a valid submission: 10% against 21%.
+
+The biggest gain during training came from reading the rollouts. 18% of them
+used future data, often after the `check` tool had approved the code; once
+`check` warned about it, 2% did. That jump, at step 7 below, belongs to the
+environment, not to RL. A bigger training budget is the next step.
 
 ![Mean training reward by step, for all rollouts and without those that used future data](assets/training_reward.png)
 
