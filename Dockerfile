@@ -11,9 +11,13 @@ ARG BASE=python:3.12-slim
 FROM ${BASE}
 WORKDIR /opt/quant-research
 # Dependencies first, in a layer of their own: a code change rebuilds only
-# the layers below, and CI reuses this one from its build cache.
-COPY pyproject.toml ./
-RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" > requirements.txt \
+# the layers below, and CI reuses this one from its build cache. They come from
+# uv.lock: with pyproject.toml alone, a new release of a dependency's own
+# dependency (renderers 0.5.0) broke verifiers in every image built after it.
+COPY pyproject.toml uv.lock ./
+RUN pip install --no-cache-dir uv \
+    && uv export --frozen --no-dev --no-emit-project --quiet --output-file requirements.txt \
+    && pip uninstall --yes uv \
     && pip install --no-cache-dir -r requirements.txt
 COPY README.md ./
 COPY quantenv ./quantenv
