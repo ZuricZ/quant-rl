@@ -1,0 +1,79 @@
+diff --git a/src/prime_rl/trainer/lora.py b/src/prime_rl/trainer/lora.py
+index a2be883..e32c03e 100644
+--- a/src/prime_rl/trainer/lora.py
++++ b/src/prime_rl/trainer/lora.py
+@@ -1,8 +1,12 @@
++import json
+ import re
++from pathlib import Path
+ from typing import Callable, List
+ 
+ import torch
+ import torch.nn as nn
++from safetensors.torch import load_file
++from torch.distributed.tensor import DTensor
+ 
+ from prime_rl.configs.components.trainer.model import LoRAConfig
+ from prime_rl.trainer.models.layers.lora import (
+@@ -57,6 +61,35 @@ class LoRAState:
+         for _, module in self._modules:
+             module.reset_parameters()
+ 
++    @torch.no_grad()
++    def load_adapter(self, adapter_dir: Path) -> int:
++        """Load a broadcast adapter (one trainer GPU only) and return its tensor count.
++
++        Raises if the adapter does not match the model's exactly, so that a run
++        never starts from a partly loaded one.
++        """
++        alpha = json.loads((adapter_dir / "adapter_config.json").read_text())["lora_alpha"]
++        saved = load_file(adapter_dir / "adapter_model.safetensors")
++        count = len(saved)
++        for prefix, module in self._modules:
++            if module.alpha != alpha:
++                raise ValueError(f"The adapter has alpha {alpha}, the run {module.alpha}")
++            for name, param in module.named_parameters(recurse=False):
++                if isinstance(module, LoRAGroupedExperts):
++                    proj, side = name.rsplit("_lora_", 1)
++                    value = torch.stack(
++                        [saved.pop(f"{prefix}.{i}.{proj}.lora_{side}.weight") for i in range(module.num_experts)]
++                    )
++                else:
++                    value = saved.pop(f"{prefix}.{name}.weight")
++                local = param.to_local() if isinstance(param, DTensor) else param
++                if local.shape != value.shape:
++                    raise ValueError(f"{prefix}.{name} is {tuple(local.shape)}, the adapter's {tuple(value.shape)}")
++                local.copy_(value)
++        if saved:
++            raise ValueError(f"The adapter has {len(saved)} tensors the model lacks, such as {next(iter(saved))}")
++        return count
++
+ 
+ _LORA_STATE: LoRAState | None = None
+ 
+diff --git a/src/prime_rl/trainer/rl/train.py b/src/prime_rl/trainer/rl/train.py
+index debbdb7..59433ba 100644
+--- a/src/prime_rl/trainer/rl/train.py
++++ b/src/prime_rl/trainer/rl/train.py
+@@ -3,8 +3,10 @@ import prime_rl._compat  # noqa: F401
+ from collections.abc import Callable
+ from contextlib import nullcontext
+ from functools import partial
++import os
+ import time
+ import asyncio
++from pathlib import Path
+ from datetime import timedelta
+ from typing import NamedTuple
+ 
+@@ -301,6 +303,10 @@ def train(config: TrainerConfig):
+     # masters, and the first step writes those back over the GPU's.
+     if config.model.lora is not None:
+         get_lora_state().reset_adapter_parameters()
++        # A saved adapter to start from, with a fresh optimizer and step count.
++        if adapter_dir := os.environ.get("PRIME_RL_START_ADAPTER"):
++            count = get_lora_state().load_adapter(Path(adapter_dir))
++            logger.info(f"Loaded {count} adapter tensors from {adapter_dir}")
+ 
+     # Set up the optimizer
+     controller.progress.report("initializing_optimizer")

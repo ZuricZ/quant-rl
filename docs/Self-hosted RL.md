@@ -24,6 +24,10 @@ and 56 vCPUs. The trainer peaked at 86 GB, and a checkpoint takes 73 GB.
   4740, applied by `setup.sh`. Without it, `offload = "full"` leaves the
   adapter near zero and nothing trains: the run of 23 December 2026 was lost
   to it.
+- `scripts/selfhost/prime-rl-start-adapter.patch`: with
+  `PRIME_RL_START_ADAPTER=<directory>`, a new run starts from a saved adapter
+  (`broadcasts/step_N`, 1.3 GB) with a fresh optimizer, so moving to another
+  machine does not need the 73 GB checkpoint. One trainer GPU only.
 - `scripts/selfhost/boot.sh`: for a spot VM's startup script, resumes the
   run after the machine restarts.
 
@@ -113,3 +117,52 @@ checkpoint before step 10, so a cut before then means launching again.
 Logs and checkpoints are under `outputs/selfhosted-rl/<run name>/`. That
 directory is on the VM's disk: copy what you want to keep, such as the last
 checkpoint's adapter and the logs, before you terminate the machine.
+
+## Evaluate a saved adapter
+
+`scripts/selfhost/eval.sh` compares the untrained model with one adapter on the
+60 eval tasks, 2 rollouts each, with the training budgets. It needs one 96 GB
+card, not two, and about 150 GB of disk. One vLLM server
+(`runs/prime-rl/selfhosted/serve-35b-eval.toml`) holds both models, and prime-rl's
+`eval` runs `eval-35b-economic.toml` four times, 60 rollouts each, alternating
+the models.
+
+On the VM, save the JarvisLabs key as [above](#run), then:
+
+```bash
+git clone -b claude/training-report https://github.com/ZuricZ/quant-rl.git
+```
+
+```bash
+cd quant-rl && scripts/selfhost/setup.sh
+```
+
+From your computer, copy the adapter: the directory that holds
+`adapter_config.json` and `adapter_model.safetensors`.
+
+```bash
+scp -r <adapter directory> <user>@<vm>:step17
+```
+
+Then on the VM:
+
+```bash
+export QUANT_RESEARCH_SECRET=calibration
+```
+
+```bash
+mkdir -p outputs && nohup scripts/selfhost/eval.sh ~/step17 >outputs/eval.log 2>&1 &
+```
+
+```bash
+tail -f outputs/eval.log
+```
+
+The VM pauses itself at the end, and also after an error. If a spot VM is cut
+off, start it and run the `export` and `nohup` lines again: finished rollouts are
+kept. When it is done, start the VM, copy the results, and destroy it, since a
+paused VM still bills its disk:
+
+```bash
+scp -r <user>@<vm>:quant-rl/outputs/selfhosted-eval .
+```

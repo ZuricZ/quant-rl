@@ -14,6 +14,10 @@ set -euo pipefail
 PRIME_RL_DIR=${PRIME_RL_DIR:-$HOME/prime-rl}
 # uv as setup.sh installs it, for a shell started before that.
 export PATH=$HOME/.local/bin:$PATH
+# Without Docker, as on Vast.ai, rollouts run in chroots.
+if ! command -v docker >/dev/null; then
+  export PATH=$(pwd)/scripts/selfhost/nodocker:$PATH
+fi
 GUARD_PY=$(pwd)/scripts/selfhost/guard.py
 CONFIG=$(pwd)/runs/prime-rl/selfhosted/lora-35b-economic.toml
 OUT=${OUT:-$(pwd)/outputs/selfhosted-rl}

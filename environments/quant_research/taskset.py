@@ -308,7 +308,10 @@ def method_section(tools: bool) -> str:
         + "\n\n- `features`: build candidate signals from past rows. Per asset "
         'over time, use `.over("asset")`: rolling means, ewm, lags of `ret`, '
         "volatility. Across assets at one timestamp, use "
-        '`.over("timestamp")`: ranks or z-scores, so assets are comparable.'
+        '`.over("timestamp")`: ranks or z-scores, so assets are comparable. '
+        'Within a group at one timestamp, use `.over("timestamp", group)`: '
+        'without the timestamp, a statistic mixes in later rows. `.over` goes '
+        'last: `x.mean().over("timestamp")`, not `x.over("timestamp").mean()`.'
         + (check if tools else "")
         + "\n- `fit`: learn how to combine the features on the training rows. "
         "Rank the target per timestamp before fitting; outliers in raw returns "
@@ -335,8 +338,9 @@ OPTIONAL_TOOL_LINES = {
     "polars-ds, scikit-learn, scipy or numpy object, such as "
     "`polars.Expr.rolling_mean`. It does not use a backtest.\n",
     "check": "- `check(code)`: runs the alpha walk-forward on the visible data "
-    "with every column shuffled across rows, and says whether it ran or why "
-    "it failed. It reports no scores and does not use a backtest.\n",
+    "with every column shuffled across rows, and says whether it ran, why it "
+    "failed, or that its predictions use later rows. It reports no scores and "
+    "does not use a backtest.\n",
 }
 
 PROMPT = (

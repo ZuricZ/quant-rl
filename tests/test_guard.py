@@ -1,5 +1,6 @@
 """The guard that pauses a rented VM: when it fires, and when it must not."""
 
+import http.server
 import json
 import os
 import pathlib
@@ -8,6 +9,7 @@ import re
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -161,7 +163,43 @@ def test_a_failed_pause_is_tried_again(machine, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         guard.pause(7, log, retry=0)
     assert "still billing" in logs[0]
-    assert "asked JarvisLabs to pause machine 7" in logs[1]
+    assert "asked for machine 7 to be paused" in logs[1]
+
+
+def test_a_vast_instance_stops_itself(monkeypatch):
+    calls = []
+
+    class Api(http.server.BaseHTTPRequestHandler):
+        def _reply(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            calls.append((self.command, self.path, self.headers["Authorization"], body))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"success": true}')
+
+        do_GET = do_PUT = _reply  # noqa: N815
+
+        def log_message(self, *args):
+            pass
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Api) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setattr(guard, "VAST_API", f"http://127.0.0.1:{server.server_port}")
+        monkeypatch.setenv("CONTAINER_ID", "42")
+        monkeypatch.setenv("CONTAINER_API_KEY", "own")
+
+        def stop(message: str) -> None:
+            raise KeyboardInterrupt(message)
+
+        assert guard.machine_id() == 42
+        guard.check(42)
+        with pytest.raises(KeyboardInterrupt, match="asked for machine 42"):
+            guard.pause(42, stop)
+        server.shutdown()
+    assert calls == [
+        ("GET", "/42/", "Bearer own", b""),
+        ("PUT", "/42/", "Bearer own", b'{"state": "stopped"}'),
+    ]
 
 
 def _launch(machine: pathlib.Path, **env: str) -> subprocess.CompletedProcess:

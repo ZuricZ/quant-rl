@@ -18,6 +18,13 @@ test -f "$REPO/runs/prime-rl/selfhosted/lora-35b-economic.toml" || {
   echo "run this from the quant-rl repository root" >&2
   exit 1
 }
+# Vast.ai's instances are containers: root, often without sudo, and no Docker.
+if ! command -v sudo >/dev/null; then
+  sudo() { "$@"; }
+fi
+if ! command -v docker >/dev/null; then
+  export PATH=$REPO/scripts/selfhost/nodocker:$PATH
+fi
 nvidia-smi --query-gpu=name,memory.total --format=csv
 docker info --format 'docker {{.ServerVersion}}'
 echo "vCPUs: $(nproc)"
@@ -35,7 +42,7 @@ fi
 # guard.py pauses the VM through this. Checked before the long part, so that
 # the setup is not paid for on a machine that cannot be paused.
 if [ "${GUARD:-on}" != off ]; then
-  uv tool install -q jarvislabs==0.2.22
+  uv tool install -q jarvislabs==0.2.22  # Unused on Vast.ai.
   PATH=$HOME/.local/bin:$PATH python3 "$REPO/scripts/selfhost/guard.py" check
 fi
 
@@ -49,6 +56,8 @@ git checkout -q -f "$PRIME_RL_COMMIT"
 # optimizer before initialising it, so the adapter stays near zero and
 # nothing trains.
 git apply "$REPO/scripts/selfhost/prime-rl-lora-init.patch"
+# Lets a run start from a saved adapter: PRIME_RL_START_ADAPTER=<directory>.
+git apply "$REPO/scripts/selfhost/prime-rl-start-adapter.patch"
 # Over HTTPS: .gitmodules names SSH URLs, which need a GitHub key.
 git config --global url."https://github.com/".insteadOf git@github.com:
 git submodule update --init -- deps/verifiers deps/renderers deps/prime-envs deps/pydantic-config

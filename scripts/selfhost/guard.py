@@ -1,9 +1,11 @@
-"""Pauses a JarvisLabs VM once paying for it stops being useful.
+"""Pauses a rented machine once paying for it stops being useful.
 
 `launch.sh` starts this beside the RL run. It pauses the machine when the run
 ends or crashes, when it makes no progress for a long time, or when the first
-trained adapter shows that the run is not learning. It needs only the standard
-library and the `jl` command, so it works without prime-rl's environment.
+trained adapter shows that the run is not learning. It works on JarvisLabs,
+through the `jl` command, and on Vast.ai, whose instances come with their own
+id and API key. It needs only the standard library otherwise, so it works
+without prime-rl's environment.
 
     python3 guard.py check                       # can this machine be paused?
     python3 guard.py pause                       # pause it now
@@ -22,8 +24,10 @@ import statistics
 import struct
 import subprocess
 import time
+import urllib.request
 from collections.abc import Callable
 
+VAST_API = "https://console.vast.ai/api/v0/instances"
 KEY_FILE = pathlib.Path.home() / ".jl_key"
 # Values read from each tensor: enough for its size to within about 10%.
 SAMPLE = 64
@@ -181,12 +185,50 @@ def watch(
         time.sleep(poll)
 
 
+def _vast_instance() -> tuple[int, str] | None:
+    """This Vast.ai instance's id and API key, or None on other machines."""
+    env = dict(os.environ)
+    if "CONTAINER_API_KEY" not in env:
+        # An SSH session does not inherit them from the container.
+        try:
+            first = pathlib.Path("/proc/1/environ").read_bytes().decode(errors="replace")
+        except OSError:
+            return None
+        env = dict(entry.split("=", 1) for entry in first.split("\0") if "=" in entry)
+    if "CONTAINER_API_KEY" not in env or "CONTAINER_ID" not in env:
+        return None
+    return int(env["CONTAINER_ID"]), env["CONTAINER_API_KEY"]
+
+
+def _vast(key: str, machine: int, body: dict | None = None) -> dict:
+    """Reads a Vast.ai instance, or changes it with `body`.
+
+    Raises:
+        RuntimeError: If the request fails.
+    """
+    request = urllib.request.Request(
+        f"{VAST_API}/{machine}/",
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        method="GET" if body is None else "PUT",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            return json.load(reply)
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"Vast.ai refused: {error}") from error
+
+
 def machine_id() -> int:
-    """Returns this VM's JarvisLabs id: $JL_MACHINE_ID, or from its hostname.
+    """Returns this machine's id at its provider.
+
+    On JarvisLabs that is $JL_MACHINE_ID, or taken from the hostname.
 
     Raises:
         RuntimeError: If neither names one.
     """
+    if vast := _vast_instance():
+        return vast[0]
     if value := os.environ.get("JL_MACHINE_ID"):
         return int(value)
     match = re.fullmatch(r"jl-vm-(\d+)", socket.gethostname())
@@ -224,6 +266,9 @@ def check(machine: int) -> None:
     Raises:
         RuntimeError: If the machine could not be paused later.
     """
+    if vast := _vast_instance():
+        _vast(vast[1], machine)
+        return
     status = _jl("get", str(machine)).get("status")
     if status != "Running":
         raise RuntimeError(f"machine {machine} is {status}, not Running: is that this machine?")
@@ -233,14 +278,19 @@ def pause(machine: int, log: Callable[[str], None], retry: float = 60) -> None:
     """Pauses the machine, trying again until it goes down.
 
     Args:
-        machine: The JarvisLabs id.
+        machine: Its id at the provider.
         log: Receives progress messages.
         retry: Seconds between attempts.
     """
     while True:
         try:
-            _jl("pause", str(machine), "--yes")
-            log(f"asked JarvisLabs to pause machine {machine}")
+            if vast := _vast_instance():
+                reply = _vast(vast[1], machine, {"state": "stopped"})
+                if not reply.get("success"):
+                    raise RuntimeError(f"Vast.ai refused: {reply}")
+            else:
+                _jl("pause", str(machine), "--yes")
+            log(f"asked for machine {machine} to be paused")
         except RuntimeError as error:
             log(f"PAUSE FAILED, still billing: {error}")
         time.sleep(retry)
@@ -252,7 +302,7 @@ def _log(message: str) -> None:
 
 def main() -> None:
     """Runs the command line."""
-    parser = argparse.ArgumentParser(description="Pause this JarvisLabs VM when its run is over.")
+    parser = argparse.ArgumentParser(description="Pause this machine when its run is over.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="check that this machine can be paused")
     commands.add_parser("pause", help="pause this machine now")
