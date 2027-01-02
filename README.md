@@ -28,6 +28,12 @@ about the three things that make the reward worth optimising:
   trading costs. IC-weighting the raw columns earns about 1% of the oracle's
   Sharpe; what worked in-sample is not what pays out of sample.
 
+I also trained a 35B model on it with GRPO: 17 steps and 728 rollouts on
+rented GPUs. Reading those rollouts exposed a gap in the tools; fixing it cut
+the use of future data from 18% to 2%. On held-out tasks the trained model
+failed to submit a valid alpha half as often (10% against 21%), but its reward
+gain is within the noise ([training report](docs/Training%20report.md)).
+
 Every change is measured against scripted baselines on the same datasets,
 and every finding below links to the per-episode rows and traces behind it.
 
